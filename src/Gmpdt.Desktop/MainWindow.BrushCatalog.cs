@@ -246,6 +246,7 @@ namespace PaintClone
         private ContextMenu CreateBrushCatalogMenu()
         {
             var menu = new ContextMenu();
+            AddConvertedBrushActions(menu);
             var selected = (this.FindControl<ListBox>("BrushPaneList")?.SelectedItem as ListBoxItem)?.Tag as BrushPreset;
             var custom = selected != null && CustomBrushPresets.Any(item => ReferenceEquals(item, selected));
 

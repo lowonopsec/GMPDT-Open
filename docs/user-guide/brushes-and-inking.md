@@ -1,5 +1,7 @@
 # Brushes, inking, and flat color
 
+Moving from another app? [Import converted bitmap brushes](converted-brushes.md).
+
 This guide uses the unified Windows/Linux desktop editor. Start with a plain
 pen and separate ink and color layers, then build specialty brushes in
 **Brush Lab**. The recipes give starting values, not required settings.
