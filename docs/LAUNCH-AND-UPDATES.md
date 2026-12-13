@@ -41,7 +41,14 @@ once. The updater requires the new build to descend from the installed
 commit, and that 2.1.1 build predates a repository history rewrite. Another
 check in 2.1.1 will not fix it. Follow the fresh-folder steps below; keep
 the old folder until the new build opens. Later releases on the current
-history can use the updater again.
+history can use the updater again. On Windows, the [latest release](https://github.com/lowonopsec/GMPDT-Open/releases/latest)
+also offers `GMPDT-setup-win-x64.exe`. Save and close the editor before upgrading;
+do not delete the old copy or your projects until the new build opens.
+
+For maintainers: the release job verifies that the candidate descends from
+the current stable release before creating or publishing it. Do not rewrite
+released history or move release tags: already installed updaters use commit
+ancestry, not the displayed version number.
 
 ## Switch to a newer portable package
 

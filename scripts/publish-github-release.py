@@ -48,6 +48,33 @@ def verify_tag(repo, tag, expected_sha, *, allow_missing=False):
     return True
 
 
+def verify_upgrade_path(repo, commit):
+    """Use the same ancestry rule as already-installed updaters."""
+    latest = run(["gh", "api", f"repos/{repo}/releases/latest"])
+    data = json.loads(latest.stdout)
+    previous_tag = data.get("tag_name")
+    if (data.get("draft") is not False or data.get("prerelease") is not False
+            or not isinstance(previous_tag, str) or not re.fullmatch(r"unified-[0-9a-f]{7}", previous_tag)):
+        raise SystemExit("latest release is not an updater-compatible stable release; refusing to replace it")
+    ref_name = f"refs/tags/{previous_tag}"
+    ref = json.loads(run(["gh", "api", f"repos/{repo}/git/ref/tags/{previous_tag}"]).stdout)
+    obj = ref.get("object", {})
+    previous = obj.get("sha")
+    if (ref.get("ref") != ref_name or obj.get("type") != "commit"
+            or not isinstance(previous, str) or not re.fullmatch(r"[0-9a-f]{40}", previous)
+            or previous[:7] != previous_tag[8:]):
+        raise SystemExit("latest release tag does not identify its build; refusing to replace it")
+    comparison = json.loads(run(["gh", "api",
+        f"repos/{repo}/compare/{previous}...{commit}?per_page=1&page=2"]).stdout)
+    if (comparison.get("base_commit", {}).get("sha") != previous
+            or comparison.get("merge_base_commit", {}).get("sha") != previous
+            or comparison.get("status") != "ahead" or comparison.get("behind_by") != 0
+            or type(comparison.get("ahead_by")) is not int or comparison["ahead_by"] <= 0):
+        raise SystemExit(f"candidate is not a descendant of the latest release ({previous_tag}); "
+                         "its installed updaters would not be able to upgrade")
+    return previous_tag
+
+
 def ensure_draft(repo, tag, commit, title, notes):
     exists = verify_tag(repo, tag, commit, allow_missing=True)
     current = run(["gh", "release", "view", tag, "--repo", repo, "--json", "isDraft"], check=False)
@@ -93,6 +120,7 @@ def publish(args):
              "--archive", str(archive), "--rid", rid, "--commit", args.commit,
              "--tag", tag, "--checksums", str(sums)])
 
+    previous_tag = verify_upgrade_path(args.repo, args.commit)
     title = f"GMPDT {args.version}"
     with tempfile.TemporaryDirectory(prefix="gmpdt-release-") as tmp:
         tmp = pathlib.Path(tmp)
@@ -109,6 +137,8 @@ def publish(args):
         for f in [*assets, sums]:
             run(["gh", "release", "upload", tag, "--repo", args.repo, str(f), "--clobber"])
         verify_tag(args.repo, tag, args.commit)
+        if verify_upgrade_path(args.repo, args.commit) != previous_tag:
+            raise SystemExit("latest release changed during upload; keeping this release as a draft")
         run(["gh", "release", "edit", tag, "--repo", args.repo, "--title", title,
              "--notes-file", str(notes), "--draft=false", "--latest"])
     print(f"https://github.com/{args.repo}/releases/tag/{tag}")

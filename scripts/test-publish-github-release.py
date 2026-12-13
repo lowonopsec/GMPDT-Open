@@ -17,6 +17,8 @@ spec.loader.exec_module(publisher)
 
 SHA = "1" * 40
 TAG = "unified-" + SHA[:7]
+PREVIOUS_SHA = "3" * 40
+PREVIOUS_TAG = "unified-" + PREVIOUS_SHA[:7]
 NAMES = ["GMPDT-win-x64.zip", "GMPDT-linux-x64.tar.gz", "GMPDT-source.zip", "GMPDT-setup-win-x64.exe",
          "GMPDT-win-x64-with-runtime.zip", "GMPDT-linux-x64-with-runtime.tar.gz"]
 
@@ -41,6 +43,10 @@ class SingleReleaseTests(unittest.TestCase):
         self.draft = None
         self.fail_upload = False
         self.uploaded = {}
+        self.previous = PREVIOUS_SHA
+        self.previous_tag = PREVIOUS_TAG
+        self.history_status = "ahead"
+        self.switch_previous_after_upload = False
 
     def fake(self, cmd, check=True):
         self.commands.append(cmd)
@@ -51,6 +57,21 @@ class SingleReleaseTests(unittest.TestCase):
                 self.assertIn(f"ref=refs/tags/{TAG}", cmd)
                 self.assertIn(f"sha={SHA}", cmd)
                 self.tag_sha = SHA
+            case ["gh", "api", url] if url.endswith("/releases/latest"):
+                if self.uploaded and self.switch_previous_after_upload:
+                    self.previous = "4" * 40
+                    self.previous_tag = "unified-" + self.previous[:7]
+                out = json.dumps({"tag_name": self.previous_tag, "draft": False, "prerelease": False})
+            case ["gh", "api", url] if url.endswith("/tags/" + self.previous_tag):
+                out = json.dumps({"ref": "refs/tags/" + self.previous_tag,
+                                  "object": {"sha": self.previous, "type": "commit"}})
+            case ["gh", "api", url] if "/compare/" in url:
+                self.assertTrue(url.endswith(f"/compare/{self.previous}...{SHA}?per_page=1&page=2"))
+                out = json.dumps({"base_commit": {"sha": self.previous},
+                                  "merge_base_commit": {"sha": self.previous},
+                                  "status": self.history_status,
+                                  "behind_by": 0 if self.history_status == "ahead" else 1,
+                                  "ahead_by": 9})
             case ["gh", "api", url]:
                 self.assertTrue(url.endswith("/tags/" + TAG))
                 if self.tag_sha is None:
@@ -104,6 +125,30 @@ class SingleReleaseTests(unittest.TestCase):
         for line in sums:
             digest, name = line.split("  ")
             self.assertEqual(publisher.hashlib.sha256(self.uploaded[name]).hexdigest(), digest)
+
+    def test_diverged_or_older_candidate_does_not_create_tag_or_release(self):
+        for status in ("diverged", "behind", "identical"):
+            with self.subTest(status=status):
+                self.history_status = status
+                with patch.object(publisher, "run", self.fake), self.assertRaisesRegex(SystemExit, "not a descendant"):
+                    publisher.publish(self.args)
+                self.assertIsNone(self.tag_sha)
+                self.assertIsNone(self.draft)
+                self.assertFalse(self.uploaded)
+
+    def test_latest_change_after_upload_leaves_draft_private(self):
+        self.switch_previous_after_upload = True
+        with patch.object(publisher, "run", self.fake), self.assertRaisesRegex(SystemExit, "latest release changed"):
+            publisher.publish(self.args)
+        self.assertTrue(self.draft)
+        self.assertFalse(any(c[:3] == ["gh", "release", "edit"] for c in self.commands))
+
+    def test_non_updater_latest_is_not_replaced_silently(self):
+        self.previous_tag = "v2.1.0"
+        with patch.object(publisher, "run", self.fake), self.assertRaisesRegex(SystemExit, "not an updater-compatible"):
+            publisher.publish(self.args)
+        self.assertIsNone(self.tag_sha)
+        self.assertIsNone(self.draft)
 
     def test_upload_failure_never_publishes_the_draft(self):
         self.fail_upload = True

@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: gmpdt-release-${{ github.sha }}
+  group: gmpdt-public-release
   cancel-in-progress: false
 
 permissions:
