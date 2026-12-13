@@ -296,7 +296,29 @@
             <ComboBoxItem Content="Reflected" />
             <ComboBoxItem Content="Diamond" />
             <ComboBoxItem Content="Radial" />
+            <ComboBoxItem Content="Angular" />
+            <ComboBoxItem Content="Square" />
           </ComboBox>
+          <Button x:Name="GradientStopsButton" Click="OnEditGradientStops" Padding="5,2" Height="28" MinHeight="28"
+                  AutomationProperties.Name="Edit gradient stops" ToolTip.Tip="Edit gradient colors, positions and transparency">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <Border x:Name="GradientStrip" Width="76" Height="15" VerticalAlignment="Center"
+                      BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="1" />
+              <TextBlock Text="Stops…" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <ComboBox x:Name="GradientSpread" Width="95" Height="28" MinHeight="26" Padding="6,2" SelectedIndex="0"
+                    SelectionChanged="OnGradientModeChanged" AutomationProperties.Name="Gradient spread">
+            <ComboBoxItem Content="Clamp" />
+            <ComboBoxItem Content="Repeat" />
+            <ComboBoxItem Content="Mirror" />
+          </ComboBox>
+          <CheckBox x:Name="GradientReverse" Content="Reverse" Click="OnGradientReverse" VerticalAlignment="Center" />
+          <TextBlock Text="Opacity" VerticalAlignment="Center" Margin="4,0,0,0" />
+          <Slider x:Name="GradientOpacity" Width="88" Classes="workspaceSlider" Minimum="0" Maximum="100"
+                  Value="100" IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" Height="22"
+                  VerticalAlignment="Center" ValueChanged="OnGradientOpacity" AutomationProperties.Name="Gradient opacity" />
+          <TextBlock x:Name="GradientOpacityLabel" Text="100%" VerticalAlignment="Center" Width="38" />
         </StackPanel>
         <StackPanel x:Name="ToleranceOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
           <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />

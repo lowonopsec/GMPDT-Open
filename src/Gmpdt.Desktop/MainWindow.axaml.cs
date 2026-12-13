@@ -377,6 +377,7 @@ namespace PaintClone
             this.FindControl<Button>("SecondarySwatch").Background = ToBrush(secondary);
             this.FindControl<TextBox>("PrimaryHex").Text = $"#{primary.R:X2}{primary.G:X2}{primary.B:X2}";
             RecordStudioColor();
+            RefreshGradientStrip();
             RefreshGradientPreview();
             RefreshShapePreview();
             RefreshTextDraft();

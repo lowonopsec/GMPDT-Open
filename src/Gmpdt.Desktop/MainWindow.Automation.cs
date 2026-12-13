@@ -270,7 +270,7 @@ namespace PaintClone
         private object AutomationGradient(JsonElement args)
         {
             GradientRaster.Commit(doc, PositionOf(args.GetProperty("start")), PositionOf(args.GetProperty("end")),
-                Integer(args, "mode", 0, 3, GradientModeIndex),
+                Integer(args, "mode", 0, 3, GradientModeIndex is >= 0 and <= 3 ? GradientModeIndex : 0),
                 ColorValue(args, "first", primary.ToArgb()), ColorValue(args, "second", secondary.ToArgb()));
             return new { ok = true };
         }

@@ -87,13 +87,10 @@ namespace PaintClone
                 current.Preview = new GradientPreview(doc, bounds, size);
             }
 
-            var (first, second) = GradientColors(current);
-            using var frame = current.Preview.Render(current.Start, current.End, GradientModeIndex, first, second);
+            var (first, second, ramp) = GradientColors(current);
+            using var frame = current.Preview.Render(current.Start, current.End, GradientModeIndex, first, second, ramp);
             view.SetEditFrame(frame, current.Preview.Bounds);
         }
-
-        private (int First, int Second) GradientColors(PendingGradient current) => current.Reverse
-            ? (secondary.ToArgb(), primary.ToArgb()) : (primary.ToArgb(), secondary.ToArgb());
 
         private void SyncCanvasEditActions()
         {
@@ -117,10 +114,10 @@ namespace PaintClone
         {
             var current = gradient;
             if (current == null) return;
-            var (first, second) = GradientColors(current);
+            var (first, second, ramp) = GradientColors(current);
             CancelGradient();
-            if (doc == current.Document && doc.Active == current.Layer)
-                GradientRaster.Commit(doc, current.Start, current.End, GradientModeIndex, first, second);
+            if (GradientOpacityPercent > 0 && doc == current.Document && doc.Active == current.Layer)
+                GradientRaster.Commit(doc, current.Start, current.End, GradientModeIndex, first, second, ramp);
         }
 
         private void CancelGradient()

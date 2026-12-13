@@ -81,6 +81,26 @@ that should not define a boundary. The fill only modifies the selected
 destination layer. **Eraser Bucket** and **Magic Wand** can use the same
 reference; **Color Picker** can sample its color.
 
+### Paint a gradient
+
+Press **G** on a regular raster layer and drag across the canvas. Hold **Shift**
+to snap to 45° angles. Drag either endpoint to adjust the preview. A selection
+limits the fill. **Angular** sweeps clockwise from the drag line; **Square**
+uses that line to orient the sides.
+
+- Open **Stops…**. Pick **Swatches** to follow your primary and secondary
+  colors, **Fade out** to fade the current primary to transparent, or start with
+  **Dusk** or **Spectrum**. Custom colors stay in this window for the session.
+- Select a stop, then **Add stop** to split the next gap. Drag **Position** to
+  move an interior stop between its neighbors. **Color and alpha…** edits the
+  selected color, including the two fixed endpoints. Use up to 16 stops.
+  **Use gradient** keeps the ramp; **Cancel** restores the previous ramp.
+- **Clamp** holds the end colors. **Repeat** tiles the ramp and **Mirror**
+  alternates direction. **Reverse** flips the colors; starting with a right
+  drag flips them again. **Opacity** scales the entire gradient's alpha.
+- With focus on the canvas, **Enter** commits one undoable edit; **Esc**
+  discards the draft. The separate 16-bit PNG editor uses its own gradient tool.
+
 ## Pick a brush and colors for the job
 
 | If you want… | Start here |
