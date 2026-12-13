@@ -197,6 +197,15 @@ namespace PaintClone
                 Add("Screentone…", OnAddScreentoneLayer);
                 Add("Comic Page…", OnCreateComicPage);
                 Add("Timeline…", (_, _) => ShowAnimationTimeline());
+                var hide = new Button { Name = "HideIllustrationShortcuts", Content = "×" };
+                AutomationProperties.SetName(hide, "Hide illustration shortcuts");
+                ToolTip.SetTip(hide, "Hide illustration shortcuts");
+                hide.Click += (_, _) =>
+                {
+                    SetIllustrationQuickToolsVisible(false);
+                    SyncStudioMenuState();
+                };
+                illustrationQuickTools.Children.Add(hide);
                 DockPanel.SetDock(illustrationQuickTools, Dock.Top);
                 dock.Children.Insert(dock.Children.Count - 1, illustrationQuickTools);
             }

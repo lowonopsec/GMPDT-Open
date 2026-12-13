@@ -29,6 +29,29 @@ public sealed class WorkspaceDockingTests
         return editor;
     }
 
+    [AvaloniaFact]
+    public void IllustrationBarCanBeDismissedWithoutResettingTheWorkspace()
+    {
+        var editor = Show();
+        try
+        {
+            editor.ApplyIllustrationWorkspace();
+            var tools = editor.FindControl<DockPanel>("ToolsPanel");
+            var layout = (Grid)tools.Parent;
+            int column = Grid.GetColumn(tools);
+            var toolWidth = layout.ColumnDefinitions[column].Width;
+            var bar = Shortcuts(editor)!;
+            var hide = Assert.Single(bar.Children.OfType<Button>().Where(b => b.Name == "HideIllustrationShortcuts"));
+            Assert.True(bar.IsVisible);
+            hide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(bar.IsVisible);
+            Assert.Equal(toolWidth, layout.ColumnDefinitions[column].Width);
+            Click(editor, "Show Illustration Shortcuts");
+            Assert.True(bar.IsVisible);
+        }
+        finally { editor.Close(); }
+    }
+
     private static void Click(MainWindow editor, string name)
     {
         var menu = editor.GetLogicalDescendants().OfType<Menu>().First();

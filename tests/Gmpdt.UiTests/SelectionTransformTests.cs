@@ -68,7 +68,7 @@ public class SelectionTransformTests
             Dispatcher.UIThread.RunJobs();
         }
 
-        internal void RotateQuarterTurn(SD.RectangleF bounds)
+        internal void RotateQuarterTurn(SD.RectangleF bounds, Action whileDragging = null, bool cancel = false)
         {
             var from = FloatingRotation.Handle(bounds, 0, View.Zoom);
             var to = FloatingRotation.Around(from, FloatingRotation.Center(bounds), Math.PI / 2);
@@ -76,7 +76,13 @@ public class SelectionTransformTests
             Point Screen(SD.PointF p) => View.TranslatePoint(
                 new Point(world.X + p.X * View.Zoom, world.Y + p.Y * View.Zoom), Window)!.Value;
             Window.MouseDown(Screen(from), MouseButton.Left);
-            Window.MouseMove(Screen(to), RawInputModifiers.Shift | RawInputModifiers.LeftMouseButton);
+            for (int step = 1; step <= 6; step++)
+            {
+                var intermediate = FloatingRotation.Around(from, FloatingRotation.Center(bounds), step * (Math.PI / 12));
+                Window.MouseMove(Screen(intermediate), RawInputModifiers.Shift | RawInputModifiers.LeftMouseButton);
+                whileDragging?.Invoke();
+            }
+            if (cancel) Key(PhysicalKey.Escape);
             Window.MouseUp(Screen(to), MouseButton.Left, RawInputModifiers.Shift);
             Dispatcher.UIThread.RunJobs();
         }
@@ -244,24 +250,29 @@ public class SelectionTransformTests
         s.Key(PhysicalKey.M);
         if (!movePixels) s.Key(PhysicalKey.M);
         s.Drag(X + 25, Y + 25, 0, 0);
-        s.RotateQuarterTurn(bounds);
-        var status = s.Window.FindControl<TextBlock>("StatusSelection").Text;
-        Assert.Contains("90° (180, 150) · 60 × 60", status);
-        Assert.Contains("px² bounds", status);
-        Assert.EndsWith("px", s.Window.FindControl<TextBlock>("StatusSize").Text);
-        Assert.Equal(history, s.Doc.HI);
-        Assert.False(s.Doc.Dirty);
-
-        s.Key(PhysicalKey.Escape);
+        int moves = 0;
+        s.RotateQuarterTurn(bounds, () =>
+        {
+            Assert.Equal(history, s.Doc.HI);
+            Assert.False(s.Doc.Dirty);
+            if (++moves != 6) return;
+            var status = s.Window.FindControl<TextBlock>("StatusSelection").Text;
+            Assert.Contains("90° (180, 150) · 60 × 60", status);
+            Assert.Contains("px² bounds", status);
+            Assert.EndsWith("px", s.Window.FindControl<TextBlock>("StatusSize").Text);
+        }, cancel: true);
         Assert.False(s.Window.HasSelectionTransform);
         Assert.Equal(history, s.Doc.HI);
         if (movePixels) Assert.Equal(accent, s.Doc.Active.Bmp.GetPixel(sx, sy).ToArgb());
         else Assert.Equal(128, s.Doc.Mask[sy * s.Doc.W + sx]);
 
         s.Drag(X + 25, Y + 25, 0, 0);
-        s.RotateQuarterTurn(bounds);
-        s.Key(PhysicalKey.Enter);
+        s.RotateQuarterTurn(bounds, () => Assert.Equal(history, s.Doc.HI));
+        Assert.False(s.Window.HasSelectionTransform);
         Assert.Equal(history + 1, s.Doc.HI);
+        string edit = movePixels ? "Rotate Selected Pixels" : "Rotate Selection";
+        Assert.Equal(edit, s.Doc.Hist[s.Doc.HI].Name);
+        Assert.Contains(edit, s.Window.FindControl<ListBox>("HistoryList").ItemsSource.Cast<string>());
         if (movePixels)
         {
             Assert.Equal(accent, s.Doc.Active.Bmp.GetPixel(dx, dy).ToArgb());
@@ -280,7 +291,7 @@ public class SelectionTransformTests
     }
 
     [AvaloniaFact]
-    public async System.Threading.Tasks.Task RoundHandleRotatesAPlacedImageBeforeCommitting()
+    public async System.Threading.Tasks.Task RoundHandleCommitsPlacedImageOnceWhenReleased()
     {
         using var s = new Session();
         var image = Px.Make(40, 20);
@@ -288,12 +299,16 @@ public class SelectionTransformTests
         const int x = 300, y = 240;
         int history = s.Doc.HI;
         Assert.True(await s.Window.StagePlacedBitmapAsync(image, "Rotation Test", true, new SD.PointF(x, y)));
-        s.RotateQuarterTurn(new SD.RectangleF(x, y, 40, 20));
-        Assert.Equal(history, s.Doc.HI);
-        s.Key(PhysicalKey.Enter);
+        s.RotateQuarterTurn(new SD.RectangleF(x, y, 40, 20), () => Assert.Equal(history, s.Doc.HI));
+        Assert.False(s.Window.HasPlacement);
         Assert.Equal(history + 1, s.Doc.HI);
+        Assert.Equal("Place Rotated Rotation Test", s.Doc.Hist[s.Doc.HI].Name);
         Assert.Equal(SD.Color.Fuchsia.ToArgb(), s.Doc.Active.Bmp.GetPixel(x + 24, y - 5).ToArgb());
         Assert.Equal(0, s.Doc.Active.Bmp.GetPixel(x + 5, y + 5).A);
+        s.Key(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(history, s.Doc.HI);
+        s.Key(PhysicalKey.Y, RawInputModifiers.Control);
+        Assert.Equal(history + 1, s.Doc.HI);
     }
 
     [AvaloniaFact]

@@ -66,7 +66,7 @@ public class PrintAndQrParityTests
     }
 
     [AvaloniaFact]
-    public async Task QrPlacement_Is_A_Pending_Lossless_New_Layer_That_Undoes_Once()
+    public async Task QrGeneration_Immediately_Creates_One_Undoable_Lossless_Layer()
     {
         using var session = new Session(width: 400, height: 400);
         var window = session.Window;
@@ -75,10 +75,11 @@ public class PrintAndQrParityTests
         int history = document.HI;
 
         Assert.True(await window.PlaceQrCodeAsync("https://example.com", 6));
-        Assert.True(window.HasPlacement);
-        // The generated raster is only a draft until the user confirms the placement.
-        Assert.Equal(history, document.HI);
-        Assert.Equal(1, document.Layers.Count);
+        Assert.False(window.HasPlacement);
+        Assert.Equal(history + 1, document.HI);
+        Assert.Equal("Place QR Code", document.Hist[document.HI].Name);
+        Assert.Contains("Place QR Code", window.FindControl<ListBox>("HistoryList").ItemsSource.Cast<string>());
+        Assert.Equal(2, document.Layers.Count);
 
         var expected = MainWindow.CreateQrBitmap("https://example.com", 6);
         try
@@ -90,16 +91,6 @@ public class PrintAndQrParityTests
             var generated = Px.Get(expected);
             Assert.Contains(generated, pixel => (pixel & 0xFF) == 0);
             Assert.Contains(generated, pixel => (pixel & 0xFF) == 255);
-
-            var bounds = window.PlacementBounds;
-            Assert.Equal(expected.Width, (int)Math.Round(bounds.Width));
-            Assert.Equal(expected.Height, (int)Math.Round(bounds.Height));
-
-            ClickNamed(window, "FinishEditAction"); // user confirmation
-            Assert.False(window.HasPlacement);
-            Assert.Equal(history + 1, document.HI);
-            Assert.Equal("Place QR Code", document.Hist[document.HI].Name);
-            Assert.Equal(2, document.Layers.Count);
 
             // Native-size nearest-neighbor placement keeps the raster byte-for-byte in the
             // top-left region; the committed layer itself is canvas-sized.

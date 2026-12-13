@@ -226,6 +226,8 @@ restores the previous selection.
 With **Move Selected Pixels** or **Move Selection**, click inside the selection
 to start the transform, then drag its round handle to rotate around the center.
 **Move Selection** rotates just the selection outline, not the image.
+Release the handle to apply one undoable rotation. While dragging, the angle
+is a preview; **Esc** cancels it before release.
 The lower-left status bar shows the selection's top-left coordinates, bounding
 dimensions and bounding area. A floating edit also shows its rotation angle.
 

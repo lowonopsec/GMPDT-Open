@@ -388,7 +388,10 @@ namespace PaintClone
                     DrawSelectionTransform(graphics, current, SelectionTransformSampling);
                 }
                 current.ApplyMask();
-                current.Document.Commit(current.Name, pixels: current.Pixels,
+                string name = current.Angle == 0 ? current.Name
+                    : current.Pixels ? current.Copy ? "Rotate Copy of Selected Pixels" : "Rotate Selected Pixels"
+                    : "Rotate Selection";
+                current.Document.Commit(name, pixels: current.Pixels,
                     selectionOnly: !current.Pixels, preserveLayerAlpha: false);
                 view.Refresh();
                 UpdateStatus();

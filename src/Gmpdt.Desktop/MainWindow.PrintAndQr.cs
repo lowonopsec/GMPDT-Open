@@ -206,9 +206,8 @@ namespace PaintClone
         }
 
         /// <summary>
-        /// Generates the QR raster and stages it as a floating "QR Code" placement on a new layer.
-        /// The pixels are not committed until the user finishes the placement, and finishing is a
-        /// single undoable "Place QR Code" step (the Avalonia <c>StagePlacedBitmapAsync</c> path).
+        /// Generates and places the QR raster in one "Place QR Code" history entry.
+        /// Any necessary canvas-size confirmation happens before the document changes.
         /// </summary>
         internal async Task<bool> PlaceQrCodeAsync(string text, int moduleSize)
         {
@@ -224,7 +223,11 @@ namespace PaintClone
             if (windowClosed || doc != document) return false;
 
             var bitmap = CreateQrBitmap(text, moduleSize);
-            return await StagePlacedBitmapAsync(bitmap, "QR Code", newLayer: true, SD.PointF.Empty);
+            if (!await StagePlacedBitmapAsync(bitmap, "QR Code", newLayer: true, SD.PointF.Empty,
+                initialEdit: "Place QR Code")) return false;
+            CancelSelectionTransform();
+            FinishPlacement();
+            return true;
         }
 
         /// <summary>

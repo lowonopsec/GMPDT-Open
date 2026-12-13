@@ -67,7 +67,8 @@ namespace PaintClone
         /// Stages a floating placement after any size confirmation. Does not wait for Finish.
         /// Ownership of <paramref name="bitmap"/> transfers to this method.
         /// </summary>
-        internal async Task<bool> StagePlacedBitmapAsync(SD.Bitmap bitmap, string name, bool newLayer, SD.PointF position)
+        internal async Task<bool> StagePlacedBitmapAsync(SD.Bitmap bitmap, string name, bool newLayer, SD.PointF position,
+            string initialEdit = "Place Image")
         {
             if (bitmap == null) return false;
             if (windowClosed)
@@ -79,7 +80,7 @@ namespace PaintClone
             var document = doc;
             if (document == null)
             {
-                AddDocument(new Document(bitmap, string.IsNullOrEmpty(name) ? "Pasted Image" : name, initialEdit: "Place Image"));
+                AddDocument(new Document(bitmap, string.IsNullOrEmpty(name) ? "Pasted Image" : name, initialEdit: initialEdit));
                 return true;
             }
 
@@ -223,8 +224,11 @@ namespace PaintClone
             if (current == null || current.Pointer != e.Pointer) return false;
             if (e.GetCurrentPoint(view).Properties.PointerUpdateKind != current.ReleaseButton) return false;
             MovePlacement(e.GetPosition(view), e.KeyModifiers);
+            bool applyRotation = current.Rotating && current.Angle != current.InitialAngle;
+            current.Rotating = false;
             current.Pointer = null;
             e.Pointer.Capture(null);
+            if (applyRotation) FinishPlacement();
             return true;
         }
 
@@ -305,7 +309,7 @@ namespace PaintClone
             using (var graphics = SD.Graphics.FromImage(document.Active.Bmp)) DrawPlacement(graphics, current);
             if (backup != null) document.ClipRestore(backup, new SD.Rectangle(0, 0, document.W, document.H));
 
-            document.Commit("Place " + current.Name);
+            document.Commit((current.Angle == 0 ? "Place " : "Place Rotated ") + current.Name);
             if (document.W != width || document.H != height) view.Fit(true);
             view.Refresh();
             UpdateStatus();

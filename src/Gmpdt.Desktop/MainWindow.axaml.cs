@@ -843,9 +843,13 @@ namespace PaintClone
             if (selectionTransform?.Pointer == e.Pointer &&
                 selectionTransform.ReleaseButton == e.GetCurrentPoint(view).Properties.PointerUpdateKind)
             {
+                var current = selectionTransform;
                 MoveSelectionTransform(e.GetPosition(view), e.KeyModifiers);
-                selectionTransform.Pointer = null;
+                bool applyRotation = current.Rotating && current.Angle != current.InitialAngle;
+                current.Rotating = false;
+                current.Pointer = null;
                 e.Pointer.Capture(null);
+                if (applyRotation) FinishSelectionTransform();
                 e.Handled = true;
                 return;
             }
