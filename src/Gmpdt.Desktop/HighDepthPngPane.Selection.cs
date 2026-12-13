@@ -230,10 +230,10 @@ internal sealed partial class HighDepthPngPane
     /// <summary>View-only coverage outline, never written back into precision pixels.</summary>
     private sealed class PrecisionSelectionOverlay : Control
     {
-        private static readonly IPen OutlineBase = new Pen(Brushes.Black, 2);
-        private static readonly IPen OutlineDash = new Pen(Brushes.White, 1, DashStyle.Dash);
-        private static readonly IBrush DraftFill = new SolidColorBrush(Color.FromArgb(45, 80, 185, 255));
-        private static readonly IPen DraftBorder = new Pen(new SolidColorBrush(Color.FromRgb(141, 217, 255)), 1);
+        private static readonly IPen OutlineBase = new Pen(Brushes.Black, 2).ToImmutable();
+        private static readonly IPen OutlineDash = new Pen(Brushes.White, 1, DashStyle.Dash).ToImmutable();
+        private static readonly IBrush DraftFill = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(45, 80, 185, 255));
+        private static readonly IPen DraftBorder = new Pen(new SolidColorBrush(Color.FromRgb(141, 217, 255)), 1).ToImmutable();
         private StreamGeometry? outline;
         private int outlineWidth, outlineHeight, draftWidth, draftHeight;
         private Rect? draft;

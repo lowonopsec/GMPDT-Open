@@ -19,7 +19,7 @@ namespace PaintClone
             "Kaleidoscope", "Array", "Perspective array", "Tile", "Half-drop",
         };
         private static readonly IPen DrawingRulerPen = new Pen(
-            new SolidColorBrush(Color.FromArgb(165, 125, 219, 251)), 1, DashStyle.Dash);
+            new SolidColorBrush(Color.FromArgb(165, 125, 219, 251)), 1, DashStyle.Dash).ToImmutable();
 
         private DrawingRulerSettings rulerSettings = DrawingRulerSettings.Default;
         internal DrawingRulerSettings CurrentDrawingRuler => rulerSettings;

@@ -170,8 +170,8 @@ internal sealed partial class HighDepthPngPane
 
     private sealed class PolygonSelectionGuide : Control
     {
-        private static readonly IPen Shadow = new Pen(Brushes.Black, 3);
-        private static readonly IPen Line = new Pen(new SolidColorBrush(Color.FromRgb(156, 224, 255)), 1);
+        private static readonly IPen Shadow = new Pen(Brushes.Black, 3).ToImmutable();
+        private static readonly IPen Line = new Pen(new SolidColorBrush(Color.FromRgb(156, 224, 255)), 1).ToImmutable();
         private Point[] corners = Array.Empty<Point>();
         private Point? hover;
         private int width, height;

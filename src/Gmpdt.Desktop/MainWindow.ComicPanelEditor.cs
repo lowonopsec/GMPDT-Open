@@ -238,7 +238,7 @@ public sealed partial class MainWindow
 
 internal sealed class ComicPanelEditorPreview(int width, int height) : Control
 {
-    private static readonly IBrush SelectionBrush = new SolidColorBrush(Color.FromRgb(0, 113, 180));
+    private static readonly IBrush SelectionBrush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0, 113, 180));
     private ComicPanelLayout layout;
     private int selected;
     internal ComicPanelLayout PreviewLayout => layout;

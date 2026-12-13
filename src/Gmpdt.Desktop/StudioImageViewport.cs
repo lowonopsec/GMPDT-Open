@@ -14,10 +14,10 @@ namespace PaintClone;
 /// <summary>Display-only raster preview with an independently transformable camera.</summary>
 internal sealed class StudioImageViewport : Control
 {
-    private static readonly IBrush Surround = new SolidColorBrush(Color.Parse("#24262A"));
-    private static readonly IBrush Paper = new SolidColorBrush(Color.Parse("#44474F"));
-    private static readonly IPen LocatorShadow = new Pen(Brushes.Black, 3);
-    private static readonly IPen Locator = new Pen(Brushes.Cyan, 1);
+    private static readonly IBrush Surround = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#24262A"));
+    private static readonly IBrush Paper = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#44474F"));
+    private static readonly IPen LocatorShadow = new Pen(Brushes.Black, 3).ToImmutable();
+    private static readonly IPen Locator = new Pen(Brushes.Cyan, 1).ToImmutable();
     private Bitmap image;
     private int imageWidth;
     private int imageHeight;

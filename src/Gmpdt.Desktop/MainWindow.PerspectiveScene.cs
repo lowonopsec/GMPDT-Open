@@ -244,7 +244,7 @@ public sealed partial class MainWindow
 
 internal sealed class PerspectiveSceneDiagram(int width, int height) : Control
 {
-    private static readonly IBrush Paper = new SolidColorBrush(Color.FromRgb(27, 30, 35));
+    private static readonly IBrush Paper = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(27, 30, 35));
     private static readonly Pen[] Ordinary = Pens(1.2, 185);
     private static readonly Pen[] Selected = Pens(2, 255);
     private ProjectedSceneObject[] projection = Array.Empty<ProjectedSceneObject>();

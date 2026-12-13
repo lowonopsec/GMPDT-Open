@@ -155,8 +155,8 @@ internal sealed class OptionPreview : Control
         ? new OptionPreview(18, (ctx, ink) => ctx.DrawGeometry(null, new Pen(ink, 1.4)
         { LineJoin = PenLineJoin.Round, LineCap = PenLineCap.Round }, outline), shape: outline) : null;
 
-    private static readonly IBrush CheckerLight = new SolidColorBrush(Color.FromRgb(221, 221, 221));
-    private static readonly IBrush CheckerDark = new SolidColorBrush(Color.FromRgb(139, 139, 139));
+    private static readonly IBrush CheckerLight = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(221, 221, 221));
+    private static readonly IBrush CheckerDark = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(139, 139, 139));
 
     internal static OptionPreview Palette(IReadOnlyList<Color> colors)
     {

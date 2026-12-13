@@ -20,8 +20,8 @@ namespace PaintClone
     {
         private static readonly string[] ComicPageTemplates =
             { "A5 at 300 ppi", "US Comic at 300 ppi", "Web page, 1080 × 1920" };
-        private static readonly Pen ComicTrimPen = new(new SolidColorBrush(Color.FromArgb(160, 255, 116, 115)), 1, DashStyle.Dash);
-        private static readonly Pen ComicSafePen = new(new SolidColorBrush(Color.FromArgb(170, 70, 202, 255)), 1, DashStyle.Dash);
+        private static readonly IPen ComicTrimPen = new Pen(new SolidColorBrush(Color.FromArgb(160, 255, 116, 115)), 1, DashStyle.Dash).ToImmutable();
+        private static readonly IPen ComicSafePen = new Pen(new SolidColorBrush(Color.FromArgb(170, 70, 202, 255)), 1, DashStyle.Dash).ToImmutable();
         private bool comicDialogOpen;
         internal bool ManuscriptGuidesEnabled { get; private set; }
 

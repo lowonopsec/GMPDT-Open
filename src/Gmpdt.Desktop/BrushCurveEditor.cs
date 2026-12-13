@@ -85,8 +85,8 @@ internal sealed class BrushCurveEditor
 
     private sealed class CurveGraph(Func<BrushResponseCurve> current, int maximum) : Control
     {
-        private static readonly Pen GridPen = new(Brushes.DimGray, 1);
-        private static readonly Pen CurvePen = new(Brushes.Turquoise, 2);
+        private static readonly IPen GridPen = new Pen(Brushes.DimGray, 1).ToImmutable();
+        private static readonly IPen CurvePen = new Pen(Brushes.Turquoise, 2).ToImmutable();
         public override void Render(DrawingContext context)
         {
             double w = Bounds.Width - 6, h = Bounds.Height - 6;

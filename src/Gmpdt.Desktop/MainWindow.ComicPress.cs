@@ -16,7 +16,7 @@ namespace PaintClone;
 
 public sealed partial class MainWindow
 {
-    private static readonly Pen ComicSpinePen = new(new SolidColorBrush(Color.FromArgb(190, 182, 153, 247)), 1, DashStyle.Dot);
+    private static readonly IPen ComicSpinePen = new Pen(new SolidColorBrush(Color.FromArgb(190, 182, 153, 247)), 1, DashStyle.Dot).ToImmutable();
 
     private async void OnCreateComicCover(object sender, RoutedEventArgs e) => await CreateComicCoverAsync();
     private async void OnExportComicPrint(object sender, RoutedEventArgs e) => await ExportComicPrintAsync();

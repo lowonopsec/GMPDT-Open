@@ -203,7 +203,7 @@ namespace PaintClone
             document.Commit(erase ? "Lasso Eraser" : "Lasso Fill", preserveLayerAlpha: false);
         }
 
-        private static readonly Pen AreaPaintingPathPen = new(Brushes.White, 1, DashStyle.Dash);
+        private static readonly IPen AreaPaintingPathPen = new Pen(Brushes.White, 1, DashStyle.Dash).ToImmutable();
 
         internal static void RenderAreaPaintingPath(DocumentView canvas, DrawingContext context)
         {

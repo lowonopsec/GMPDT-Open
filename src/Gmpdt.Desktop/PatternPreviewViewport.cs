@@ -46,9 +46,9 @@ internal readonly record struct PatternPreviewLayout(Rect Area, double TileWidth
 
 internal sealed class PatternPreviewViewport : Control
 {
-    private static readonly IBrush Surround = new SolidColorBrush(Color.Parse("#24262A"));
-    private static readonly IBrush Checker = MakeChecker();
-    private static readonly IPen Edge = new Pen(new SolidColorBrush(Color.FromArgb(180, 95, 224, 250)), 1);
+    private static readonly IBrush Surround = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#24262A"));
+    private readonly IBrush Checker = MakeChecker();
+    private static readonly IPen Edge = new Pen(new SolidColorBrush(Color.FromArgb(180, 95, 224, 250)), 1).ToImmutable();
     private Bitmap image;
     private int imageWidth, imageHeight;
     private int count = 3;

@@ -15,7 +15,7 @@ namespace PaintClone;
 /// <summary>A private paint buffer, never a document layer or history target.</summary>
 internal sealed class BrushLabSurface : Control, IDisposable
 {
-    private static readonly IBrush Paper = new SolidColorBrush(Color.Parse("#F5F2EB"));
+    private static readonly IBrush Paper = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#F5F2EB"));
     private static readonly SD.Color Ink = SD.Color.FromArgb(31, 44, 57);
     private static readonly SD.Color SecondaryInk = SD.Color.FromArgb(36, 136, 148);
     private readonly int pixelWidth, pixelHeight;
