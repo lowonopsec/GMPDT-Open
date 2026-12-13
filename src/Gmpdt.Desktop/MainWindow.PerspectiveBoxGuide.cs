@@ -8,23 +8,25 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using SD = System.Drawing;
 
 namespace PaintClone;
 
 public sealed partial class MainWindow
 {
-    private static readonly Pen[] PerspectiveBoxPens =
+    private static readonly ImmutablePen[] PerspectiveBoxPens =
     [
-        new(new SolidColorBrush(Color.FromRgb(244, 113, 135)), 1.5),
-        new(new SolidColorBrush(Color.FromRgb(105, 218, 164)), 1.5),
-        new(new SolidColorBrush(Color.FromRgb(120, 169, 250)), 1.5),
+        new(0xFFF47187u, 1.5),
+        new(0xFF69DAA4u, 1.5),
+        new(0xFF78A9FAu, 1.5),
     ];
-    private static readonly Pen[] PerspectiveAxisPens =
+    private static readonly ImmutableDashStyle PerspectiveAxisDash = new(new double[] { 2, 2 }, 0);
+    private static readonly ImmutablePen[] PerspectiveAxisPens =
     [
-        new(new SolidColorBrush(Color.FromArgb(115, 244, 113, 135)), 1, DashStyle.Dash),
-        new(new SolidColorBrush(Color.FromArgb(115, 105, 218, 164)), 1, DashStyle.Dash),
-        new(new SolidColorBrush(Color.FromArgb(115, 120, 169, 250)), 1, DashStyle.Dash),
+        new(0x73F47187u, 1, PerspectiveAxisDash),
+        new(0x7369DAA4u, 1, PerspectiveAxisDash),
+        new(0x7378A9FAu, 1, PerspectiveAxisDash),
     ];
     private (Document Document, PerspectiveBoxGuide Box)? perspectiveBoxPreview;
     private Document? perspectiveBoxMoveDocument;
