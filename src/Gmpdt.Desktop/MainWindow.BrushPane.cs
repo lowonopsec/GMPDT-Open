@@ -284,13 +284,11 @@ namespace PaintClone
 
         private ListBoxItem CreateBrushRow(BrushPreset preset, bool deferPreview)
         {
-            var row = new DockPanel { Height = 48, Margin = new Thickness(5, 0, 2, 0) };
+            var row = new DockPanel { Height = illustrationBrushControls ? 27 : 48, Margin = new Thickness(5, 0, 2, 0) };
             var label = new TextBlock { Text = preset.Name, FontSize = 11, Margin = new Thickness(0, 1, 0, 1) };
-            DockPanel.SetDock(label, Dock.Top);
-            row.Children.Add(label);
             var preview = new Image
             {
-                Width = 185, Height = 24,
+                Width = illustrationBrushControls ? 64 : 185, Height = illustrationBrushControls ? 20 : 24,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             };
             if (!deferPreview) preview.Source = GetBrushPreview(preset);
@@ -298,7 +296,21 @@ namespace PaintClone
             {
                 if (!windowClosed) preview.Source ??= GetBrushPreview(preset);
             };
-            row.Children.Add(preview);
+            if (illustrationBrushControls)
+            {
+                DockPanel.SetDock(preview, Dock.Left);
+                preview.Margin = new Thickness(0, 2, 6, 0);
+                label.TextTrimming = TextTrimming.CharacterEllipsis;
+                label.VerticalAlignment = VerticalAlignment.Center;
+                row.Children.Add(preview);
+                row.Children.Add(label);
+            }
+            else
+            {
+                DockPanel.SetDock(label, Dock.Top);
+                row.Children.Add(label);
+                row.Children.Add(preview);
+            }
             var item = new ListBoxItem { Content = row, Tag = preset };
             AutomationProperties.SetName(item, preset.Name);
             if (AnimeBrushPresets.UseCaseFor(preset) is { } use)
@@ -321,6 +333,7 @@ namespace PaintClone
         private void UpdateBrushDetails()
         {
             UpdateBrushFavoriteButton();
+            SyncIllustrationBrushStabilization();
             var details = this.FindControl<TextBlock>("BrushPaneDetails");
             if (details == null) return;
             bool smoothing = this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false;

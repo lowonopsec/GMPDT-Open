@@ -202,6 +202,7 @@ namespace PaintClone
             var store = RequireBrushLibrary();
             BrushCatalog.SaveSettings(store, update(BrushCatalog.ReadSettings(store)));
             brushCatalog = BrushCatalog.ReadSettings(store);
+            RefreshIllustrationBrushSizes();
         }
 
         private BrushPreset FindCustomBrush(string name) =>

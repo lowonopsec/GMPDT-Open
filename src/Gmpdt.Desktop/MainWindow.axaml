@@ -56,6 +56,11 @@
       <Setter Property="BorderBrush" Value="{DynamicResource GmpdtThemeAccent}" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
+    <Style Selector="Button.paletteHeader">
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeRaised}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource GmpdtThemeBorder}" />
+      <Setter Property="Foreground" Value="{DynamicResource GmpdtThemeText}" />
+    </Style>
     <Style Selector="NumericUpDown#BrushSize /template/ TextBox#PART_TextBox">
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -586,31 +591,39 @@
         <DockPanel Grid.Row="2">
           <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Colors" />
           <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Margin="9,7,9,4" Spacing="7">
-            <Grid ColumnDefinitions="106,*" Height="106" ColumnSpacing="12">
+          <StackPanel Margin="8,7,6,6" Spacing="4">
+            <Grid ColumnDefinitions="106,*" Height="106" ColumnSpacing="10" Margin="0,0,2,4">
               <Image x:Name="ColorWheel" Width="106" Height="106"
                      PointerPressed="OnColorWheelPressed" PointerMoved="OnColorWheelMoved"
                      ToolTip.Tip="Choose primary color" />
-              <StackPanel Grid.Column="1" Spacing="6">
-                <StackPanel Orientation="Horizontal" Spacing="5">
-                  <Button x:Name="PrimarySwatch" Width="39" Height="28" Padding="0" CornerRadius="0"
-                          Click="OnPickPrimary" ToolTip.Tip="Primary color" AutomationProperties.Name="Primary color" />
-                  <Button x:Name="SecondarySwatch" Width="39" Height="28" Padding="0" CornerRadius="0"
+              <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+                <Grid ColumnDefinitions="*,*,28" ColumnSpacing="5" Height="32">
+                  <Border BorderBrush="{DynamicResource GmpdtThemeAccent}" BorderThickness="1" Padding="1">
+                    <Button x:Name="PrimarySwatch" Padding="0" CornerRadius="0"
+                            HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                            BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="1"
+                            Click="OnPickPrimary" ToolTip.Tip="Primary color" AutomationProperties.Name="Primary color" />
+                  </Border>
+                  <Button x:Name="SecondarySwatch" Grid.Column="1" Padding="0" CornerRadius="0"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="1"
                           Click="OnPickSecondary" ToolTip.Tip="Secondary color" AutomationProperties.Name="Secondary color" />
-                  <Button Classes="workspaceAction" Tag="Swap" Click="OnSwapColors" />
-                </StackPanel>
+                  <Button Grid.Column="2" Classes="workspaceAction" Tag="Swap" Click="OnSwapColors"
+                          Width="28" Height="28" VerticalAlignment="Center"
+                          ToolTip.Tip="Swap primary and secondary colors"
+                          AutomationProperties.Name="Swap primary and secondary colors" />
+                </Grid>
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
                   <TextBlock Text="Hex" VerticalAlignment="Center" />
-                  <TextBox x:Name="PrimaryHex" Grid.Column="1" MaxLength="7" MinHeight="25" Padding="5,3"
+                  <TextBox x:Name="PrimaryHex" Grid.Column="1" MaxLength="7" MinHeight="28" Padding="5,3"
                            Background="{DynamicResource GmpdtThemeWindow}" KeyDown="OnPrimaryHexKeyDown" LostFocus="OnPrimaryHexLostFocus"
                            AutomationProperties.Name="Primary hex color" />
                 </Grid>
               </StackPanel>
             </Grid>
-            <StackPanel Orientation="Horizontal" Spacing="6" Height="25">
+            <Grid ColumnDefinitions="*,Auto,Auto" Height="25" Margin="0,0,2,0">
               <Image x:Name="PaletteIcon" Width="20" Height="20" />
-              <TextBlock Text="Default" VerticalAlignment="Center" Foreground="{DynamicResource GmpdtThemeMuted}" />
-            </StackPanel>
+            </Grid>
             <UniformGrid x:Name="PaletteGrid" Columns="12" Rows="4" Height="83" />
           </StackPanel>
           </ScrollViewer>

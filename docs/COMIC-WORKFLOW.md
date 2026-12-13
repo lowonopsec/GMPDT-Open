@@ -14,7 +14,7 @@ supplies the fill boundaries.
 
 ## Divide a panel
 
-Use **Studio → Create Comic Page** for a whole-page grid. To subdivide
+Use **Comics → Create Comic Page** for a whole-page grid. To subdivide
 a particular frame, select its bounds with Rectangle Select and choose **Studio → Divide
 Comic Panel**. Choose rows or columns, the number of panels, gutter, and border thickness.
 The overlay previews the layout without changing the image. **Apply** creates one
@@ -23,9 +23,9 @@ divides the page within its inset margin.
 
 ## Keep multiple pages in one editable project
 
-**Studio → Save Comic Project** opens a page organizer. Reorder tabs, remove scratch
+**Comics → Save Comic Project** opens a page organizer. Reorder tabs, remove scratch
 tabs from the project without closing them, or add open tabs back. Save the chosen
-pages to a `.gmpcomic` file. **Studio → Open Comic Project** opens its editable pages
+pages to a `.gmpcomic` file. **Comics → Open Comic Project** opens its editable pages
 in reading order. Use **Export Comic Project Pages** to export numbered PNGs in the
 organized order, or **Export Open Tabs as Comic Pages** to export every open tab in tab
 order.

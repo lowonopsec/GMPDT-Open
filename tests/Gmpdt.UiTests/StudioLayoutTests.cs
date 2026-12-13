@@ -5,6 +5,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using PaintClone;
@@ -64,7 +66,48 @@ public class StudioLayoutTests
     }
 
     [AvaloniaFact]
-    public void Studio_Menu_Sits_Between_Effects_And_Automation_With_Accessible_Check_Items()
+    public void IllustrationBrushControlsMirrorActiveSettingsAndAreOptional()
+    {
+        using var s = new Session();
+        s.Window.KeyPressQwerty(PhysicalKey.B, RawInputModifiers.None);
+        s.Relayout();
+        var pane = s.Window.FindControl<DockPanel>("BrushPane");
+        Assert.DoesNotContain(pane.Children, child => child.Name == "IllustrationBrushProperties");
+
+        s.Window.ApplyIllustrationWorkspace();
+        s.Relayout();
+        var controls = Assert.Single(pane.Children.OfType<StackPanel>(),
+            p => p.Name == "IllustrationBrushProperties");
+        Assert.True(controls.IsVisible);
+        var numbers = controls.GetLogicalDescendants().OfType<NumericUpDown>().ToArray();
+        var activeSize = s.Window.FindControl<NumericUpDown>("BrushSize");
+        var activeOpacity = s.Window.FindControl<Slider>("OpacitySlider");
+        var quickSize = Assert.Single(numbers, n => n.Name == "IllustrationBrushSize");
+        var quickOpacity = Assert.Single(numbers, n => n.Name == "IllustrationBrushOpacity");
+        quickSize.Value = 23;
+        quickOpacity.Value = 42;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(23m, activeSize.Value);
+        Assert.Equal(42d, activeOpacity.Value);
+        activeSize.Value = 7;
+        activeOpacity.Value = 72;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(7m, quickSize.Value);
+        Assert.Equal(72m, quickOpacity.Value);
+
+        var quickSizes = Assert.Single(controls.Children.OfType<WrapPanel>());
+        var shortcut = Assert.IsType<Button>(quickSizes.Children[0]);
+        shortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        string label = AutomationProperties.GetName(shortcut);
+        Assert.Equal(decimal.Parse(label.Split((char)32)[0]), activeSize.Value);
+
+        s.Window.RestoreDefaultStudioLayout();
+        Assert.False(controls.IsVisible);
+        Assert.True(s.Window.FindControl<TextBlock>("BrushPaneDetails").IsVisible);
+    }
+
+    [AvaloniaFact]
+    public void Workflows_Have_Separate_Menus_Before_Settings()
     {
         using var s = new Session();
 
@@ -75,17 +118,23 @@ public class StudioLayoutTests
         int studio = order.IndexOf("Studio");
         int help = order.IndexOf("Help");
         Assert.True(effects >= 0, "Effects menu should still be present");
-        Assert.Equal(effects + 1, studio);
+        Assert.Equal(effects + 1, order.IndexOf("Comics"));
+        Assert.Equal(effects + 2, order.IndexOf("Animation"));
+        Assert.Equal(effects + 3, studio);
         Assert.Equal(studio + 1, order.IndexOf("Settings"));
         Assert.Equal(studio + 2, help);
 
         var studioMenu = s.Menu.Items.OfType<MenuItem>()
             .Single(item => AutomationProperties.GetName(item) == "Studio");
-        Assert.Equal(new[] { "Show Tools", "Show Inspector", "Wide Canvas", "Workspace Layouts", "Timelapse", "Animation Timeline",
-            "Local Artwork Gallery", "Create Comic Page", "Create Cover Spread", "Export Comic Print PNG", "Divide Comic Panel",
-            "Edit Comic Panel Borders", "Open Comic Project", "Save Comic Project", "Export Comic Project Pages", "Export Open Tabs as Comic Pages",
-            "Toggle Manuscript Guides", "Toggle Paper Preview", "Place QR Code", "Export CMYK TIFF", "CMYK Soft Proof", "Document Print Profile", "Export CMYK PSD", "Illustration Workspace", "Arrange Panels" },
+        Assert.Equal(new[] { "Show Tools", "Show Inspector", "Wide Canvas", "Workspace Layouts",
+            "Illustration Workspace", "Arrange Panels", "Local Artwork Gallery", "Place QR Code",
+            "Export CMYK TIFF", "CMYK Soft Proof", "Document Print Profile", "Export CMYK PSD" },
             studioMenu.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetName(item)));
+        var comics = s.Menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == "Comics");
+        Assert.Equal(new[] { "Create Comic Page", "Create Cover Spread", "Open Comic Project", "Save Comic Project",
+            "Divide Comic Panel", "Edit Comic Panel Borders", "Toggle Manuscript Guides", "Toggle Paper Preview",
+            "Export Comic Print PNG", "Export Comic Project Pages", "Export Open Tabs as Comic Pages" },
+            comics.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetName(item)));
 
         var showTools = s.Item("Show Tools");
         var showInspector = s.Item("Show Inspector");

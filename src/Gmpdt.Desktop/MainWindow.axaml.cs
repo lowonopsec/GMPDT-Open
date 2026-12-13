@@ -442,6 +442,7 @@ namespace PaintClone
             UpdateFloodOptionsForTool();
             var brushPane = this.FindControl<Control>("BrushPane");
             if (brushPane != null) brushPane.IsVisible = tool is PaintTool.Brush or PaintTool.Recolor;
+            UpdateIllustrationBrushControlsVisibility();
             view.ShowBrushCursor = IsRetouchTool || tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Pencil or PaintTool.PaintBucket or PaintTool.SelectionBrush or PaintTool.CloneStamp or PaintTool.Recolor;
             view.RefreshCursor();
             UpdateStatus();
@@ -1007,7 +1008,7 @@ namespace PaintClone
         {
             // Advance (1 - stabilization) toward the raw pointer, then let the
             // release point through unchanged in AddBrushReleasePoint.
-            brushFiltered = BrushFilterPoint(brushFiltered, at, brushPreset,
+            brushFiltered = BrushFilterPoint(brushFiltered, at, LiveBrushStabilization,
                 this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false);
             AddMappedBrushPoint(brushFiltered);
             brushDwell?.Observe(at);
@@ -1075,10 +1076,13 @@ namespace PaintClone
             }
         }
 
-        internal static SD.PointF BrushFilterPoint(SD.PointF filtered, SD.PointF raw, BrushPreset preset, bool smoothing)
+        internal static SD.PointF BrushFilterPoint(SD.PointF filtered, SD.PointF raw, BrushPreset preset, bool smoothing) =>
+            BrushFilterPoint(filtered, raw, preset?.Stabilization ?? 0f, smoothing);
+
+        private static SD.PointF BrushFilterPoint(SD.PointF filtered, SD.PointF raw, float amount, bool smoothing)
         {
             if (!smoothing) return raw;
-            float stabilization = Math.Clamp(preset?.Stabilization ?? 0f, 0f, .95f);
+            float stabilization = Math.Clamp(amount, 0f, .95f);
             return new SD.PointF(
                 filtered.X + (raw.X - filtered.X) * (1 - stabilization),
                 filtered.Y + (raw.Y - filtered.Y) * (1 - stabilization));

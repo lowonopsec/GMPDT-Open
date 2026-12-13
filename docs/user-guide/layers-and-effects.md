@@ -45,7 +45,7 @@ canvases, leave folders in Pass through unless they need group blending.
 ## Keep undo history between sessions
 
 In **File → Save As**, choose **GMPDT Project (.gmpdt)**. When you reopen it,
-you can undo earlier edits or use **Studio → Timelapse → Export Timelapse…**
+you can undo earlier edits or use **Animation → Export Timelapse…**
 to render a GIF of the recorded work. See the [native project guide](../NATIVE-PROJECT.md)
 for limits and tips on sharing a copy without its history.
 

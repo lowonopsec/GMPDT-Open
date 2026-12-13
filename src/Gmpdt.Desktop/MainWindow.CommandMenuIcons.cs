@@ -111,6 +111,7 @@ public sealed partial class MainWindow
             ["Settings"] = "Adjust",
             ["Illustration Workspace"] = "Studio",
             ["Timelapse"] = "Timelapse",
+            ["Record Edits"] = "Timelapse",
             ["Export Timelapse"] = "Export Timelapse",
             ["Animation Timeline"] = "Animation Timeline",
             ["Local Artwork Gallery"] = "Local Artwork Gallery",

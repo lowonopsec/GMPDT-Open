@@ -75,7 +75,7 @@ to keep it, or **Cancel** to leave the preset unchanged.
 
 ### Make a short animation loop
 
-Open **Studio → Animation Timeline…**. **1.** Create a frame. **2.** Select it
+Open **Animation → Animation Timeline…**. **1.** Create a frame. **2.** Select it
 and use **Edit selected frame** to draw its cel. **3.** Click **Play** below the
 preview. **Pause** keeps the displayed frame selected for editing.
 

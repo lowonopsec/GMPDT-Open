@@ -141,6 +141,7 @@ namespace PaintClone
         {
             if (!EnsureStudioLayout()) return;
             SetIllustrationQuickToolsVisible(false);
+            SetIllustrationBrushControls(false);
             SetStudioToolsVisible(false);
             SetStudioInspectorVisible(false);
             SyncStudioMenuState();
@@ -155,6 +156,7 @@ namespace PaintClone
             if (!EnsureStudioLayout()) return;
 
             SetIllustrationQuickToolsVisible(false);
+            SetIllustrationBrushControls(false);
             ResetWorkspaceDocking();
             studioToolsWidth = DefaultToolsWidth;
             studioInspectorWidth = DefaultInspectorWidth;
@@ -173,6 +175,7 @@ namespace PaintClone
         {
             if (!EnsureStudioLayout()) return;
             SetIllustrationQuickToolsVisible(true);
+            SetIllustrationBrushControls(true);
             ResetWorkspaceDocking();
             studioToolsWidth = 132;
             studioInspectorWidth = 340;
@@ -316,39 +319,44 @@ namespace PaintClone
             studio.Items.Add(new Separator());
             studio.Items.Add(wideCanvas);
             studio.Items.Add(studioLayoutMenu);
-            studio.Items.Add(new Separator());
-            var artwork = new MenuItem { Header = "Local Artwork _Gallery…" };
-            AutomationProperties.SetName(artwork, "Local Artwork Gallery");
-            artwork.Click += OnBrowseArtwork;
-            foreach (var motion in CreateStudioMotionMenuItems()) studio.Items.Add(motion);
-            studio.Items.Add(artwork);
-            AddStudioCommand("Create _Comic Page…", "Create Comic Page", OnCreateComicPage);
-            AddStudioCommand("Create Cover _Spread…", "Create Cover Spread", OnCreateComicCover);
-            AddStudioCommand("Export Comic _Print PNG…", "Export Comic Print PNG", OnExportComicPrint);
-            AddStudioCommand("_Divide Comic Panel…", "Divide Comic Panel", OnDivideComicPanel);
-            AddStudioCommand("Edit Comic Panel _Borders…", "Edit Comic Panel Borders", OnEditComicPanelBorders);
-            AddStudioCommand("_Open Comic Project…", "Open Comic Project", OnOpenComicProject);
-            AddStudioCommand("Save _Comic Project…", "Save Comic Project", OnSaveComicProject);
-            AddStudioCommand("Export Comic Project _Pages…", "Export Comic Project Pages", OnExportComicProjectPages);
-            AddStudioCommand("Export Open Tabs as Comic _Pages…", "Export Open Tabs as Comic Pages", OnExportComicPages);
-            AddStudioCommand("Toggle _Manuscript Guides", "Toggle Manuscript Guides", OnToggleManuscriptGuides);
-            AddStudioCommand("Toggle _Paper Preview", "Toggle Paper Preview", OnTogglePaperPreview);
-            AddStudioCommand("Place _QR Code…", "Place QR Code", OnPlaceQrCode);
-            AddStudioCommand("Export _CMYK TIFF…", "Export CMYK TIFF", OnExportCmyk);
-            AddStudioCommand("CMYK _Soft Proof…", "CMYK Soft Proof", OnShowSoftProof);
-            AddCmykProfileCommands(studio);
-            studio.Items.Add(CreateItem("_Illustration Workspace", "Illustration Workspace", ApplyIllustrationWorkspace));
+            studio.Items.Add(CreateItem("Illustration _Workspace", "Illustration Workspace", ApplyIllustrationWorkspace));
             studio.Items.Add(BuildWorkspaceDockingMenu());
+            studio.Items.Add(new Separator());
 
-            void AddStudioCommand(string header, string name, EventHandler<Avalonia.Interactivity.RoutedEventArgs> handler)
+            AddCommand(studio, "Local Artwork _Gallery…", "Local Artwork Gallery", OnBrowseArtwork);
+            AddCommand(studio, "Place _QR Code…", "Place QR Code", OnPlaceQrCode);
+            studio.Items.Add(new Separator());
+            AddCommand(studio, "Export _CMYK TIFF…", "Export CMYK TIFF", OnExportCmyk);
+            AddCommand(studio, "CMYK _Soft Proof…", "CMYK Soft Proof", OnShowSoftProof);
+            AddCmykProfileCommands(studio);
+
+            var comics = new MenuItem { Header = "C_omics" };
+            AutomationProperties.SetName(comics, "Comics");
+            AddCommand(comics, "Create Comic _Page…", "Create Comic Page", OnCreateComicPage);
+            AddCommand(comics, "Create Cover _Spread…", "Create Cover Spread", OnCreateComicCover);
+            AddCommand(comics, "_Open Comic Project…", "Open Comic Project", OnOpenComicProject);
+            AddCommand(comics, "Save Comic Pro_ject…", "Save Comic Project", OnSaveComicProject);
+            comics.Items.Add(new Separator());
+            AddCommand(comics, "_Divide Comic Panel…", "Divide Comic Panel", OnDivideComicPanel);
+            AddCommand(comics, "Edit Comic Panel _Borders…", "Edit Comic Panel Borders", OnEditComicPanelBorders);
+            comics.Items.Add(new Separator());
+            AddCommand(comics, "Toggle _Manuscript Guides", "Toggle Manuscript Guides", OnToggleManuscriptGuides);
+            AddCommand(comics, "Toggle Paper Pre_view", "Toggle Paper Preview", OnTogglePaperPreview);
+            comics.Items.Add(new Separator());
+            AddCommand(comics, "Export Comic P_rint PNG…", "Export Comic Print PNG", OnExportComicPrint);
+            AddCommand(comics, "Export Comic Project Pa_ges…", "Export Comic Project Pages", OnExportComicProjectPages);
+            AddCommand(comics, "Export Open _Tabs as Comic Pages…", "Export Open Tabs as Comic Pages", OnExportComicPages);
+            var animation = BuildAnimationMenu();
+
+            static void AddCommand(MenuItem parent, string header, string name, EventHandler<Avalonia.Interactivity.RoutedEventArgs> handler)
             {
                 var item = new MenuItem { Header = header };
                 AutomationProperties.SetName(item, name);
                 item.Click += handler;
-                studio.Items.Add(item);
+                parent.Items.Add(item);
             }
 
-            // Place Studio directly before Settings, keeping the drawing commands together.
+            // Put focused workflows beside (not inside) Studio and keep Settings in place.
             int insertIndex = items.Count;
             for (int index = 0; index < items.Count; index++)
             {
@@ -359,8 +367,11 @@ namespace PaintClone
                     break;
                 }
             }
-            AddCommandMenuIcons(studio);
-            items.Insert(insertIndex, studio);
+            foreach (var section in new[] { comics, animation, studio })
+            {
+                AddCommandMenuIcons(section);
+                items.Insert(insertIndex++, section);
+            }
 
             // Populate any previously saved names so they are reachable after a restart,
             // but never apply one automatically.
@@ -418,7 +429,7 @@ namespace PaintClone
 
             return store.Save(new StudioProfile(normalized, studioToolsVisible, studioInspectorVisible,
                 toolsWidth, inspectorWidth, studioSidesSwapped, WorkspacePanelOrderKey(), FloatingWorkspacePanelMask())
-                { IllustrationShortcuts = IllustrationShortcutsVisible, HiddenPanels = hiddenWorkspacePanels }, replace);
+                { IllustrationShortcuts = IllustrationShortcutsVisible, IllustrationBrushControls = illustrationBrushControls, HiddenPanels = hiddenWorkspacePanels }, replace);
         }
 
         /// <summary>Applies a saved profile by name, restoring visibility and panel widths.</summary>
@@ -442,6 +453,7 @@ namespace PaintClone
             hiddenWorkspacePanels = profile.HiddenPanels;
             SetWorkspacePanelOrder(profile.InspectorOrder);
             SetIllustrationQuickToolsVisible(profile.IllustrationShortcuts);
+            SetIllustrationBrushControls(profile.IllustrationBrushControls);
             studioToolsVisible = profile.ToolsVisible;
             studioInspectorVisible = profile.InspectorVisible && hiddenWorkspacePanels != StudioProfile.AllInspectorPanels;
             studioToolsWidth = profile.ToolsWidth;

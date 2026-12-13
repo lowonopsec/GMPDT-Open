@@ -35,6 +35,7 @@ namespace PaintClone
         public string InspectorOrder { get; }
         public int FloatingPanels { get; }
         public bool IllustrationShortcuts { get; init; }
+        public bool IllustrationBrushControls { get; init; }
         internal const int AllInspectorPanels = 7;
         private int hiddenPanels;
         // Zero preserves the original layout for profiles written before per-panel visibility.
@@ -150,7 +151,7 @@ namespace PaintClone
                     profiles.Add(new StudioProfile(name, dto.ToolsVisible, dto.InspectorVisible,
                         ClampTools(dto.ToolsWidth), ClampInspector(dto.InspectorWidth),
                         dto.DockSwapped, dto.InspectorOrder, dto.FloatingPanels)
-                        { IllustrationShortcuts = dto.IllustrationShortcuts, HiddenPanels = dto.HiddenPanels });
+                        { IllustrationShortcuts = dto.IllustrationShortcuts, IllustrationBrushControls = dto.IllustrationBrushControls, HiddenPanels = dto.HiddenPanels });
                     if (profiles.Count >= MaxProfiles) break;
                 }
                 return profiles;
@@ -197,7 +198,7 @@ namespace PaintClone
             profiles.Add(new StudioProfile(name, profile.ToolsVisible, profile.InspectorVisible,
                 ClampTools(profile.ToolsWidth), ClampInspector(profile.InspectorWidth),
                 profile.DockSwapped, profile.InspectorOrder, profile.FloatingPanels)
-                { IllustrationShortcuts = profile.IllustrationShortcuts, HiddenPanels = profile.HiddenPanels });
+                { IllustrationShortcuts = profile.IllustrationShortcuts, IllustrationBrushControls = profile.IllustrationBrushControls, HiddenPanels = profile.HiddenPanels });
             if (profiles.Count > MaxProfiles)
                 profiles.RemoveRange(0, profiles.Count - MaxProfiles);
 
@@ -267,6 +268,7 @@ namespace PaintClone
                     InspectorOrder = profile.InspectorOrder,
                     FloatingPanels = profile.FloatingPanels,
                     IllustrationShortcuts = profile.IllustrationShortcuts,
+                    IllustrationBrushControls = profile.IllustrationBrushControls,
                     HiddenPanels = profile.HiddenPanels,
                 });
 
@@ -324,6 +326,7 @@ namespace PaintClone
             public string InspectorOrder { get; set; }
             public int FloatingPanels { get; set; }
             public bool IllustrationShortcuts { get; set; }
+            public bool IllustrationBrushControls { get; set; }
             public int HiddenPanels { get; set; }
         }
     }

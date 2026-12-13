@@ -38,7 +38,7 @@ arrangement. The default workspace is unchanged.
   separate cover, spine, bleed and safe dimensions. The print guides never
   become image pixels. Save as a comic project to keep the cover setup together
   with the editable artwork; the cover geometry isn't stored in standalone ORA.
-- **Studio → Export Comic Print PNG** exports the full, trimmed, or safe
+- **Comics → Export Comic Print PNG** exports the full, trimmed, or safe
   rectangle at original pixel resolution and writes a print DPI tag. It does
   not change the source canvas or resample the image.
 - **Studio → Document Print Profile** assigns a CMYK printer ICC/ICM profile for

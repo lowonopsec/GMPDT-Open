@@ -29,9 +29,9 @@ public class CommandMenuIconTests
             Assert.Equal(2, toggles.Length);
             Assert.All(toggles, item => { Assert.Null(item.Icon); Assert.True(item.IsChecked); });
 
-            var timelapse = Command(studio, "_Timelapse");
-            Assert.Null(Command(timelapse, "Record _edits").Icon);
-            Assert.IsType<Image>(Command(timelapse, "Export _Timelapse…").Icon);
+            var animation = Menu(window, "A_nimation");
+            Assert.Null(Command(animation, "_Record Timelapse").Icon);
+            Assert.IsType<Image>(Command(animation, "_Export Timelapse…").Icon);
             Assert.IsType<Image>(Command(Command(studio, "_Workspace Layouts"), "_Save Layout…").Icon);
         }
         finally { window.Close(); }

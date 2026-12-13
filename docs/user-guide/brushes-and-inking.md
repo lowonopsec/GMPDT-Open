@@ -1,5 +1,13 @@
 # Brushes, inking, and flat color
 
+Choose **Studio → Illustration Workspace** for compact stroke previews above
+**Size**, **Opacity**, **Stabilization**, and a row of quick sizes in the brush
+pane. Select Paintbrush to see the controls. The row uses your saved favorite
+sizes when available. Stabilization edits are session-only and do not overwrite
+a brush preset. **Studio → Workspace Layouts → Restore Defaults** returns to
+the regular pane.
+
+
 Moving from another app? [Import converted bitmap brushes](converted-brushes.md).
 
 This guide uses the unified Windows/Linux desktop editor. Start with a plain

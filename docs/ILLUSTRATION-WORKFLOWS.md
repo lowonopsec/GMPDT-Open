@@ -54,14 +54,14 @@ anything for PSD exchange. See the [PSD interchange guide](LAYERED-PSD.md) for e
 
 ## Animation and comics
 
-- **Studio → Animation Timeline**: capture the layered canvas or add a blank frame,
+- **Animation → Animation Timeline**: capture the layered canvas or add a blank frame,
   select a frame, and choose **Edit selected frame** to open its layers for editing.
   Onion skin lets you see neighboring frames while editing. Use the timeline's project
   save/open controls for an editable `.gmpanim` project. Import from or export to GIF or APNG;
   those are rendered output, not layered project backups.
-- **Studio → Divide Comic Panel**: split the selected area or page into a configurable
+- **Comics → Divide Comic Panel**: split the selected area or page into a configurable
   set of panels and commit the panel borders on their own layer.
-- **Studio → Save Comic Project**: choose and order the open pages instead of relying
+- **Comics → Save Comic Project**: choose and order the open pages instead of relying
   on tab order. Save `.gmpcomic` to preserve editable pages and reopen the project
   later. **Export Comic Project Pages** renders the chosen order to numbered PNGs.
   See the [comic workflow](COMIC-WORKFLOW.md) for the organizer and panel controls.

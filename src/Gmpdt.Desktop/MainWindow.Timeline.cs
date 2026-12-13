@@ -855,22 +855,17 @@ namespace PaintClone
             return AnimationFrames.Add(bitmap, delayMilliseconds);
         }
 
-        /// <summary>
-        /// Creates the Studio animation/timelapse entries. The root Studio wiring can
-        /// either add these returned items or call <see cref="InstallStudioMotionMenuItems"/>.
-        /// </summary>
-        public IReadOnlyList<MenuItem> CreateStudioMotionMenuItems()
+        private MenuItem BuildAnimationMenu()
         {
-            var animation = new MenuItem { Header = "_Animation Timeline…" };
-            AutomationProperties.SetName(animation, "Animation Timeline");
-            animation.Click += (_, _) => ShowAnimationTimeline();
-
-            var timelapse = new MenuItem { Header = "_Timelapse" };
-            AutomationProperties.SetName(timelapse, "Timelapse");
+            var menu = new MenuItem { Header = "A_nimation" };
+            AutomationProperties.SetName(menu, "Animation");
+            var timeline = new MenuItem { Header = "Animation _Timeline…" };
+            AutomationProperties.SetName(timeline, "Animation Timeline");
+            timeline.Click += (_, _) => ShowAnimationTimeline();
 
             var record = new MenuItem
             {
-                Header = "Record _edits",
+                Header = "_Record Timelapse",
                 ToggleType = MenuItemToggleType.CheckBox,
                 IsChecked = TimelapseRecording,
             };
@@ -881,35 +876,22 @@ namespace PaintClone
                 record.IsChecked = TimelapseRecording;
                 record.IsEnabled = doc != null;
             };
-
-            var export = new MenuItem { Header = "Export _Timelapse…" };
+            var export = new MenuItem { Header = "_Export Timelapse…" };
             AutomationProperties.SetName(export, "Export Timelapse");
             export.IsEnabled = CanExportTimelapse;
             export.Click += async (_, _) => await ExportTimelapseInteractiveAsync();
 
-            timelapse.SubmenuOpened += (_, _) =>
+            menu.SubmenuOpened += (_, _) =>
             {
                 record.IsChecked = TimelapseRecording;
                 record.IsEnabled = doc != null;
                 export.IsEnabled = doc != null;
             };
-            timelapse.Items.Add(record);
-            timelapse.Items.Add(export);
-            return new MenuItem[] { timelapse, animation };
-        }
-
-        /// <summary>Idempotently appends the animation/timelapse entries to the Studio menu.</summary>
-        public bool InstallStudioMotionMenuItems()
-        {
-            if (windowClosed) return false;
-            var studio = this.GetLogicalDescendants().OfType<Menu>().FirstOrDefault()?
-                .Items.OfType<MenuItem>()
-                .FirstOrDefault(item => AutomationProperties.GetName(item) == "Studio");
-            if (studio == null) return false;
-            if (studio.Items.OfType<MenuItem>().Any(item => AutomationProperties.GetName(item) == "Animation Timeline"))
-                return true;
-            foreach (var item in CreateStudioMotionMenuItems()) studio.Items.Add(item);
-            return true;
+            menu.Items.Add(timeline);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(record);
+            menu.Items.Add(export);
+            return menu;
         }
     }
 }

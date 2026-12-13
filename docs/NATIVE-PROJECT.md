@@ -3,7 +3,7 @@
 Use the default **GMPDT Project (.gmpdt)** format in **File → Save As…** to keep your editable layers,
 the available undo and redo history, and your drawing timelapse in one file.
 Reopen it through **File → Open** and keep working, undo earlier edits, or use
-**Studio → Timelapse → Export Timelapse…** to make a GIF. You need at least
+**Animation → Export Timelapse…** to make a GIF. You need at least
 two recorded frames to export. Pausing recording does not erase earlier footage
 and opening a project does not add an extra frame.
 

@@ -389,21 +389,18 @@ public class StudioMotionParityTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void Studio_Motion_Menu_Opens_A_Single_Modeless_Timeline()
+    public void Animation_Menu_Opens_A_Single_Modeless_Timeline()
     {
         using var session = new Session(initializeStudio: true);
         var window = session.Window;
 
-        Assert.True(window.InstallStudioMotionMenuItems());
-
         var menu = window.GetLogicalDescendants().OfType<Menu>().First();
-        var studio = menu.Items.OfType<MenuItem>()
-            .Single(item => AutomationProperties.GetName(item) == "Studio");
-        var names = studio.Items.OfType<MenuItem>().Select(AutomationProperties.GetName).ToArray();
-        Assert.Contains("Animation Timeline", names);
-        Assert.Contains("Timelapse", names);
+        var section = menu.Items.OfType<MenuItem>()
+            .Single(item => AutomationProperties.GetName(item) == "Animation");
+        var names = section.Items.OfType<MenuItem>().Select(AutomationProperties.GetName).ToArray();
+        Assert.Equal(new[] { "Animation Timeline", "Record Edits", "Export Timelapse" }, names);
 
-        var animation = studio.Items.OfType<MenuItem>()
+        var animation = section.Items.OfType<MenuItem>()
             .Single(item => AutomationProperties.GetName(item) == "Animation Timeline");
         animation.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         session.Pump();

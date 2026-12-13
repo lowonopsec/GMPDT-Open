@@ -185,33 +185,38 @@ namespace PaintClone
         private void BuildPaletteRow()
         {
             var icon = this.FindControl<Image>("PaletteIcon");
-            if (icon?.Parent is not StackPanel row) return;
+            if (icon?.Parent is not Grid row) return;
             row.Children.Clear();
 
             paletteInfoText = new TextBlock
             {
-                Text = "▾ " + paletteName,
+                Text = paletteName,
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = 11,
-                Foreground = new SolidColorBrush(Color.Parse("#D0D0D0")),
+                TextTrimming = TextTrimming.CharacterEllipsis,
             };
 
-            var buttonContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            var buttonContent = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                ColumnSpacing = 6 };
             buttonContent.Children.Add(new Image { Source = workspaceIcons["Palette"], Width = 16, Height = 16 });
+            Grid.SetColumn(paletteInfoText, 1);
             buttonContent.Children.Add(paletteInfoText);
+            var chevron = new TextBlock { Text = "▾", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(chevron, 2);
+            buttonContent.Children.Add(chevron);
 
             paletteButton = new Button
             {
                 Content = buttonContent,
-                Padding = new Thickness(4, 0, 6, 0),
+                Padding = new Thickness(6, 0),
                 MinHeight = 25,
                 CornerRadius = new CornerRadius(0),
-                Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
-                BorderBrush = new SolidColorBrush(Color.Parse("#6E6E6E")),
                 BorderThickness = new Thickness(1),
-                HorizontalAlignment = HorizontalAlignment.Left,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            paletteButton.Classes.Add("paletteHeader");
             AutomationProperties.SetName(paletteButton, "Palette");
             ToolTip.SetTip(paletteButton, "Palette actions");
 
@@ -243,6 +248,9 @@ namespace PaintClone
             ToolTip.SetTip(paletteNext, "Next palette page");
             paletteNext.Click += (_, _) => ChangePage(1);
 
+            Grid.SetColumn(palettePrevious, 1);
+            Grid.SetColumn(paletteNext, 2);
+            palettePrevious.Margin = paletteNext.Margin = new Thickness(4, 0, 0, 0);
             row.Children.Add(paletteButton);
             row.Children.Add(palettePrevious);
             row.Children.Add(paletteNext);
@@ -377,13 +385,21 @@ namespace PaintClone
             if (paletteInfoText != null)
             {
                 paletteInfoText.Text = PalettePageCount == 1
-                    ? "▾ " + paletteName
-                    : $"▾ {palettePage + 1}/{PalettePageCount}  {paletteName}";
+                    ? paletteName
+                    : $"{paletteName}  ({palettePage + 1}/{PalettePageCount})";
                 AutomationProperties.SetName(paletteInfoText,
                     $"{paletteName}, page {palettePage + 1} of {PalettePageCount}, {paletteColors.Count} colors");
             }
-            if (palettePrevious != null) palettePrevious.IsEnabled = palettePage > 0;
-            if (paletteNext != null) paletteNext.IsEnabled = palettePage < PalettePageCount - 1;
+            if (palettePrevious != null)
+            {
+                palettePrevious.IsVisible = PalettePageCount > 1;
+                palettePrevious.IsEnabled = palettePage > 0;
+            }
+            if (paletteNext != null)
+            {
+                paletteNext.IsVisible = PalettePageCount > 1;
+                paletteNext.IsEnabled = palettePage < PalettePageCount - 1;
+            }
 
             UpdateSwatchSelection();
         }

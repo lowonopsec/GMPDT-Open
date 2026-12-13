@@ -115,7 +115,8 @@ public class PaletteTests : IDisposable
         Assert.Equal(window.PaletteSwatches[47].Hex, AutomationProperties.GetName(swatches[47]));
 
         Assert.NotNull(s.PaletteButton);
-        Assert.NotNull(s.Button("Previous palette page"));
+        Assert.False(s.Button("Previous palette page").IsVisible);
+        Assert.False(s.Button("Next palette page").IsVisible);
         Assert.False(s.Button("Next palette page").IsEnabled);
     }
 
@@ -269,6 +270,8 @@ public class PaletteTests : IDisposable
 
         Assert.Equal(2, window.PalettePageCount);
         Assert.Equal(48, s.Swatches.Length);
+        Assert.True(s.Button("Previous palette page").IsVisible);
+        Assert.True(s.Button("Next palette page").IsVisible);
         Assert.True(s.Button("Next palette page").IsEnabled);
 
         Click(s.Button("Next palette page"));

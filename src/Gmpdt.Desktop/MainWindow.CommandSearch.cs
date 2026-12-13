@@ -109,7 +109,8 @@ public sealed partial class MainWindow
             var terms = query.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             static bool Contains(string value, string term) => value.Contains(term, StringComparison.OrdinalIgnoreCase);
             var matches = CommandSearchItems(editorMenu.Items.OfType<MenuItem>(), "")
-                .Where(entry => terms.All(term => Contains(entry.Title, term) || Contains(entry.Category, term)))
+                .Where(entry => terms.All(term => Contains(entry.Title, term) || Contains(entry.Category, term) ||
+                    Contains(AutomationProperties.GetName(entry.Menu) ?? "", term)))
                 .OrderBy(entry => query.Length == 0 || entry.Title.Equals(query, StringComparison.OrdinalIgnoreCase) ? 0 :
                     entry.Title.StartsWith(query, StringComparison.OrdinalIgnoreCase) ? 1 :
                     terms.All(term => Contains(entry.Title, term)) ? 2 : 3)
