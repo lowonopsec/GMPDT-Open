@@ -12,6 +12,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -75,9 +76,21 @@ public class LayerPropertiesTests
         var blend = dialog.GetVisualDescendants().OfType<ComboBox>().Single();
         var sample = Assert.IsType<Grid>(blend.ItemTemplate.Build("Multiply"));
         Assert.Equal(3, Assert.Single(sample.Children.OfType<OptionPreview>()).Colors.Count);
-        blend.SelectedIndex = (int)BlendMode.Multiply;
+        var name = dialog.GetVisualDescendants().OfType<TextBox>()
+            .Single(text => AutomationProperties.GetName(text) == "Layer name");
+        name.Focus();
+        dialog.CaptureRenderedFrame()?.Dispose();
+        var center = blend.TranslatePoint(new Point(blend.Bounds.Width / 2, blend.Bounds.Height / 2), dialog)!.Value;
+        dialog.MouseWheel(center, new Vector(0, -1), RawInputModifiers.Control);
+        Assert.Equal(BlendMode.Normal, layer.Blend);
+        dialog.MouseWheel(center, new Vector(0, 1));
+        Assert.Equal(BlendMode.Normal, layer.Blend);
+        for (int index = blend.SelectedIndex; index < (int)BlendMode.Multiply; index++)
+            dialog.MouseWheel(center, new Vector(0, -1));
         Dispatcher.UIThread.RunJobs();
 
+        Assert.True(name.IsFocused);
+        Assert.False(blend.IsDropDownOpen);
         Assert.Equal(BlendMode.Multiply, layer.Blend);
         Assert.Equal(baselineHistory, document.HI);
         Assert.False(document.Dirty);

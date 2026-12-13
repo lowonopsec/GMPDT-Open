@@ -16,7 +16,7 @@ using SD = System.Drawing;
 namespace PaintClone
 {
     /// <summary>Zoomable, pannable canvas rendering the document composite.</summary>
-    public sealed class DocumentView : Control
+    public sealed partial class DocumentView : Control
     {
         public static readonly StyledProperty<IBrush> CanvasBackgroundProperty =
             AvaloniaProperty.Register<DocumentView, IBrush>(nameof(CanvasBackground),
@@ -86,7 +86,17 @@ namespace PaintClone
             };
         }
 
-        public Document Document { get; set; }
+        private Document document;
+        public Document Document
+        {
+            get => document;
+            set
+            {
+                if (ReferenceEquals(document, value)) return;
+                StopZoomAnimation();
+                document = value;
+            }
+        }
         private bool showPixelGrid;
         internal bool ShowPixelGrid
         {
@@ -127,6 +137,7 @@ namespace PaintClone
 
         internal void RestoreViewport((double Zoom, double PanX, double PanY) viewport)
         {
+            StopZoomAnimation();
             fitPending = false;
             (Zoom, PanX, PanY) = viewport;
             InvalidateVisual();
@@ -134,6 +145,7 @@ namespace PaintClone
 
         public void Fit(bool shrinkOnly = false)
         {
+            StopZoomAnimation();
             fitPending = true;
             fitShrinkOnly = shrinkOnly;
             InvalidateVisual();
@@ -188,12 +200,12 @@ namespace PaintClone
             InvalidateVisual();
         }
 
-        internal bool TryEditPreviewViewport(out SD.Rectangle bounds, out SD.Size size)
+        internal bool TryEditPreviewViewport(out SD.Rectangle bounds, out SD.Size size, int pixelBudget = 262_144)
         {
             var image = ImageRect;
             var visible = new SD.Rectangle(0, 0, (int)Bounds.Width, (int)Bounds.Height);
             var imageBounds = SD.Rectangle.Round(new SD.RectangleF((float)image.X, (float)image.Y, (float)image.Width, (float)image.Height));
-            return CanvasViewport.TryCreate(visible, imageBounds, Document.W, Document.H, 262144, out bounds, out size);
+            return CanvasViewport.TryCreate(visible, imageBounds, Document.W, Document.H, pixelBudget, out bounds, out size);
         }
 
         internal void SetEditFrame(SD.Bitmap image, SD.Rectangle bounds)
@@ -243,11 +255,13 @@ namespace PaintClone
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             antTimer.Stop();
+            StopZoomAnimation();
             base.OnDetachedFromVisualTree(e);
         }
 
         public void ZoomAt(Point screen, double factor)
         {
+            StopZoomAnimation();
             if (Document == null) return;
             double old = Zoom;
             double next = Math.Clamp(old * factor, 0.02, 64);
@@ -261,6 +275,7 @@ namespace PaintClone
 
         public void SetActualSize(Point center)
         {
+            StopZoomAnimation();
             if (Document == null) return;
             double ix = (center.X - PanX) / Zoom, iy = (center.Y - PanY) / Zoom;
             Zoom = 1;

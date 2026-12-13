@@ -12,7 +12,7 @@ namespace PaintClone
 {
     internal enum SaveDecision { Cancel, Save, Discard }
 
-    internal static class Dialogs
+    internal static partial class Dialogs
     {
         private static Window Shell(string title, double width, double height)
         {
@@ -150,8 +150,6 @@ namespace PaintClone
             return size is { } selected ? (selected.Width, selected.Height) : null;
         }
 
-        public static Task<(int Width, int Height, bool White)?> NewImage(Window owner) =>
-            ImageSizePicker(owner, "New Image", 800, 600, 20000, chooseBackground: true);
 
         private static async Task<(int Width, int Height, bool White)?> ImageSizePicker(Window owner, string title,
             int width, int height, int max, bool chooseBackground)

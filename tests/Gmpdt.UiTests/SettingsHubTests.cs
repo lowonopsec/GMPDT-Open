@@ -35,6 +35,7 @@ public class SettingsHubTests
             Assert.Equal(new[] { "User Interface", "Pen & Tablet", "Graphics", "Updates", "Recovery", "Plugins", "Automation" },
                 nav.Items.OfType<ListBoxItem>().Select(AutomationProperties.GetName));
             Assert.Equal(0, nav.SelectedIndex);
+            Assert.Contains(dialog.GetLogicalDescendants().OfType<CheckBox>(), item => item.Name == "SmoothCanvasZoom");
             using (var frame = dialog.CaptureRenderedFrame())
             {
                 Assert.NotNull(frame);

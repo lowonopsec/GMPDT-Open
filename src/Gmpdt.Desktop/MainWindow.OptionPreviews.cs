@@ -7,6 +7,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using SkiaSharp;
@@ -183,8 +185,23 @@ internal sealed class OptionPreview : Control
         }, shown);
     }
 
-    internal static void ApplyBlend(ComboBox box) => Apply(box, Enum.GetNames<BlendMode>(),
-        name => Enum.TryParse<BlendMode>(name, out var blend) ? Blend(blend) : null, 155);
+    internal static void ApplyBlend(ComboBox box)
+    {
+        Apply(box, Enum.GetNames<BlendMode>(),
+            name => Enum.TryParse<BlendMode>(name, out var blend) ? Blend(blend) : null, 155);
+        // Handle the closed picker before ComboBox's own focus-gated wheel handler.
+        // Leave the open dropdown, horizontal wheel, and modified scroll alone.
+        box.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
+        {
+            if (box.IsDropDownOpen || box.SelectedIndex < 0 || e.KeyModifiers != KeyModifiers.None ||
+                e.Delta.Y == 0 || Math.Abs(e.Delta.Y) < Math.Abs(e.Delta.X))
+                return;
+            e.Handled = true;
+            int next = Math.Clamp(box.SelectedIndex - Math.Sign(e.Delta.Y), 0, box.ItemCount - 1);
+            if (next != box.SelectedIndex)
+                box.SelectedIndex = next;
+        }, RoutingStrategies.Tunnel);
+    }
 
     internal static void Apply(ComboBox box, IEnumerable<string> names, Func<string, OptionPreview> preview, double minPopup)
     {

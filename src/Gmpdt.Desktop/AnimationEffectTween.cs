@@ -12,28 +12,51 @@ namespace PaintClone;
 internal enum EffectTweenEasing { Linear, SmoothStep }
 
 internal sealed record EffectTweenSettings(
-    string Effect, double Start, double End, EffectTweenEasing Easing, int Count, int Delay)
+    string Effect, double Start, double End, EffectTweenEasing Easing, int Count, int Delay,
+    int ParameterIndex = 0, bool Plugin = false)
 {
-    // Only deterministic built-ins with a vetted first scalar parameter. All other
-    // parameters (including CRT's seed) remain fixed at their defaults throughout.
-    internal static readonly string[] Supported =
-        { "Chromatic Aberration", "Radial Chromatic Aberration", "CRT Signal Damage" };
+    internal const int Strength = -1;
+    internal static Effect[] Catalog() => Fx.AllEffects.Where(effect => effect.Run != null)
+        .DistinctBy(effect => effect.Key, StringComparer.OrdinalIgnoreCase)
+        .OrderBy(effect => effect.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
-    internal static Effect Resolve(string name)
+    internal static bool IsNumeric(Param p) => !p.Color && p.Choices == null &&
+        double.IsFinite(p.Min) && double.IsFinite(p.Max) && double.IsFinite(p.Def) && p.Min < p.Max &&
+        p.Min >= -1e15 && p.Max <= 1e15;
+
+    internal Param Parameter(Effect effect) => ParameterIndex == Strength
+        ? new Param { Name = "Effect strength (%)", Min = 0, Max = 100, Def = 100, Int = false }
+        : ParameterIndex >= 0 && ParameterIndex < effect.Ps.Length && IsNumeric(effect.Ps[ParameterIndex])
+            ? effect.Ps[ParameterIndex] : throw new InvalidDataException("The saved effect parameter is no longer available.");
+
+    internal void ValidateSaved(bool allowUnavailablePlugin = false)
     {
-        if (!Supported.Contains(name, StringComparer.Ordinal))
-            throw new InvalidDataException("This effect is not supported by animation keyframes.");
-        var effect = Fx.FindEffect(name);
-        if (effect?.PluginEffectId != null || effect?.Ps is not { Length: > 0 } ||
-            effect.Ps[0].Choices != null || effect.Ps[0].Color)
-            throw new InvalidDataException("The animated effect is not available.");
-        return effect;
+        if (string.IsNullOrWhiteSpace(Effect) || Effect.Length > 512 ||
+            !double.IsFinite(Start) || !double.IsFinite(End) || Math.Abs(Start) > 1e15 || Math.Abs(End) > 1e15 ||
+            ParameterIndex < Strength || ParameterIndex > 512 || (Plugin && !PluginHost.IsEffectKey(Effect)) ||
+            !Enum.IsDefined(Easing) || Count is < 2 or > AnimationTimeline.MaxFrames ||
+            Delay is < AnimationTimeline.MinimumDelay or > AnimationTimeline.MaximumDelay)
+            throw new InvalidDataException("Invalid effect keyframes, frame count, or duration.");
+        if (allowUnavailablePlugin && Plugin)
+        {
+            // Projects retain rendered frames and a recipe even on computers without the
+            // approved plug-in. Loading a project never enables or runs a plug-in.
+            if (ParameterIndex == Strength && (Start < 0 || Start > 100 || End < 0 || End > 100))
+                throw new InvalidDataException("Invalid saved effect strength.");
+            return;
+        }
+        Validate();
     }
 
     internal Effect Validate()
     {
-        var effect = Resolve(Effect);
-        if (!Fx.IsValidParameter(effect.Ps[0], Start) || !Fx.IsValidParameter(effect.Ps[0], End) ||
+        var effect = Fx.FindEffect(Effect);
+        if (effect == null || Plugin != (effect.PluginEffectId != null))
+            throw new InvalidDataException(Plugin
+                ? "The effect plug-in isn't enabled or installed. The rendered frames can still be used and exported."
+                : "The animated effect is not available.");
+        var parameter = Parameter(effect);
+        if (!Fx.IsValidParameter(parameter, Start) || !Fx.IsValidParameter(parameter, End) ||
             !Enum.IsDefined(Easing) || Count is < 2 or > AnimationTimeline.MaxFrames ||
             Delay is < AnimationTimeline.MinimumDelay or > AnimationTimeline.MaximumDelay)
             throw new InvalidDataException("Invalid effect keyframes, frame count, or duration.");
@@ -74,10 +97,19 @@ internal sealed record EffectTweenSource(int[] Pixels, int Width, int Height, by
     internal SD.Bitmap Render(EffectTweenSettings settings, Effect effect, double position, CancellationToken token)
     {
         var parameters = effect.Ps.Select(p => p.Def).ToArray();
-        parameters[0] = settings.ValueAt(position, effect.Ps[0].Int);
+        bool fade = settings.ParameterIndex == EffectTweenSettings.Strength;
+        double value = settings.ValueAt(position, !fade && effect.Ps[settings.ParameterIndex].Int);
+        if (!fade) parameters[settings.ParameterIndex] = value;
+        int mix = fade ? (int)Math.Round(value * 255 / 100) : 255;
         // Never pass the retained source to an effect that might use it as scratch.
-        int[] result = Fx.RenderEffect(effect, (int[])Pixels.Clone(), Width, Height, parameters, null, token);
+        int[] result = mix == 0 ? Pixels : Fx.RenderEffect(effect, (int[])Pixels.Clone(), Width, Height, parameters, null, token);
         token.ThrowIfCancellationRequested();
+        if (mix is > 0 and < 255)
+            for (int i = 0; i < result.Length; i++)
+            {
+                if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+                result[i] = Px.Lerp(Pixels[i], result[i], mix);
+            }
         var frame = Px.Make(Width, Height);
         try { Px.Set(frame, result); return frame; }
         catch { frame.Dispose(); throw; }

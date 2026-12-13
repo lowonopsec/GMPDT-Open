@@ -98,6 +98,7 @@ namespace PaintClone
             InitializeColorStudio();
             view = this.FindControl<DocumentView>("View");
             InitializeCanvasSurround(canvasSurroundPreferencePath);
+            InitializeSmoothZoom(canvasSurroundPreferencePath);
             InitializeSoloLayerView();
             InitializeDraftLayers();
             view.RenderRulerGuide = DrawRulerGuide;
@@ -552,6 +553,8 @@ namespace PaintClone
             if (doc == null || penStrokePointer != null || allLayerErasePointer != null || vectorInkDraft != null || brushSizeDragPointer != null) return;
             var point = e.GetPosition(view);
             var properties = e.GetCurrentPoint(view).Properties;
+            if (tool != PaintTool.Zoom || properties.IsMiddleButtonPressed || spaceDown)
+                view.StopZoomAnimation();
             if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed) || tool == PaintTool.Pan)
             {
                 if (placement == null && selectionTransform == null && !HasTextDraft && !HasWarp) CancelCanvasDraft();
@@ -686,7 +689,7 @@ namespace PaintClone
                     SampleColor(at);
                     break;
                 case PaintTool.Zoom:
-                    view.ZoomAt(point, properties.IsRightButtonPressed ? 0.8 : 1.25);
+                    view.ZoomAt(point, properties.IsRightButtonPressed ? 0.8 : 1.25, allowAnimation: !HasCanvasDraft);
                     view.RefreshCursor();
                     UpdateStatus();
                     break;
@@ -848,7 +851,7 @@ namespace PaintClone
                 selectionTransform.ReleaseButton == e.GetCurrentPoint(view).Properties.PointerUpdateKind)
             {
                 var current = selectionTransform;
-                MoveSelectionTransform(e.GetPosition(view), e.KeyModifiers);
+                MoveSelectionTransform(e.GetPosition(view), e.KeyModifiers, releasing: true);
                 bool applyRotation = current.Rotating && current.Angle != current.InitialAngle;
                 current.Rotating = false;
                 current.Pointer = null;
@@ -889,14 +892,16 @@ namespace PaintClone
             var point = e.GetPosition(view);
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
-                view.ZoomAt(point, Math.Pow(1.2, e.Delta.Y));
+                view.ZoomAt(point, Math.Pow(1.2, e.Delta.Y), allowAnimation: !HasCanvasDraft && !painting && !selecting && !panning);
             }
             else if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
             {
+                view.StopZoomAnimation();
                 view.PanX += e.Delta.Y * 60;
             }
             else
             {
+                view.StopZoomAnimation();
                 view.PanY += e.Delta.Y * 60;
             }
             if (selectionTransform != null) RefreshSelectionTransformPreview();
@@ -1702,10 +1707,18 @@ namespace PaintClone
         private async void OnNew(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
             var size = await Dialogs.NewImage(this);
-            if (size is not { } target) return;
+            if (size is not { } target || windowClosed) return;
+            if (target.OpenExisting) { await OpenAsync(); return; }
             try
             {
-                AddDocument(new Document(target.Width, target.Height, target.White));
+                var document = new Document(target.Width, target.Height, target.Background);
+                if (target.Dpi is { } dpi)
+                {
+                    var guides = placedDrawingGuides.GetValue(document, static _ => new CanvasDrawingGuides());
+                    guides.Unit = CanvasRulerUnit.Centimeters;
+                    guides.Dpi = dpi;
+                }
+                AddDocument(document);
             }
             catch (Exception error)
             {
@@ -1946,7 +1959,7 @@ namespace PaintClone
         private void Zoom(double factor)
         {
             CancelCanvasDraft();
-            view.ZoomAt(new Point(view.Bounds.Width / 2, view.Bounds.Height / 2), factor);
+            view.ZoomAt(new Point(view.Bounds.Width / 2, view.Bounds.Height / 2), factor, allowAnimation: true);
             view.RefreshCursor();
             UpdateStatus();
         }

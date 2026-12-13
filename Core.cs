@@ -253,13 +253,14 @@ namespace PaintClone
         byte[] olFor; GraphicsPath ol;
 
         public Document(int w, int h) { W = w; H = h; }
-        public Document(int w, int h, bool white)
+        public Document(int w, int h, bool white) : this(w, h, white ? Color.White : Color.Transparent) { }
+        internal Document(int w, int h, Color background)
         {
             W = w; H = h;
             try
             {
                 Layers.Add(new Layer(w, h, "Background"));
-                if (white) using (var g = Graphics.FromImage(Active.Bmp)) g.Clear(Color.White);
+                if (background.A != 0) using (var g = Graphics.FromImage(Active.Bmp)) g.Clear(background);
                 Commit("New Image");
                 MarkSaved();
             }

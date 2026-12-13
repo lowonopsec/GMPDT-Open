@@ -55,13 +55,13 @@ namespace PaintClone
                 }
             }
 
-            internal PendingSelectionTransform(Document document, bool pixels, bool copy)
+            internal PendingSelectionTransform(Document document, bool pixels, bool copy, SD.Rectangle? source = null)
             {
                 Document = document;
                 Layer = document.Active;
                 Pixels = pixels;
                 Copy = copy;
-                Source = document.SelBounds();
+                Source = source ?? document.SelBounds();
                 SourceBounds = new SD.RectangleF(Source.X, Source.Y, Source.Width, Source.Height);
                 Bounds = SourceBounds;
                 OriginalMask = document.Mask;
@@ -150,11 +150,13 @@ namespace PaintClone
             if (document == null) return;
             // Pixels mode works on the whole layer when nothing is selected; selection mode
             // requires a real, non-empty selection like StartSelectionTransform in App.cs.
-            if ((!pixels && !document.HasSel) || document.SelBounds().IsEmpty) return;
+            if (!pixels && !document.HasSel) return;
+            var source = document.SelBounds();
+            if (source.IsEmpty) return;
 
             CancelCanvasDraft();
             bool copy = pixels && e.KeyModifiers.HasFlag(KeyModifiers.Control);
-            var current = new PendingSelectionTransform(document, pixels, copy);
+            var current = new PendingSelectionTransform(document, pixels, copy, source);
             selectionTransform = current;
             BeginSelectionTransformManipulation(e, at, rightButton);
             SyncCanvasEditActions();
@@ -222,7 +224,7 @@ namespace PaintClone
             return true;
         }
 
-        private void MoveSelectionTransform(Point point, KeyModifiers modifiers)
+        private void MoveSelectionTransform(Point point, KeyModifiers modifiers, bool releasing = false)
         {
             var current = selectionTransform;
             if (current == null) return;
@@ -230,8 +232,11 @@ namespace PaintClone
 
             if (current.Rotating)
             {
-                current.Angle = FloatingRotation.Angle(current.InitialAngle, current.InitialPointerAngle,
+                double angle = FloatingRotation.Angle(current.InitialAngle, current.InitialPointerAngle,
                     FloatingRotation.PointerAngle(at, current.Bounds), modifiers.HasFlag(KeyModifiers.Shift));
+                if (angle == current.Angle) return;
+                current.Angle = angle;
+                if (releasing && angle != current.InitialAngle) return; // Full-size commit follows instead.
             }
             else if (current.Handle >= 0)
             {
@@ -299,7 +304,8 @@ namespace PaintClone
             var transform = Matrix.CreateScale(sx, sy) * Matrix.CreateTranslation(
                 (current.FlipX ? target.Right : target.Left) - source.X * sx,
                 (current.FlipY ? target.Bottom : target.Top) - source.Y * sy) * FloatingRotation.MatrixAt(target, current.Angle);
-            if (!current.Pixels || !current.HasContent || !view.TryEditPreviewViewport(out var bounds, out var size))
+            int budget = current.Rotating && (double)target.Width * target.Height >= 1_000_000 ? 98_304 : 262_144;
+            if (!current.Pixels || !current.HasContent || !view.TryEditPreviewViewport(out var bounds, out var size, budget))
             {
                 view.ClearEditFrame();
                 view.SetSelectionTransformGuide(transform, target, current.Angle);
@@ -393,8 +399,6 @@ namespace PaintClone
                     : "Rotate Selection";
                 current.Document.Commit(name, pixels: current.Pixels,
                     selectionOnly: !current.Pixels, preserveLayerAlpha: false);
-                view.Refresh();
-                UpdateStatus();
                 return true;
             }
             finally { current.Dispose(); }

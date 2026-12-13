@@ -46,6 +46,7 @@ internal sealed partial class AnimationTimelineWindow
             string sourceLabel;
             if (segment != null)
             {
+                segment.Settings.Validate();
                 source = await Task.Run(() => EffectTweenSource.Restore(segment.SourcePng));
                 sourceLabel = "Original source saved with these keyframes";
             }
@@ -87,6 +88,16 @@ internal sealed partial class AnimationTimelineWindow
         private readonly EffectTweenSource source;
         private readonly ComboBox effects;
         private readonly ComboBox easing;
+        private readonly ComboBox parameters;
+        private sealed record ParameterChoice(int Index, string Name)
+        {
+            public override string ToString() => Name;
+        }
+        private sealed record EffectChoice(Effect Value)
+        {
+            public override string ToString() => Value.PluginEffectId == null
+                ? Value.Name : $"{Value.Name} (plug-in)";
+        }
         private readonly NumericUpDown start;
         private readonly NumericUpDown end;
         private readonly NumericUpDown count;
@@ -101,6 +112,8 @@ internal sealed partial class AnimationTimelineWindow
         private readonly DispatcherTimer debounce;
         private readonly CancellationTokenSource lifetime = new();
         private CancellationTokenSource previewCancellation;
+        private Task previewJob = Task.CompletedTask;
+        private Effect SelectedEffect => ((EffectChoice)effects.SelectedItem).Value;
         private bool changing, renderingPreview, previewPending, generating, closed;
 
         internal EffectTweenDialog(EffectTweenSource source, string sourceLabel, EffectTweenSettings existing, int maxFrames, int defaultDelay)
@@ -114,8 +127,14 @@ internal sealed partial class AnimationTimelineWindow
             ShowInTaskbar = false;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-            effects = new ComboBox { ItemsSource = EffectTweenSettings.Supported, SelectedItem = existing?.Effect ?? EffectTweenSettings.Supported[0], MinWidth = 240 };
+            var catalog = EffectTweenSettings.Catalog().Select(effect => new EffectChoice(effect)).ToArray();
+            if (catalog.Length == 0) throw new InvalidOperationException("No renderable effects are available.");
+            var selected = catalog.FirstOrDefault(choice => string.Equals(choice.Value.Key,
+                existing?.Effect ?? "Chromatic Aberration", StringComparison.OrdinalIgnoreCase)) ?? catalog[0];
+            effects = new ComboBox { ItemsSource = catalog, SelectedItem = selected, MinWidth = 240, MaxDropDownHeight = 340 };
             AutomationProperties.SetName(effects, "Animated effect");
+            parameters = new ComboBox { MinWidth = 190, MaxDropDownHeight = 240 };
+            AutomationProperties.SetName(parameters, "Animated parameter");
             easing = new ComboBox { ItemsSource = new[] { "Linear", "Ease in and out" }, SelectedIndex = (int)(existing?.Easing ?? EffectTweenEasing.Linear) };
             AutomationProperties.SetName(easing, "Keyframe interpolation");
             start = Number("First keyframe");
@@ -130,7 +149,7 @@ internal sealed partial class AnimationTimelineWindow
             delay.Value = existing?.Delay ?? defaultDelay;
             delay.Increment = 10;
 
-            parameter = new TextBlock();
+            parameter = new TextBlock { TextWrapping = TextWrapping.Wrap };
             position = new TextBlock();
             status = new TextBlock { TextWrapping = TextWrapping.Wrap };
             preview = new Image { Stretch = Stretch.Uniform };
@@ -145,7 +164,9 @@ internal sealed partial class AnimationTimelineWindow
                 Spacing = 8,
                 Children =
                 {
-                    new TextBlock { Text = "Source: " + sourceLabel, TextWrapping = TextWrapping.Wrap }, effects, parameter,
+                    new TextBlock { Text = "Source: " + sourceLabel, TextWrapping = TextWrapping.Wrap },
+                    new WrapPanel { Children = { Field("Effect", effects), Field("Animate", parameters) } },
+                    parameter,
                     new WrapPanel
                     {
                         Children = { Field("Start", start), Field("End", end), Field("Frames", count),
@@ -166,9 +187,10 @@ internal sealed partial class AnimationTimelineWindow
             Content = panel;
 
             debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(110) };
-            debounce.Tick += (_, _) => { debounce.Stop(); _ = RefreshPreviewAsync(); };
+            debounce.Tick += (_, _) => { debounce.Stop(); if (!renderingPreview) previewJob = RefreshPreviewAsync(); };
             SetEffect(existing);
             effects.SelectionChanged += (_, _) => SetEffect(null);
+            parameters.SelectionChanged += (_, _) => { if (!changing) SetParameter(null); };
             start.ValueChanged += (_, _) => QueuePreview();
             end.ValueChanged += (_, _) => QueuePreview();
             count.ValueChanged += (_, _) => QueuePreview();
@@ -203,29 +225,51 @@ internal sealed partial class AnimationTimelineWindow
 
         private void SetEffect(EffectTweenSettings existing)
         {
-            if (effects.SelectedItem is not string name) return;
+            if (effects.SelectedItem is not EffectChoice choice) return;
             changing = true;
             try
             {
-                var p = EffectTweenSettings.Resolve(name).Ps[0];
-                parameter.Text = $"Keyframes: {p.Name}. Other parameters stay at their defaults.";
+                var available = choice.Value.Ps.Select((param, index) => (param, index))
+                    .Where(item => EffectTweenSettings.IsNumeric(item.param))
+                    .Select(item => new ParameterChoice(item.index, item.param.Name))
+                    .Append(new ParameterChoice(EffectTweenSettings.Strength, "Effect strength (%)")).ToArray();
+                parameters.ItemsSource = available;
+                parameters.SelectedItem = available.FirstOrDefault(item => item.Index == existing?.ParameterIndex) ?? available[0];
+            }
+            finally { changing = false; }
+            SetParameter(existing);
+        }
+
+        private void SetParameter(EffectTweenSettings existing)
+        {
+            if (parameters.SelectedItem is not ParameterChoice choice) return;
+            changing = true;
+            try
+            {
+                bool fade = choice.Index == EffectTweenSettings.Strength;
+                var p = fade ? null : SelectedEffect.Ps[choice.Index];
+                double min = p?.Min ?? 0, max = p?.Max ?? 100, def = p?.Def ?? 100;
+                parameter.Text = fade ? "Blend from the original artwork to the full effect."
+                    : "Other effect parameters stay at their defaults.";
                 foreach (var number in new[] { start, end })
                 {
-                    number.Minimum = (decimal)p.Min;
-                    number.Maximum = (decimal)p.Max;
-                    number.Increment = p.Int ? 1 : .25m;
-                    number.FormatString = p.Int ? "0" : "0.##";
+                    number.Minimum = (decimal)min;
+                    number.Maximum = (decimal)max;
+                    number.Increment = p?.Int == true ? 1 : .25m;
+                    number.FormatString = p?.Int == true ? "0" : "0.#####";
                 }
-                start.Value = (decimal)(existing?.Start ?? Math.Clamp(0, p.Min, p.Max));
-                end.Value = (decimal)(existing?.End ?? p.Def);
+                double first = Math.Clamp(0, min, max);
+                start.Value = (decimal)(existing?.Start ?? first);
+                end.Value = (decimal)(existing?.End ?? (first == def ? max : def));
             }
             finally { changing = false; }
             QueuePreview();
         }
 
-        private EffectTweenSettings Read() => new((string)effects.SelectedItem,
+        private EffectTweenSettings Read() => new(SelectedEffect.Key,
             (double)(start.Value ?? EndpointFallback(start)), (double)(end.Value ?? EndpointFallback(end)),
-            (EffectTweenEasing)easing.SelectedIndex, (int)(count.Value ?? count.Minimum), (int)(delay.Value ?? delay.Minimum));
+            (EffectTweenEasing)easing.SelectedIndex, (int)(count.Value ?? count.Minimum), (int)(delay.Value ?? delay.Minimum),
+            ((ParameterChoice)parameters.SelectedItem).Index, SelectedEffect.PluginEffectId != null);
 
         private static decimal EndpointFallback(NumericUpDown n) => Math.Max(n.Minimum, 0);
 
@@ -251,7 +295,7 @@ internal sealed partial class AnimationTimelineWindow
                 var fx = settings.Validate();
                 int index = (int)Math.Round(scrub.Value / 100 * (settings.Count - 1));
                 double at = index / (double)(settings.Count - 1);
-                position.Text = $"Frame {index + 1}/{settings.Count}: {settings.ValueAt(at, fx.Ps[0].Int):0.##}";
+                position.Text = $"Frame {index + 1}/{settings.Count}: {settings.ValueAt(at, settings.Parameter(fx).Int):0.##}";
                 using var image = await Task.Run(() => RenderSmall(settings, fx, at, cancellation.Token), cancellation.Token);
                 if (closed || cancellation.IsCancellationRequested) return;
                 var old = preview.Source as AvaloniaBitmap;
@@ -289,6 +333,9 @@ internal sealed partial class AnimationTimelineWindow
             {
                 var settings = Read();
                 var token = lifetime.Token;
+                // Do not run a plug-in preview and its frame batch concurrently.
+                await previewJob;
+                token.ThrowIfCancellationRequested();
                 var staging = await Task.Run(() => AnimationTimeline.RenderTween(source, settings, token), token);
                 if (token.IsCancellationRequested || closed) staging.Dispose();
                 else Close(staging);

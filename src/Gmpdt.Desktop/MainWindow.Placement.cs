@@ -179,7 +179,7 @@ namespace PaintClone
             e.Pointer.Capture(view);
         }
 
-        private void MovePlacement(Point point, KeyModifiers modifiers)
+        private void MovePlacement(Point point, KeyModifiers modifiers, bool releasing = false)
         {
             var current = placement;
             if (current == null) return;
@@ -187,8 +187,11 @@ namespace PaintClone
 
             if (current.Rotating)
             {
-                current.Angle = FloatingRotation.Angle(current.InitialAngle, current.InitialPointerAngle,
+                double angle = FloatingRotation.Angle(current.InitialAngle, current.InitialPointerAngle,
                     FloatingRotation.PointerAngle(at, current.Bounds), modifiers.HasFlag(KeyModifiers.Shift));
+                if (angle == current.Angle) return;
+                current.Angle = angle;
+                if (releasing && angle != current.InitialAngle) return; // Full-size commit follows instead.
             }
             else if (current.Handle >= 0)
             {
@@ -223,7 +226,7 @@ namespace PaintClone
             var current = placement;
             if (current == null || current.Pointer != e.Pointer) return false;
             if (e.GetCurrentPoint(view).Properties.PointerUpdateKind != current.ReleaseButton) return false;
-            MovePlacement(e.GetPosition(view), e.KeyModifiers);
+            MovePlacement(e.GetPosition(view), e.KeyModifiers, releasing: true);
             bool applyRotation = current.Rotating && current.Angle != current.InitialAngle;
             current.Rotating = false;
             current.Pointer = null;
@@ -309,10 +312,45 @@ namespace PaintClone
             using (var graphics = SD.Graphics.FromImage(document.Active.Bmp)) DrawPlacement(graphics, current);
             if (backup != null) document.ClipRestore(backup, new SD.Rectangle(0, 0, document.W, document.H));
 
+            if (current.Angle != 0)
+                SelectRotatedPlacement(current, clip ? document.Mask : null);
             document.Commit((current.Angle == 0 ? "Place " : "Place Rotated ") + current.Name);
             if (document.W != width || document.H != height) view.Fit(true);
-            view.Refresh();
-            UpdateStatus();
+        }
+
+        // Committing consumes the floating handles, not the selection. Use the actual
+        // rotated rectangle rather than the unrotated bounds or the full bounding box.
+        private static void SelectRotatedPlacement(PendingPlacement current, byte[] clipMask)
+        {
+            var doc = current.Document;
+            var bounds = current.Bounds;
+            var extent = FloatingRotation.Extent(bounds, current.Angle);
+            var target = SD.Rectangle.Intersect(SD.Rectangle.FromLTRB(
+                (int)Math.Floor(extent.Left), (int)Math.Floor(extent.Top),
+                (int)Math.Ceiling(extent.Right), (int)Math.Ceiling(extent.Bottom)),
+                new SD.Rectangle(0, 0, doc.W, doc.H));
+            if (target.IsEmpty) return;
+            var mask = new byte[doc.W * doc.H];
+            var center = FloatingRotation.Center(bounds);
+            var (sin, cos) = Math.SinCos(current.Angle);
+            bool any = false;
+            for (int y = target.Top; y < target.Bottom; y++)
+            {
+                double dy = y + 0.5 - center.Y;
+                int i = y * doc.W + target.Left;
+                for (int x = target.Left; x < target.Right; x++, i++)
+                {
+                    double dx = x + 0.5 - center.X;
+                    double localX = dx * cos + dy * sin + center.X;
+                    double localY = -dx * sin + dy * cos + center.Y;
+                    if (localX < bounds.Left || localX >= bounds.Right ||
+                        localY < bounds.Top || localY >= bounds.Bottom) continue;
+                    byte value = clipMask == null ? (byte)255 : clipMask[i];
+                    mask[i] = value;
+                    any |= value != 0;
+                }
+            }
+            if (any) doc.Mask = mask;
         }
 
         // ---------------------------------------------------------------- preview
@@ -322,7 +360,8 @@ namespace PaintClone
             if (current == null || view == null) return;
             UpdateSelectionStatus();
             view.SetFloatingTransformGuide(current.Bounds, current.Angle);
-            if (!view.TryEditPreviewViewport(out var bounds, out var size))
+            int budget = current.Rotating && (double)current.Bounds.Width * current.Bounds.Height >= 1_000_000 ? 98_304 : 262_144;
+            if (!view.TryEditPreviewViewport(out var bounds, out var size, budget))
             {
                 view.ClearEditFrame();
                 view.SetFloatingTransformGuide(current.Bounds, current.Angle);

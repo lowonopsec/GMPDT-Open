@@ -158,7 +158,7 @@ public class UiTests
 
         window.KeyPressQwerty(PhysicalKey.N, RawInputModifiers.Control);
         var dialog = OpenDialog(window, "New Image");
-        dialog.GetVisualDescendants().OfType<ComboBox>().Single().SelectedIndex = 1;
+        dialog.GetVisualDescendants().OfType<ComboBox>().Single(control => control.Name == "NewCanvasBackground").SelectedIndex = 1;
         ClickDialogButton(dialog, "OK");
         Assert.NotSame(first, view.Document);
         Assert.Equal(0, PixelAt(view, 400, 300));
@@ -176,6 +176,31 @@ public class UiTests
         Assert.NotSame(first, view.Document);
         Assert.Equal(0, PixelAt(view, 400, 300));
         Assert.Single(view.Document.Hist);
+    }
+
+    [AvaloniaFact]
+    public void New_Canvas_Print_Preset_Uses_Dpi_And_Orientation_And_Creates_One_Snapshot()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        window.KeyPressQwerty(PhysicalKey.N, RawInputModifiers.Control);
+        var dialog = OpenDialog(window, "New Image");
+        var controls = dialog.GetVisualDescendants().ToArray();
+        controls.OfType<ComboBox>().Single(c => c.Name == "NewCanvasGroup").SelectedIndex = 1;
+        controls.OfType<NumericUpDown>().Single(c => c.Name == "NewCanvasDpi").Value = 150;
+        controls.OfType<ComboBox>().Single(c => c.Name == "NewCanvasPreset").SelectedIndex = 1;
+        Assert.Equal(1240m, controls.OfType<NumericUpDown>().Single(c => c.Name == "NewCanvasWidth").Value);
+        Assert.Equal(1754m, controls.OfType<NumericUpDown>().Single(c => c.Name == "NewCanvasHeight").Value);
+        using (dialog.CaptureRenderedFrame()) { }
+        ClickDialogButton(dialog, "Swap width / height");
+        Assert.Equal(1754m, controls.OfType<NumericUpDown>().Single(c => c.Name == "NewCanvasWidth").Value);
+        controls.OfType<ComboBox>().Single(c => c.Name == "NewCanvasBackground").SelectedIndex = 2;
+        ClickDialogButton(dialog, "OK");
+        Assert.Equal(1754, s.View.Document.W);
+        Assert.Equal(1240, s.View.Document.H);
+        Assert.Equal(150, window.ActiveDrawingGuides!.Dpi);
+        Assert.Equal(System.Drawing.Color.Black.ToArgb(), PixelAt(s.View, 20, 20));
+        Assert.Single(s.View.Document.Hist);
     }
 
     [AvaloniaFact]

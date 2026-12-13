@@ -214,7 +214,8 @@ public sealed partial class MainWindow
                 Sync();
             }),
             SettingsDescription("Change or reset shortcuts for editor commands and tools."),
-            SettingsAction("Keyboard Shortcuts…", () => ShowEditorShortcutsAsync(owner)));
+            SettingsAction("Keyboard Shortcuts…", () => ShowEditorShortcutsAsync(owner)),
+            BuildSmoothZoomSetting(owner));
     }
 
     private Control BuildGraphicsSettingsPage(Window owner) => SettingsStack(

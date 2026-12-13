@@ -177,7 +177,7 @@ public sealed partial class AnimationTimeline
             {
                 if (tween?.Settings == null)
                     throw new InvalidDataException("Missing effect keyframe settings.");
-                tween.Settings.Validate();
+                tween.Settings.ValidateSaved(allowUnavailablePlugin: true);
                 if (tween.FirstFrame < 0 || tween.FirstFrame > timeline.Count - tween.Settings.Count ||
                     !entries.TryGetValue(TweenSourceName(tween.FirstFrame), out var source))
                     throw new InvalidDataException("Invalid effect keyframe range or source.");

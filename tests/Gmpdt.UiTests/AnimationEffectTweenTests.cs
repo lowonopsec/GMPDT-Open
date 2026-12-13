@@ -95,7 +95,7 @@ public sealed class AnimationEffectTweenTests : IDisposable
         Assert.Throws<InvalidDataException>(() =>
             AnimationTimeline.RenderTween(input, range with { End = double.NaN }, default));
         Assert.Throws<InvalidDataException>(() =>
-            AnimationTimeline.RenderTween(input, range with { Effect = "Film Grain" }, default));
+            AnimationTimeline.RenderTween(input, range with { Effect = "Nonexistent effect" }, default));
         Assert.Equal(1, timeline.Count);
         using var first = AnimationTimeline.RenderTween(input, range, default);
         using var second = AnimationTimeline.RenderTween(input, range, default);
@@ -106,6 +106,31 @@ public sealed class AnimationEffectTweenTests : IDisposable
         timeline.Replace(2, artwork);
         Assert.Null(timeline.EditableTweenAt(1));
         Assert.Null(timeline.EditableTweenAt(3));
+    }
+
+    [AvaloniaFact]
+    public void EffectsWithoutNumericParametersCanFadeAndMissingPluginsCannotRender()
+    {
+        using var artwork = Artwork();
+        var input = EffectTweenSource.Capture(artwork);
+        var range = new EffectTweenSettings("Invert Colors", 0, 100, EffectTweenEasing.Linear, 3, 100,
+            EffectTweenSettings.Strength);
+        using var timeline = AnimationTimeline.RenderTween(input, range, default);
+        int original = input.Pixels[0];
+        int reversed = (original & unchecked((int)0xff000000)) | (~original & 0xffffff);
+        Assert.Equal(original, timeline[0].Image.GetPixel(0, 0).ToArgb());
+        Assert.Equal(Px.Lerp(original, reversed, 128), timeline[1].Image.GetPixel(0, 0).ToArgb());
+        Assert.Equal(reversed, timeline[2].Image.GetPixel(0, 0).ToArgb());
+        string file = FilePath("strength.gmpanim");
+        AnimationTimeline.SaveProject(file, timeline);
+        using var loaded = AnimationTimeline.LoadProject(file);
+        Assert.Equal(range, loaded.EditableTweenAt(1).Value.Segment.Settings);
+
+        var missing = range with { Effect = "test.missing/preview", Plugin = true };
+        missing.ValidateSaved(allowUnavailablePlugin: true);
+        Assert.Throws<InvalidDataException>(() => AnimationTimeline.RenderTween(input, missing, default));
+        Assert.Throws<InvalidDataException>(() =>
+            (missing with { Count = 1 }).ValidateSaved(allowUnavailablePlugin: true));
     }
 
     [AvaloniaFact]
@@ -121,6 +146,10 @@ public sealed class AnimationEffectTweenTests : IDisposable
             var timelineWindow = Assert.Single(window.OwnedWindows);
             Click(timelineWindow, "Animate effect…");
             var dialog = Assert.Single(timelineWindow.OwnedWindows);
+            var catalog = dialog.GetLogicalDescendants().OfType<ComboBox>()
+                .Single(control => AutomationProperties.GetName(control) == "Animated effect");
+            Assert.True(catalog.ItemCount > 3);
+            Assert.Contains(catalog.Items, item => item.ToString() == "Film Grain");
             var endKey = dialog.GetLogicalDescendants().OfType<NumericUpDown>()
                 .Single(control => AutomationProperties.GetName(control) == "Last keyframe");
             var image = dialog.GetLogicalDescendants().OfType<Image>().Single();

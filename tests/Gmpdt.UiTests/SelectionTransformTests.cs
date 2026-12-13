@@ -298,17 +298,23 @@ public class SelectionTransformTests
         image.SetPixel(5, 5, SD.Color.Fuchsia);
         const int x = 300, y = 240;
         int history = s.Doc.HI;
+        var originalMask = s.Doc.Mask;
         Assert.True(await s.Window.StagePlacedBitmapAsync(image, "Rotation Test", true, new SD.PointF(x, y)));
         s.RotateQuarterTurn(new SD.RectangleF(x, y, 40, 20), () => Assert.Equal(history, s.Doc.HI));
         Assert.False(s.Window.HasPlacement);
         Assert.Equal(history + 1, s.Doc.HI);
         Assert.Equal("Place Rotated Rotation Test", s.Doc.Hist[s.Doc.HI].Name);
+        Assert.Equal(new SD.Rectangle(x + 10, y - 10, 20, 40), s.Doc.SelBounds());
+        Assert.Equal(255, s.Doc.Mask[(y - 5) * s.Doc.W + x + 24]);
+        Assert.Equal(0, s.Doc.Mask[(y + 5) * s.Doc.W + x + 5]);
         Assert.Equal(SD.Color.Fuchsia.ToArgb(), s.Doc.Active.Bmp.GetPixel(x + 24, y - 5).ToArgb());
         Assert.Equal(0, s.Doc.Active.Bmp.GetPixel(x + 5, y + 5).A);
         s.Key(PhysicalKey.Z, RawInputModifiers.Control);
         Assert.Equal(history, s.Doc.HI);
+        Assert.Same(originalMask, s.Doc.Mask);
         s.Key(PhysicalKey.Y, RawInputModifiers.Control);
         Assert.Equal(history + 1, s.Doc.HI);
+        Assert.Equal(new SD.Rectangle(x + 10, y - 10, 20, 40), s.Doc.SelBounds());
     }
 
     [AvaloniaFact]
