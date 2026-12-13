@@ -12,7 +12,7 @@ namespace Gmpdt.UiTests;
 public sealed class FileSaveDestinationTests
 {
     [AvaloniaFact]
-    public async Task SaveAsConfirmsTheFinalOraNameAndHonorsCancelOrReplace()
+    public async Task SaveAsConfirmsTheFinalProjectNameAndHonorsCancelOrReplace()
     {
         var folder = Directory.CreateTempSubdirectory("gmpdt-save-name-");
         var window = new MainWindow();
@@ -20,7 +20,7 @@ public sealed class FileSaveDestinationTests
         try
         {
             var doc = window.FindControl<DocumentView>("View")!.Document;
-            string stem = Path.Combine(folder.FullName, "cover"), path = stem + ".ora";
+            string stem = Path.Combine(folder.FullName, "cover"), path = stem + ".gmpdt";
             byte[] old = "previous artwork"u8.ToArray();
             File.WriteAllBytes(path, old);
             foreach (var (chosen, accept) in new[] { (stem, false), (path, false), (stem, true) })
@@ -30,7 +30,7 @@ public sealed class FileSaveDestinationTests
                 var prompt = Assert.Single(window.OwnedWindows);
                 Assert.Equal("Replace existing image?", prompt.Title);
                 Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(),
-                    text => text.Text?.Contains("cover.ora") == true);
+                    text => text.Text?.Contains("cover.gmpdt") == true);
                 Assert.Equal(old, File.ReadAllBytes(path));
                 var button = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(),
                     b => Equals(b.Content, accept ? "OK" : "Cancel"));
@@ -68,7 +68,7 @@ public sealed class FileSaveDestinationTests
             string stem = Path.Combine(folder.FullName, "fresh");
             Assert.True(await window.SavePickedDocumentAsync(doc, stem));
             Assert.Empty(window.OwnedWindows);
-            Assert.Equal(stem + ".ora", doc.FilePath);
+            Assert.Equal(stem + ".gmpdt", doc.FilePath);
             Assert.Equal(doc.FilePath, Assert.Single(Directory.GetFiles(folder.FullName)));
         }
         finally

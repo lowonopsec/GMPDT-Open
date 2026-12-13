@@ -14,12 +14,13 @@ opening a PSD asks for a destination so the original isn't silently replaced.
 
 - Supports 8-bit RGB PSD v1 raster layers, their pixel content/positions, names
   (including Unicode), visibility, opacity, common blend modes, alpha lock,
-  clipping, editable grayscale raster masks, and single-level pass-through
-  folders. PSD stores layer opacity with 8-bit precision.
+  clipping, editable grayscale raster masks, and pass-through or isolated
+  folders nested up to eight levels. PSD stores layer and group opacity
+  with 8-bit precision.
 - Reads raw, PackBits/RLE, ZIP, and ZIP-prediction layer pixels; writes raw
   channels and a merged composite. Windows and Linux share the same codec.
-- The layered codec does not support PSB, non-RGB/high-bit-depth documents, nested/isolated/masked
-  folders, off-canvas pixels or masks, custom blend ranges, protected layer
+- The layered codec does not support PSB, non-RGB/high-bit-depth documents, hidden/clipped/masked folders,
+  translucent pass-through folders, clipping across a grouped layer boundary, off-canvas pixels or masks, custom blend ranges, protected layer
   positions, smart objects, editable Photoshop text/shapes, vector masks,
   mask feathering/density, or live effects. Unsupported editable layer content
   is rejected rather than flattened. If a GMPDT document uses live

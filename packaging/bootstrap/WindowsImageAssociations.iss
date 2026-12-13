@@ -23,3 +23,5 @@ Root: HKCU; Subkey: "Software\Classes\.webp\OpenWithProgids"; ValueType: string;
 Root: HKCU; Subkey: "Software\GMPDT\Editions\{#Edition}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".webp"; ValueData: "GMPDT.Image.{#Edition}"
 Root: HKCU; Subkey: "Software\Classes\.gmp16\OpenWithProgids"; ValueType: string; ValueName: "GMPDT.Image.{#Edition}"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\GMPDT\Editions\{#Edition}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".gmp16"; ValueData: "GMPDT.Image.{#Edition}"
+Root: HKCU; Subkey: "Software\Classes\.gmpdt\OpenWithProgids"; ValueType: string; ValueName: "GMPDT.Image.{#Edition}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\GMPDT\Editions\{#Edition}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".gmpdt"; ValueData: "GMPDT.Image.{#Edition}"

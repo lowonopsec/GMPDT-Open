@@ -10,20 +10,23 @@ namespace PaintClone
     public static class DocumentIo
     {
 #if PORTABLE_AVALONIA_CODECS
-        public const string OpenPatterns = "*.ora;*.psd;*.png;*.apng;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.webp";
-        public const string SavePatterns = "*.ora;*.psd;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp";
+        public const string OpenPatterns = "*.gmpdt;*.ora;*.psd;*.png;*.apng;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.webp";
+        public const string SavePatterns = "*.gmpdt;*.ora;*.psd;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp";
 #else
         public const string OpenPatterns =
-            "*.ora;*.psd;*.png;*.apng;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*.cur;*.avif;*.heic;*.heif;*.jxl;*.jp2;*.qoi;*.dds;*.tga;*.exr;*.hdr;*.pbm;*.pgm;*.ppm;*.pnm;*.pcx";
+            "*.gmpdt;*.ora;*.psd;*.png;*.apng;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*.cur;*.avif;*.heic;*.heif;*.jxl;*.jp2;*.qoi;*.dds;*.tga;*.exr;*.hdr;*.pbm;*.pgm;*.ppm;*.pnm;*.pcx";
 
         public const string SavePatterns =
-            "*.ora;*.psd;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*.avif;*.jxl;*.qoi;*.tga;*.jp2;*.dds";
+            "*.gmpdt;*.ora;*.psd;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*.avif;*.jxl;*.qoi;*.tga;*.jp2;*.dds";
 #endif
 
         internal static string OpenPatternsWithCodecs => string.Join(";", new[] { OpenPatterns }.Concat(CodecPluginRegistry.Default.Patterns()));
 
+        internal static bool KeepsNativeLayerData(string pathOrExtension) =>
+            NativeProjectFile.IsProject(pathOrExtension) || pathOrExtension.EndsWith(".ora", StringComparison.OrdinalIgnoreCase);
+
         public static bool IsLayeredFormat(string pathOrExtension) =>
-            pathOrExtension.EndsWith(".ora", StringComparison.OrdinalIgnoreCase) ||
+            KeepsNativeLayerData(pathOrExtension) ||
             pathOrExtension.EndsWith(".psd", StringComparison.OrdinalIgnoreCase);
 
         public static bool CanOpen(string path) => CanOpen(path, CodecPluginRegistry.Default);
@@ -84,9 +87,9 @@ namespace PaintClone
                 // so an imported original cannot lose unrepresented metadata by accident.
                 return imported;
             }
-            if (path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
+            if (KeepsNativeLayerData(path))
             {
-                var layered = Ora.Load(path);
+                var layered = NativeProjectFile.IsProject(path) ? NativeProjectFile.Load(path) : Ora.Load(path);
                 layered.FilePath = path;
                 layered.Name = Path.GetFileName(path);
                 return layered;
@@ -117,15 +120,19 @@ namespace PaintClone
             AnimatedSourceProtection.RequireDifferentPath(document, path);
             if (CodecPluginRegistry.Default.ReaderFor(path) != null)
                 throw new NotSupportedException("Use File → Export for a flattened codec-package copy. Save keeps the project in a standard format.");
-            if (document.PrintProfile != null && !path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Save to OpenRaster (.ora) to keep the document print profile. Use explicit export for other formats.");
-            if (!path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase) &&
-                document.Layers.Any(layer => layer.Settings.FolderParent != null))
-                throw new InvalidOperationException("Save to OpenRaster (.ora) to keep nested layer groups. Use explicit export for a flattened copy.");
+            if (document.PrintProfile != null && !KeepsNativeLayerData(path))
+                throw new InvalidOperationException("Save to GMPDT (.gmpdt) or OpenRaster (.ora) to keep the document print profile. Use explicit export for other formats.");
+            if (!IsLayeredFormat(path) &&
+                document.Layers.Any(layer => layer.Settings.FolderParent != null || layer.Settings.HasIsolatedFolder))
+                throw new InvalidOperationException("Save to GMPDT (.gmpdt), OpenRaster (.ora), or layered PSD to keep editable layer groups. Use explicit export for a flattened copy.");
             if (document.Layers.Any(layer => layer.Settings.HasNativeCreativeMetadata) &&
-                !path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Save to OpenRaster (.ora) to keep artwork frames, editable ink, and layer effect stacks. Use explicit export for a flattened copy.");
-            if (path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
+                !KeepsNativeLayerData(path))
+                throw new InvalidOperationException("Save to GMPDT (.gmpdt) or OpenRaster (.ora) to keep artwork frames, editable ink, and layer effect stacks. Use explicit export for a flattened copy.");
+            if (NativeProjectFile.IsProject(path))
+            {
+                AtomicDocumentWrite.Write(path, temporary => NativeProjectFile.Save(document, temporary), overwrite);
+            }
+            else if (KeepsNativeLayerData(path))
             {
                 AtomicDocumentWrite.Write(path, temporary => Ora.Save(document, temporary), overwrite);
             }

@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
@@ -27,26 +28,44 @@ namespace PaintClone
         public static void Save(Document d, string path, bool includeTimelapse = true, bool includeMergedImage = true) =>
             WriteArchive(d, path, includeTimelapse, includeMergedImage, null, null, null);
 
+        internal static void SaveNative(Document d, string path, string mimeType, Action<ZipArchive> writeExtra)
+        {
+            WriteArchive(d, path, true, false, null, null, null, mimeType, writeExtra);
+            using var file = File.OpenRead(path);
+            if (file.Length > ImportLimits.Default.MaxFileBytes)
+                throw new InvalidDataException("The project is too large to reopen. Save as OpenRaster to omit undo history.");
+            CheckDirectoryLimits(file, ImportLimits.Default);
+        }
+
+        internal static Document LoadNative(string path, Func<Stream, Image> decode, Action<ZipArchive> validate,
+            Action<ZipArchive, Document> readExtra) =>
+            Load(path, ImportLimits.Default, decode, validate, readExtra);
+
         // Recovery deltas carry a complete ORA stack but write only selected layer resources.
         internal static void WriteRecoveryArchive(Document d, string path, string markerName, byte[] marker, bool[] changedLayers) =>
             WriteArchive(d, path, false, false, markerName, marker, changedLayers);
 
         private static void WriteArchive(Document d, string path, bool includeTimelapse, bool includeMergedImage,
-            string markerName, byte[] marker, bool[] changedLayers)
+            string markerName, byte[] marker, bool[] changedLayers, string mimeType = "image/openraster", Action<ZipArchive> writeExtra = null)
         {
             // Never overwrite a project with a stack the editor would refuse to reopen.
             ValidateExportLayers(d, ImportLimits.Default);
             if (File.Exists(path)) File.Delete(path);
             using (var z = ZipFile.Open(path, ZipArchiveMode.Create))
             {
-                using (var w = new StreamWriter(z.CreateEntry("mimetype", CompressionLevel.NoCompression).Open(), new UTF8Encoding(false))) w.Write("image/openraster");
+                using (var w = new StreamWriter(z.CreateEntry("mimetype", CompressionLevel.NoCompression).Open(), new UTF8Encoding(false))) w.Write(mimeType);
                 if (marker != null)
                 {
                     using var markerStream = z.CreateEntry(markerName, CompressionLevel.NoCompression).Open();
                     markerStream.Write(marker);
                 }
                 var sb = new StringBuilder();
-                sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><image xmlns:pc=\"" + EditorNamespace + "\" version=\"0.0.3\" w=\"" + d.W + "\" h=\"" + d.H + "\"");
+                string oraVersion = "0.0.3";
+#if GMPDT_UNIFIED
+                var folders = new List<LayerFolderAncestor>();
+                if (d.Layers.Any(layer => layer.Settings.FolderId != null)) oraVersion = "0.0.4";
+#endif
+                sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><image xmlns:pc=\"" + EditorNamespace + "\" version=\"" + oraVersion + "\" w=\"" + d.W + "\" h=\"" + d.H + "\"");
                 if (d.PrintProfile is { } profile)
                 {
                     sb.Append(" pc:print-profile-name=\"" + SecurityElement.Escape(profile.Name) + "\"");
@@ -60,6 +79,9 @@ namespace PaintClone
                 for (int i = d.Layers.Count - 1; i >= 0; i--)
                 {
                     var l = d.Layers[i]; string src = "data/layer" + i + ".png";
+#if GMPDT_UNIFIED
+                    WriteFolderTransition(sb, folders, l.Settings.Folder);
+#endif
                     bool includeResources = changedLayers == null || changedLayers[i];
                     string maskSrc = null, originalSrc = null;
                     if (l.RasterMask?.Length == (long)d.W * d.H)
@@ -115,6 +137,9 @@ namespace PaintClone
                     }
                     sb.Append("/>");
                 }
+#if GMPDT_UNIFIED
+                WriteFolderTransition(sb, folders, null);
+#endif
                 sb.Append("</stack></image>");
                 using (var w = new StreamWriter(z.CreateEntry("stack.xml").Open(), new UTF8Encoding(false))) w.Write(sb.ToString());
                 if (includeMergedImage)
@@ -127,9 +152,79 @@ namespace PaintClone
                     else Put(z, "mergedimage.png", d.Composite());
                 }
                 if (includeTimelapse) d.Timelapse.Write(z);
+                writeExtra?.Invoke(z);
             }
         }
-        private static bool ValidAdjustment(LiveAdjustment layer)
+#if GMPDT_UNIFIED
+        // ORA is topmost-first. Emit consecutive runs as pass-through stacks:
+        // split folders must never move pixels across unrelated layer rows.
+        private static void WriteFolderTransition(StringBuilder xml, List<LayerFolderAncestor> open, LayerFolderAncestor folder)
+        {
+            var desired = new List<LayerFolderAncestor>();
+            for (var parent = folder; parent != null; parent = parent.Parent) desired.Add(parent);
+            desired.Reverse();
+            int shared = 0;
+            while (shared < open.Count && shared < desired.Count && open[shared] == desired[shared]) shared++;
+            for (int i = open.Count; i > shared; i--) xml.Append("</stack>");
+            open.RemoveRange(shared, open.Count - shared);
+            for (int i = shared; i < desired.Count; i++)
+            {
+                var group = desired[i];
+                if (group.Appearance is { } appearance)
+                {
+                    var op = (uint)appearance.Blend < Ops.Length ? Ops[(int)appearance.Blend] : "svg:src-over";
+                    xml.Append("<stack isolation=\"isolate\" opacity=\"")
+                        .Append(appearance.Opacity.ToString(CultureInfo.InvariantCulture))
+                        .Append("\" composite-op=\"").Append(op).Append("\"");
+                }
+                else xml.Append("<stack isolation=\"auto\"");
+                xml.Append(" name=\"")
+                    .Append(SecurityElement.Escape(string.IsNullOrWhiteSpace(group.Name) ? "Layer Folder" : group.Name))
+                    .Append("\">");
+                open.Add(group);
+            }
+        }
+
+        private static LayerFolderAncestor ImportFolder(XElement layer, XElement image,
+            Dictionary<XElement, LayerFolderAncestor> known)
+        {
+            var chain = layer.Ancestors("stack").Take(10).ToArray();
+            // Last stack is the document root, not a folder. Reject paths
+            // outside the existing eight-level model before making records.
+            if (chain.Length is < 2 or > 9 || chain[^1].Parent != image) return null;
+            LayerFolderAncestor parent = null;
+            for (int i = chain.Length - 2; i >= 0; i--)
+            {
+                var stack = chain[i];
+                var isolation = (string)stack.Attribute("isolation") ?? "isolate";
+                var op = Array.IndexOf(Ops, (string)stack.Attribute("composite-op") ?? "svg:src-over");
+                if (((string)stack.Attribute("visibility") ?? "visible") != "visible" ||
+                    isolation is not ("auto" or "isolate") || op < 0 ||
+                    !float.TryParse((string)stack.Attribute("opacity") ?? "1", NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out float opacity) || opacity is not (>= 0 and <= 1))
+                    return null;
+                if (!known.TryGetValue(stack, out var group))
+                {
+                    string name = ((string)stack.Attribute("name"))?.Trim();
+                    if (string.IsNullOrEmpty(name)) name = "Layer Folder";
+                    if (name.Length > 100)
+                    {
+                        int length = char.IsHighSurrogate(name[99]) ? 99 : 100;
+                        name = name.Substring(0, length);
+                    }
+                    known.Add(stack, group = new LayerFolderAncestor(Guid.NewGuid().ToString("N"), name, parent)
+                    {
+                        Appearance = isolation == "isolate" || opacity != 1 || op != 0
+                            ? new LayerFolderAppearance(opacity, (BlendMode)op) : null
+                    });
+                }
+                parent = group;
+            }
+            return parent;
+        }
+#endif
+
+        internal static bool ValidAdjustment(LiveAdjustment layer)
         {
             if (PluginHost.IsEffectKey(layer.Effect))
                 return layer.Values != null && layer.Values.Length <= 12 && layer.Values.All(double.IsFinite);
@@ -361,7 +456,7 @@ namespace PaintClone
             return layers;
         }
 
-        static Bitmap ReadLayerPixels(PngInput png, int w, int h, int x, int y, Func<Stream, Image> decode)
+        static Bitmap ReadLayerPixels(PngInput png, int w, int h, int x, int y, Func<Stream, Image> decode, bool exact = false)
         {
             // Entry length, source geometry and aggregate budgets were admitted before the
             // first bitmap allocation. Never let an entry inflate into a growing MemoryStream.
@@ -375,6 +470,9 @@ namespace PaintClone
             using var image = decode(bytes);
             if (image.Width != png.Width || image.Height != png.Height)
                 throw new InvalidDataException("OpenRaster layer dimensions do not match its PNG header.");
+            // Avoid drawing through premultiplied-alpha compositing for native pixels.
+            if (exact && image is Bitmap native && x == 0 && y == 0 && w == png.Width && h == png.Height)
+                return Px.Clone(native);
             var bitmap = Px.Make(w, h);
             try
             {
@@ -386,7 +484,7 @@ namespace PaintClone
             catch { bitmap.Dispose(); throw; }
         }
 
-        static void TryRestoreMask(LayerInput source, Layer layer, int w, int h, int x, int y, Func<Stream, Image> decode)
+        static void TryRestoreMask(LayerInput source, Layer layer, int w, int h, int x, int y, Func<Stream, Image> decode, bool exact = false)
         {
             var entry = source.Mask;
             if (entry == null) return;
@@ -402,7 +500,7 @@ namespace PaintClone
                 }
                 if (enabled)
                 {
-                    var pixels = ReadLayerPixels(source.Original, w, h, x, y, decode);
+                    var pixels = ReadLayerPixels(source.Original, w, h, x, y, decode, exact);
                     layer.Bmp.Dispose();
                     layer.Bmp = pixels;
                 }
@@ -488,7 +586,8 @@ namespace PaintClone
 
         public static Document Load(string path) => Load(path, ImportLimits.Default, source => Image.FromStream(source));
 
-        internal static Document Load(string path, ImportLimits limits, Func<Stream, Image> decode)
+        internal static Document Load(string path, ImportLimits limits, Func<Stream, Image> decode,
+            Action<ZipArchive> validate = null, Action<ZipArchive, Document> readExtra = null)
         {
             using var file = File.OpenRead(path);
             if (file.Length > limits.MaxFileBytes) throw new InvalidDataException("OpenRaster file exceeds the supported size.");
@@ -496,6 +595,7 @@ namespace PaintClone
             using (var z = new ZipArchive(file, ZipArchiveMode.Read))
             {
                 if (z.Entries.Count > limits.MaxEntries) throw new InvalidDataException("OpenRaster contains too many archive entries.");
+                validate?.Invoke(z);
                 var stack = z.GetEntry("stack.xml") ?? throw new InvalidDataException("Missing OpenRaster stack metadata.");
                 // Leave room for multibyte text; the parser also enforces the decoded-character budget.
                 if (stack.Length > 4 * MaxStackCharacters)
@@ -512,14 +612,17 @@ namespace PaintClone
                 try
                 {
                     d.PrintProfile = LoadPrintProfile(z, root);
+#if GMPDT_UNIFIED
+                    var importedFolders = new Dictionary<XElement, LayerFolderAncestor>();
+#endif
                     foreach (var input in planned.Reverse())
                     {
                         var el = input.Element;
                         int x = (int?)el.Attribute("x") ?? 0, y = (int?)el.Attribute("y") ?? 0;
-                        var bmp = ReadLayerPixels(input.Pixels, w, h, x, y, decode);
+                        var bmp = ReadLayerPixels(input.Pixels, w, h, x, y, decode, readExtra != null);
                         var l = new Layer(bmp, (string)el.Attribute("name") ?? "Layer");
                         d.Layers.Add(l);
-                        TryRestoreMask(input, l, w, h, x, y, decode);
+                        TryRestoreMask(input, l, w, h, x, y, decode, readExtra != null);
                         l.Visible = ((string)el.Attribute("visibility") ?? "visible") != "hidden";
                         float op; if (float.TryParse((string)el.Attribute("opacity"), NumberStyles.Float, CultureInfo.InvariantCulture, out op)) l.Opacity = op;
                         int bi = Array.IndexOf(Ops, (string)el.Attribute("composite-op")); if (bi > 0) l.Blend = (BlendMode)bi;
@@ -553,7 +656,12 @@ namespace PaintClone
                         // Treat ancestry like other optional editable metadata: keep the immediate
                         // folder and pixels if a damaged project has a malformed parent chain.
                         if (!l.Settings.ValidFolderAncestry())
-                            l.Settings = l.Settings with { FolderParent = null };
+                            l.Settings = l.Settings with { FolderParent = null, FolderAppearance = null };
+                        // The editor's own metadata preserves folder IDs and split
+                        // membership. For supported foreign stacks,
+                        // reconstruct the editable hierarchy from standard XML.
+                        if (l.Settings.FolderId == null && ImportFolder(el, root, importedFolders) is { } folder)
+                            l.Settings = l.Settings.WithFolder(folder);
 #endif
                         if (l.Settings.Draft && (string)el.Attribute(EditorNamespace + "draft-visible") == "true")
                             l.Visible = true;
@@ -580,8 +688,23 @@ namespace PaintClone
                         }
                     }
                     if (d.Layers.Count == 0) d.Layers.Add(new Layer(w, h, "Background"));
-                    d.Cur = d.Layers.Count - 1; d.Timelapse.Read(z);
-                    d.Commit("Open Image", keepText: true); d.MarkSaved(); return d;
+                    d.Cur = d.Layers.Count - 1;
+                    if (readExtra == null)
+                    {
+                        d.Timelapse.Read(z);
+                        d.Commit("Open Image", keepText: true);
+                    }
+                    else
+                    {
+                        // Opening a native file must not append a new timelapse frame,
+                        // particularly when the saved document is at an undone state.
+                        d.Timelapse.Recording = false;
+                        d.Commit("Open Project", keepText: true);
+                        readExtra(z, d);
+                        d.Timelapse.Read(z);
+                    }
+                    d.MarkSaved();
+                    return d;
                 }
                 catch
                 {

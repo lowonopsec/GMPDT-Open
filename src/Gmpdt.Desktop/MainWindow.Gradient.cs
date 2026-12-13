@@ -105,6 +105,8 @@ namespace PaintClone
                     tool == PaintTool.Gradient || IsShapeTool || IsMoveTool || tool == PaintTool.Text || HasTextDraft || HasWarp;
             var sampling = this.FindControl<ComboBox>("PlacementSampling");
             if (sampling != null) sampling.IsVisible = placement != null;
+            var rotationHint = this.FindControl<TextBlock>("RotationHandleHint");
+            if (rotationHint != null) rotationHint.IsVisible = placement != null || selectionTransform != null;
             var selectionSampling = this.FindControl<ComboBox>("SelectionTransformSampler");
             if (selectionSampling != null)
                 selectionSampling.IsVisible = placement == null && (selectionTransform?.Pixels == true ||

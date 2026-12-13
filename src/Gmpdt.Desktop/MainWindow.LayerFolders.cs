@@ -66,8 +66,9 @@ namespace PaintClone
 
             string folderName = name.Text?.Trim();
             if (string.IsNullOrEmpty(folderName)) folderName = DefaultLayerFolderName;
-            selected.Settings = selected.Settings with { FolderId = folderId, FolderName = folderName, FolderParent = parent };
-            below.Settings = below.Settings with { FolderId = folderId, FolderName = folderName, FolderParent = parent };
+            var child = new LayerFolderAncestor(folderId, folderName, parent);
+            selected.Settings = selected.Settings.WithFolder(child);
+            below.Settings = below.Settings.WithFolder(child);
             document.Commit(nested ? "Create Layer Subfolder" : "Create Layer Folder", false);
             view.Refresh();
 
@@ -81,6 +82,70 @@ namespace PaintClone
         {
             var folder = document?.Active.Settings.Folder;
             return folder == null ? Array.Empty<Layer>() : document.Layers.Where(layer => layer.Settings.IsInFolder(folder)).ToArray();
+        }
+
+        private async void OnLayerFolderAppearance(object sender, RoutedEventArgs e) =>
+            await EditLayerFolderAppearanceAsync();
+
+        internal async Task EditLayerFolderAppearanceAsync()
+        {
+            EndInteractions();
+            FinishCanvasDraft();
+            var tab = activeTab;
+            var document = tab?.Document;
+            if (document == null) return;
+            int index = document.Cur;
+            var selected = document.Active;
+            var original = selected.Settings.Folder;
+            if (original == null)
+            {
+                await Dialogs.Info(this, "Folder appearance", "Select a layer inside a folder first.");
+                return;
+            }
+            var layers = document.Layers.ToArray();
+            var revision = document.DisplayRevision;
+            var chain = new List<LayerFolderAncestor>();
+            for (var node = original; node != null; node = node.Parent) chain.Add(node);
+            var target = new ComboBox { ItemsSource = chain.Select((n, i) =>
+                i == 0 ? n.Name : $"Parent {i}: {n.Name}").ToArray(), SelectedIndex = 0 };
+            var modes = Enum.GetValues<BlendMode>();
+            var mode = new ComboBox { ItemsSource = new[] { "Pass through" }.Concat(modes.Select(b => b.ToString())).ToArray() };
+            var opacity = new NumericUpDown { Minimum = 0, Maximum = 100, Increment = 1, FormatString = "0.##" };
+            void LoadFolder()
+            {
+                if (target.SelectedIndex < 0) return;
+                var current = chain[target.SelectedIndex].Appearance;
+                mode.SelectedIndex = current == null ? 0 : Array.IndexOf(modes, current.Blend) + 1;
+                opacity.Value = (decimal)(current?.Opacity ?? 1f) * 100;
+                opacity.IsEnabled = current != null;
+            }
+            target.SelectionChanged += (_, _) => LoadFolder();
+            mode.SelectionChanged += (_, _) => opacity.IsEnabled = mode.SelectedIndex > 0;
+            LoadFolder();
+            if (!await ShowLayerFolderDialog("Folder appearance", ("Folder", target), ("Blend mode", mode),
+                ("Opacity (%)", opacity)) || target.SelectedIndex < 0 || mode.SelectedIndex < 0 ||
+                !ActiveLayerStillCurrent(tab, document, selected, index) || selected.Settings.Folder != original ||
+                document.DisplayRevision != revision || !document.Layers.SequenceEqual(layers)) return;
+
+            var folder = chain[target.SelectedIndex];
+            if (mode.SelectedIndex > 0 && opacity.Value == null) return;
+            var appearance = mode.SelectedIndex == 0 ? null :
+                new LayerFolderAppearance((float)(opacity.Value.Value / 100m), modes[mode.SelectedIndex - 1]);
+            if (appearance == folder.Appearance) return;
+            var members = layers.Where(l => l.Settings.IsInFolder(folder)).ToArray();
+            int first = Array.IndexOf(layers, members[0]);
+            int last = Array.IndexOf(layers, members[^1]);
+            if (appearance != null && (last - first + 1 != members.Length ||
+                layers[first].IsClipped || (last + 1 < layers.Length && layers[last + 1].IsClipped)))
+            {
+                await Dialogs.Info(this, "Folder appearance",
+                    "Keep the folder's layers adjacent and each clipping chain entirely inside or outside the folder.");
+                return;
+            }
+            foreach (var layer in members)
+                layer.Settings = layer.Settings.WithFolderAppearance(folder, appearance);
+            document.Commit("Layer Folder Appearance", false);
+            view.Refresh();
         }
 
         internal void UngroupLayerFolder()

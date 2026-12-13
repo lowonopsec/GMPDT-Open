@@ -19,6 +19,7 @@ public sealed partial class MainWindow
     private Document navigatorDocument;
     private long navigatorRevision = -1;
     private int navigatorWidth, navigatorHeight;
+    private bool navigatorGrayscale;
 
     private void InitializeStudioImageViews()
     {
@@ -47,6 +48,15 @@ public sealed partial class MainWindow
         var locate = new CheckBox { Content = "Recenter editor", IsChecked = false };
         locate.IsCheckedChanged += (_, _) => viewport.PixelClickEnabled = locate.IsChecked == true;
         actions.Children.Add(locate);
+        var grayscale = new CheckBox { Content = "Grayscale", Name = "NavigatorGrayscale", IsChecked = navigatorGrayscale };
+        ToolTip.SetTip(grayscale, "Check light and dark values here without changing the artwork.");
+        grayscale.IsCheckedChanged += (_, _) =>
+        {
+            navigatorGrayscale = grayscale.IsChecked == true;
+            navigatorRevision = -1;
+            SyncNavigator();
+        };
+        actions.Children.Add(grayscale);
         viewport.PixelClicked += (x, y) =>
         {
             if (doc == null || doc != navigatorDocument) return;
@@ -112,7 +122,7 @@ public sealed partial class MainWindow
         if (switched || geometryChanged || (active != null && navigatorRevision != active.DisplayRevision))
         {
             var previous = navigatorBitmap;
-            navigatorBitmap = active == null ? null : StudioImageViewport.MakePreview(active.Composite(), 1200);
+            navigatorBitmap = active == null ? null : StudioImageViewport.MakePreview(active.Composite(), 1200, grayscale: navigatorGrayscale);
             navigatorWidth = active?.W ?? 0;
             navigatorHeight = active?.H ?? 0;
             navigatorDocument = active;

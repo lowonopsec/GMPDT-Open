@@ -5,6 +5,23 @@
 Use the [Afterimage starter](examples/afterimage-starter.ora) for the exercises
 below. Save a separate working copy before editing.
 
+## Fade or blend a folder
+
+Select a layer and open **Layers → Illustration layers → Folder Appearance…**.
+Choose its folder or an ancestor. **Pass through** is the default: layers can
+blend with artwork below the folder. Switch to **Normal** to combine the
+members first, then set **Opacity (%)** to 50 to fade the finished group
+once, including overlapping strokes. Choose **Multiply** instead to darken
+the backdrop with the combined image. Confirm with **OK**; undo reverses
+the change in one step. Keep the layers adjacent and clipping chains together.
+
+Save as **OpenRaster (.ora)** to preserve editable groups. Other editors
+may display interrupted folders as separate runs and use Normal for
+GMPDT-specific blends. Standard visible pass-through and explicitly isolated
+stacks with supported blend modes import as editable folders. Isolation uses
+an extra temporary image for each active nested level. For very large
+canvases, leave folders in Pass through unless they need group blending.
+
 ## Bring in an image without flattening your project
 
 - **File → Open** opens a new tab. To bring an image into the current tab, use
@@ -16,12 +33,21 @@ below. Save a separate working copy before editing.
   an image from a browser into a new tab without a local file.
   **Copy Merged** copies from the visible composite rather than only the selected layer.
 - If the pasted or imported pixels have move/resize handles, place them while
-  the edit is still floating. Use the checkmark or **Enter** to commit, or use
+  the edit is still floating. Drag the round handle just past the upper-right
+  corner to rotate; hold **Shift** to snap in 15° steps. If the handle is
+  off-screen, **Alt + right-drag** inside the floating box. Use **Enter** to commit, or use
   **Esc** to cancel. A formatted text field may handle paste itself; click the
   canvas before pasting an image.
 - If a browser does not supply transferable image data, save the image locally
   and import it. This also helps distinguish a browser drag type from an
   unsupported image format.
+
+## Keep undo history between sessions
+
+In **File → Save As**, choose **GMPDT Project (.gmpdt)**. When you reopen it,
+you can undo earlier edits or use **Studio → Timelapse → Export Timelapse…**
+to render a GIF of the recorded work. See the [native project guide](../NATIVE-PROJECT.md)
+for limits and tips on sharing a copy without its history.
 
 ## Opening and saving large OpenRaster projects
 
@@ -101,9 +127,10 @@ contiguous folder with a sibling without crossing its parent boundary.
 **Toggle Folder Visibility** hides all members, including subfolders, or
 shows them all if none were visible. Undo restores any mixed visibility.
 
-These folders organize layers without changing blending. Save as **.ora**
-to retain up to eight levels in GMPDT. Other ORA readers see a flat stack.
-For PSD, ungroup to a single level in a copy first.
+Folders default to **Pass through**. Use [Folder Appearance](#fade-or-blend-a-folder)
+to change how the folder itself blends. Save as **OpenRaster (.ora)** to keep
+up to eight levels. [Layered PSD](../LAYERED-PSD.md) supports nested groups with
+supported blend modes and opacity; keep an OpenRaster master for live tools.
 
 ## Exercise: mask the horizon light
 
@@ -195,6 +222,13 @@ restores the previous selection.
   text layer. Reopen it with **Layers → Illustration layers → Edit Text Layer**.
   Likewise, keep shapes editable when you expect to change them. Rasterize a copy
   when a raster-only operation asks for one.
+
+With **Move Selected Pixels** or **Move Selection**, click inside the selection
+to start the transform, then drag its round handle to rotate around the center.
+**Move Selection** rotates just the selection outline, not the image.
+The lower-left status bar shows the selection's top-left coordinates, bounding
+dimensions and bounding area. A floating edit also shows its rotation angle.
+
 
 ## Exercise: align two objects as one undo
 

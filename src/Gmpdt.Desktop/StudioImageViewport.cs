@@ -168,7 +168,7 @@ internal sealed class StudioImageViewport : Control
         base.OnPointerCaptureLost(e);
     }
 
-    internal static WriteableBitmap MakePreview(SD.Bitmap source, int maxEdge)
+    internal static WriteableBitmap MakePreview(SD.Bitmap source, int maxEdge, bool grayscale = false)
     {
         double ratio = Math.Min(1, (double)maxEdge / Math.Max(source.Width, source.Height));
         int width = Math.Max(1, (int)(source.Width * ratio));
@@ -188,6 +188,18 @@ internal sealed class StudioImageViewport : Control
         try
         {
             var pixels = Px.Get(scaled ?? source);
+            if (grayscale)
+            {
+                // Weighted display-space luma on the bounded preview only. The
+                // alpha byte and original document pixels remain untouched.
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    int argb = pixels[i];
+                    int y = (54 * ((argb >> 16) & 255) + 183 * ((argb >> 8) & 255)
+                        + 19 * (argb & 255) + 128) >> 8;
+                    pixels[i] = (argb & unchecked((int)0xFF000000)) | (y * 0x010101);
+                }
+            }
             using var frame = rgba.Lock();
             for (int y = 0; y < height; y++)
                 Marshal.Copy(pixels, y * width, IntPtr.Add(frame.Address, y * frame.RowBytes), width);

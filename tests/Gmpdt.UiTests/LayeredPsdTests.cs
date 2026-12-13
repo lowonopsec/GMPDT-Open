@@ -116,6 +116,81 @@ public sealed class LayeredPsdTests
     }
 
     [AvaloniaFact]
+    public void PsdNestedPassThroughFoldersRoundTripWithPixelsMasksAndOrder()
+    {
+        using var dir = new Scratch();
+        using var doc = new Document(7, 5, true);
+        var outer = new LayerFolderAncestor("scene", "Scene 夜");
+        var inner = new LayerSettings(FolderId: "face", FolderName: "Face 顔") { FolderParent = outer };
+        var flats = new Layer(7, 5, "Flats") { Settings = inner, RasterMask = Enumerable.Repeat((byte)255, 35).ToArray() };
+        flats.Bmp.SetPixel(3, 2, SD.Color.Red);
+        var shade = new Layer(7, 5, "Shade") { Settings = inner with { Clipped = true }, Blend = BlendMode.Multiply, Opacity = 128f / 255f };
+        shade.Bmp.SetPixel(3, 2, SD.Color.LightBlue);
+        var lines = new Layer(7, 5, "Lines") { Settings = new LayerSettings(FolderId: "scene", FolderName: "Scene 夜") };
+        lines.Bmp.SetPixel(1, 1, SD.Color.Cyan);
+        doc.Layers.AddRange(new[] { flats, shade, lines });
+        doc.Commit("Nested fixtures");
+        string path = dir.At("nested.psd");
+        DocumentIo.Save(doc, path);
+        using var reopened = DocumentIo.Open(path);
+        Assert.Equal(new[] { "Background", "Flats", "Shade", "Lines" }, reopened.Layers.Select(l => l.Name));
+        var restored = reopened.Layers[1].Settings;
+        Assert.Equal("Scene 夜 › Face 顔", restored.FolderPath);
+        Assert.Equal(restored.Folder, reopened.Layers[2].Settings.Folder);
+        Assert.Equal(reopened.Layers[3].Settings.Folder, restored.FolderParent);
+        Assert.Equal(flats.RasterMask, reopened.Layers[1].RasterMask);
+        Assert.True(reopened.Layers[2].Settings.Clipped);
+        Assert.Equal(Px.Get(doc.Composite()), Px.Get(reopened.Composite()));
+    }
+
+    [AvaloniaFact]
+    public void PsdRoundTripPreservesIsolatedNestedGroupAppearanceAndComposite()
+    {
+        using var dir = new Scratch();
+        using var doc = new Document(3, 2, true);
+        doc.Active.Bmp.SetPixel(1, 0, SD.Color.FromArgb(255, 155, 197, 113));
+        var outer = new LayerFolderAncestor("scene", "Scene")
+            { Appearance = new LayerFolderAppearance(192f / 255f, BlendMode.Multiply) };
+        var settings = new LayerSettings(FolderId: "paint", FolderName: "Paint")
+            { FolderParent = outer, FolderAppearance = new LayerFolderAppearance(128f / 255f, BlendMode.Screen) };
+        var lower = new Layer(3, 2, "Lower") { Settings = settings };
+        lower.Bmp.SetPixel(1, 0, SD.Color.Red);
+        var upper = new Layer(3, 2, "Upper") { Settings = settings };
+        upper.Bmp.SetPixel(1, 0, SD.Color.FromArgb(160, 0, 90, 255));
+        doc.Layers.AddRange(new[] { lower, upper });
+        doc.Commit("Isolated PSD groups");
+        string path = dir.At("isolated.psd");
+        DocumentIo.Save(doc, path);
+        using var reopened = DocumentIo.Open(path);
+        var restored = reopened.Layers[1].Settings;
+        Assert.Equal(settings.FolderAppearance, restored.FolderAppearance);
+        Assert.Equal(outer.Appearance, restored.FolderParent!.Appearance);
+        Assert.Equal(restored.Folder, reopened.Layers[2].Settings.Folder);
+        Assert.Equal(Px.Get(doc.Composite()), Px.Get(reopened.Composite()));
+        var png = dir.At("flattening.png");
+        Assert.Throws<InvalidOperationException>(() => DocumentIo.Save(reopened, png));
+        Assert.False(File.Exists(png));
+    }
+
+    [Fact]
+    public void PsdRejectsSplitNestedFoldersBeforeOverwritingAFile()
+    {
+        using var dir = new Scratch();
+        using var doc = new Document(3, 3, false);
+        var outer = new LayerFolderAncestor("parent", "Parent");
+        var nested = new LayerSettings(FolderId: "leaf", FolderName: "Leaf") { FolderParent = outer };
+        doc.Layers.Add(new Layer(3, 3, "Lower") { Settings = nested });
+        doc.Layers.Add(new Layer(3, 3, "Interruption") { Settings = new LayerSettings(FolderId: "parent", FolderName: "Parent") });
+        doc.Layers.Add(new Layer(3, 3, "Upper") { Settings = nested });
+        doc.Commit("Non-contiguous fixture");
+        string path = dir.At("existing.psd");
+        byte[] original = { 8, 6, 7, 5, 3, 0, 9 };
+        File.WriteAllBytes(path, original);
+        Assert.Contains("non-contiguous", Assert.Throws<NotSupportedException>(() => DocumentIo.Save(doc, path)).Message);
+        Assert.Equal(original, File.ReadAllBytes(path));
+    }
+
+    [AvaloniaFact]
     public void MergedAlphaUsesPhotoshopWhiteMatteButEditableLayerKeepsStraightColors()
     {
         using var dir = new Scratch();

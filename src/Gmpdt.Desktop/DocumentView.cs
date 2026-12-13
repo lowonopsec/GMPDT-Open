@@ -72,6 +72,7 @@ namespace PaintClone
         private StreamGeometry selectionGeometry;
         private Matrix selectionTransform;
         private Matrix? selectionPreviewTransform;
+        private (SD.RectangleF Bounds, double Angle, PointF[] Corners)? floatingGuide;
 
         public DocumentView()
         {
@@ -167,16 +168,24 @@ namespace PaintClone
 
         internal void SetShapeGuide(SD.RectangleF bounds, PointF? tail = null)
         {
+            floatingGuide = null;
             shapeGuide = bounds;
             shapeGuideTail = tail;
             InvalidateVisual();
         }
 
         // Keep the committed document mask intact while moving its visible outline.
-        internal void SetSelectionTransformGuide(Matrix imageTransform, SD.RectangleF bounds)
+        internal void SetSelectionTransformGuide(Matrix imageTransform, SD.RectangleF bounds, double angle)
         {
             selectionPreviewTransform = imageTransform;
-            SetShapeGuide(bounds);
+            SetFloatingTransformGuide(bounds, angle);
+        }
+
+        internal void SetFloatingTransformGuide(SD.RectangleF bounds, double angle)
+        {
+            shapeGuide = null;
+            floatingGuide = (bounds, angle, FloatingRotation.Corners(bounds, angle));
+            InvalidateVisual();
         }
 
         internal bool TryEditPreviewViewport(out SD.Rectangle bounds, out SD.Size size)
@@ -221,6 +230,7 @@ namespace PaintClone
             shapeGuide = null;
             shapeGuideTail = null;
             selectionPreviewTransform = null;
+            floatingGuide = null;
             InvalidateVisual();
         }
 
@@ -429,6 +439,22 @@ namespace PaintClone
                     var handle = ToScreen(line.Points[index]);
                     context.DrawRectangle(Brushes.Black, GradientLine, new Rect(handle.X - 4, handle.Y - 4, 8, 8));
                 }
+            }
+            if (floatingGuide is { } floating)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    var start = ToScreen(floating.Corners[i]);
+                    var end = ToScreen(floating.Corners[(i + 1) % 4]);
+                    context.DrawLine(GradientOutline, start, end);
+                    context.DrawLine(CurveGuide, start, end);
+                    context.DrawRectangle(Brushes.Black, GradientLine, new Rect(start.X - 4, start.Y - 4, 8, 8));
+                }
+                var corner = ToScreen(floating.Corners[1]);
+                var handle = ToScreen(FloatingRotation.Handle(floating.Bounds, floating.Angle, Zoom));
+                context.DrawLine(GradientOutline, corner, handle);
+                context.DrawLine(GradientLine, corner, handle);
+                context.DrawEllipse(Brushes.Black, GradientLine, handle, 6, 6);
             }
             if (shapeGuide is { } shape)
             {

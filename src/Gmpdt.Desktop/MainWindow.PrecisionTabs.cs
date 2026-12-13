@@ -134,9 +134,12 @@ public sealed partial class MainWindow
         RefreshWorkspaceTabCaption(tab);
         Title = $"{tab.DisplayName}{(tab.Dirty ? "*" : "")} - GMPDT";
         this.FindControl<TextBlock>("StatusLeft")!.Text = "16-bit workspace";
-        this.FindControl<TextBlock>("StatusSelection")!.Text = "";
+        var selectionStatus = this.FindControl<TextBlock>("StatusSelection")!;
+        selectionStatus.Text = "";
+        selectionStatus.Margin = default;
+        ToolTip.SetTip(selectionStatus, null);
         this.FindControl<TextBlock>("StatusPosition")!.Text = "";
-        this.FindControl<TextBlock>("StatusSize")!.Text = project == null ? "" : $"{project.Width} × {project.Height}";
+        this.FindControl<TextBlock>("StatusSize")!.Text = project == null ? "" : $"{project.Width} × {project.Height} px";
         this.FindControl<Button>("UndoAction")!.IsEnabled = pane.CanUndo;
         this.FindControl<Button>("RedoAction")!.IsEnabled = pane.CanRedo;
     }

@@ -147,7 +147,8 @@ namespace PaintClone
         internal LayerSettings Settings = new LayerSettings();
         internal CompactInkRaster Ink;
         private static long nextEditIdentity;
-        internal long EditIdentity = Interlocked.Increment(ref nextEditIdentity);
+        internal static long NewEditIdentity() => Interlocked.Increment(ref nextEditIdentity);
+        internal long EditIdentity = NewEditIdentity();
         // Canvas-sized alpha coverage; values are replaced before editing so history can share them.
         internal byte[] RasterMask;
         internal bool RasterMaskEnabled = true;
@@ -241,7 +242,12 @@ namespace PaintClone
             displayRegion = null;
         }
         long nextRevision, savedRevision = -1;
-        public void MarkSaved() => savedRevision = Hist[HI].Revision;
+        long savedTimelapseRevision;
+        public void MarkSaved()
+        {
+            savedRevision = Hist[HI].Revision;
+            savedTimelapseRevision = Timelapse.Revision;
+        }
         Bitmap comp; bool compDirty = true;
         Rectangle? compRegion;
         byte[] olFor; GraphicsPath ol;
@@ -276,7 +282,9 @@ namespace PaintClone
 
         public Layer Active { get { return Layers[Cur]; } }
         public bool HasSel { get { return Mask != null; } }
-        public bool Dirty => HI >= 0 && Hist[HI].Revision != savedRevision;
+        public bool Dirty => HI >= 0 && (Hist[HI].Revision != savedRevision ||
+            (FilePath?.EndsWith(".gmpdt", StringComparison.OrdinalIgnoreCase) == true &&
+                Timelapse.Revision != savedTimelapseRevision));
         public void Touch() { Active.Dirty = true; InvalidateComposite(); }
         internal void Touch(Rectangle region)
         {
@@ -362,6 +370,9 @@ namespace PaintClone
         }
 
         static bool IsIndependentRaster(Layer layer) =>
+#if GMPDT_UNIFIED
+            !layer.Settings.HasIsolatedFolder &&
+#endif
             !layer.IsClipped && layer.Settings.Adjustment == null && !layer.Settings.HasLayerEffects;
 
         void RebuildComposite()
@@ -376,15 +387,52 @@ namespace PaintClone
         public static Bitmap Compose(IEnumerable<Layer> layers, int w, int h)
         {
             var stack = layers as IReadOnlyList<Layer> ?? layers.ToArray();
+            return ComposeRange(stack, w, h, 0, stack.Count);
+        }
+
+#if GMPDT_UNIFIED
+        static LayerFolderAncestor NextIsolation(LayerSettings settings, LayerFolderAncestor scope)
+        {
+            LayerFolderAncestor result = null;
+            for (var p = settings.Folder; p != null && p != scope; p = p.Parent)
+                if (p.Appearance != null) result = p;
+            return result;
+        }
+#endif
+
+        static Bitmap ComposeRange(IReadOnlyList<Layer> stack, int w, int h, int start, int limit
+#if GMPDT_UNIFIED
+            , LayerFolderAncestor scope = null
+#endif
+            )
+        {
             var result = Px.Make(w, h);
             try
             {
-                for (int i = 0; i < stack.Count;)
+                for (int i = start; i < limit;)
                 {
+#if GMPDT_UNIFIED
+                    // A base and its clipped children form an atomic unit. Never regroup
+                    // nonadjacent runs: that would reorder intervening artwork.
+                    if (!stack[i].IsClipped && stack[i].Settings.HasIsolatedFolder && NextIsolation(stack[i].Settings, scope) is { } folder)
+                    {
+                        int first = i++;
+                        while (i < limit && (stack[i].IsClipped || stack[i].Settings.IsInFolder(folder))) i++;
+                        var appearance = folder.Appearance;
+                        if (appearance.Opacity > 0)
+                        {
+                            // One temporary surface per active level (max eight), never per sibling.
+                            using var pixels = ComposeRange(stack, w, h, first, i, folder);
+                            DrawLayer(result, new Layer(pixels, folder.Name)
+                                { Opacity = appearance.Opacity, Blend = appearance.Blend }, w, h);
+                        }
+                        continue;
+                    }
+#endif
                     var basis = stack[i++];
                     if (basis.IsClipped) continue;
                     int end = i;
-                    while (end < stack.Count && stack[end].IsClipped) end++;
+                    while (end < limit && stack[end].IsClipped) end++;
                     if (basis.Visible && basis.Opacity > 0)
                     {
                         if (basis.Settings.Adjustment != null)
@@ -755,6 +803,19 @@ namespace PaintClone
                 Timelapse.Capture(this);
             }
         }
+#if GMPDT_UNIFIED
+        // Only used on an unopened, freshly decoded document. Keep its validated live
+        // layer bitmaps; installing history must not record an edit or a timelapse frame.
+        internal void InstallProjectHistory(List<Snapshot> history, int cursor)
+        {
+            Hist = history;
+            HI = cursor;
+            Cur = history[cursor].Cur;
+            Mask = history[cursor].Mask;
+            nextRevision = history.Max(state => state.Revision) + 1;
+            MarkSaved();
+        }
+#endif
         public void Undo() { Goto(HI - 1); }
         public void Redo() { Goto(HI + 1); }
 
@@ -912,7 +973,8 @@ namespace PaintClone
             var bottom = Layers[Cur - 1];
             var top = Active;
 #if GMPDT_UNIFIED
-            if ((top.Settings.FolderParent != null || bottom.Settings.FolderParent != null) &&
+            if ((top.Settings.FolderParent != null || bottom.Settings.FolderParent != null ||
+                top.Settings.HasIsolatedFolder || bottom.Settings.HasIsolatedFolder) &&
                 top.Settings.Folder != bottom.Settings.Folder) return;
 #endif
             // The control may belong to a wider clip chain. Pairwise merging
@@ -920,7 +982,15 @@ namespace PaintClone
             if (top.Settings.Draft != bottom.Settings.Draft || top.HasClippedCoverage || bottom.HasClippedCoverage) return;
             var first = bottom.View(bottom.Bmp);
             first.Settings = first.Settings with { Clipped = false };
+#if GMPDT_UNIFIED
+            // The merged layer stays inside its folder; do not bake its ancestors twice.
+            var second = top.View(top.Bmp);
+            first.Settings = first.Settings.WithFolder(null);
+            second.Settings = second.Settings.WithFolder(null);
+            var bmp = Compose(new[] { first, second }, W, H);
+#else
             var bmp = Compose(new[] { first, top }, W, H);
+#endif
             bottom.Bmp.Dispose();
             top.Bmp.Dispose();
             Layers[Cur - 1] = new Layer(bmp, bottom.Name)

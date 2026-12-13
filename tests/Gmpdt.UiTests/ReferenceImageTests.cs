@@ -126,6 +126,29 @@ public class ReferenceImageTests
             Assert.Equal(SD.Color.Lime.ToArgb(), ReadPixel(view, 15, 18));
             Assert.Equal(camera, view.ViewCamera);
             int history = document.HI;
+            bool dirty = document.Dirty;
+            var grayscale = window.GetVisualDescendants().OfType<CheckBox>().Single(b => b.Name == "NavigatorGrayscale");
+            Assert.False(grayscale.IsChecked);
+            grayscale.IsChecked = true;
+            Assert.Equal(SD.Color.FromArgb(182, 182, 182).ToArgb(), ReadPixel(view, 15, 18));
+            Assert.Equal(SD.Color.Lime.ToArgb(), document.Active.Bmp.GetPixel(15, 18).ToArgb());
+            Assert.Equal(history, document.HI);
+            Assert.Equal(dirty, document.Dirty);
+            Assert.Equal(camera, view.ViewCamera);
+            var samePreview = view.Preview;
+            owner.SyncNavigator();
+            Assert.Same(samePreview, view.Preview);
+
+            document.Active.Bmp.SetPixel(15, 19, SD.Color.Blue);
+            document.Touch();
+            document.Commit("Add blue artwork");
+            owner.SyncNavigator();
+            Assert.Equal(SD.Color.FromArgb(19, 19, 19).ToArgb(), ReadPixel(view, 15, 19));
+            grayscale.IsChecked = false;
+            Assert.Equal(SD.Color.Blue.ToArgb(), ReadPixel(view, 15, 19));
+            Assert.Equal(SD.Color.Lime.ToArgb(), ReadPixel(view, 15, 18));
+            Assert.Equal(camera, view.ViewCamera);
+            history = document.HI;
 
             Click(window, "Fit");
             var locate = window.GetVisualDescendants().OfType<CheckBox>().Single(b => Equals(b.Content, "Recenter editor"));
@@ -147,6 +170,19 @@ public class ReferenceImageTests
             document.MarkSaved();
             if (owner.IsVisible) owner.Close();
         }
+    }
+
+    [AvaloniaFact]
+    public void GrayscalePreviewPreservesUnpremultipliedAlphaAndOriginalPixels()
+    {
+        using var source = Px.Make(2, 1);
+        var red = SD.Color.FromArgb(128, 255, 0, 0);
+        source.SetPixel(0, 0, red);
+        using var gray = StudioImageViewport.MakePreview(source, 1200, grayscale: true);
+        using var pixels = gray.Lock();
+        Assert.Equal(SD.Color.FromArgb(128, 54, 54, 54).ToArgb(), Marshal.ReadInt32(pixels.Address));
+        Assert.Equal(0, Marshal.ReadInt32(pixels.Address, 4) >>> 24);
+        Assert.Equal(red.ToArgb(), source.GetPixel(0, 0).ToArgb());
     }
 
     private static int ReadPixel(StudioImageViewport view, int x, int y)

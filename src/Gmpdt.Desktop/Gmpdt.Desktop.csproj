@@ -29,7 +29,7 @@
          dependency of QRCoder's desktop targets. -->
     <PackageDownload Include="QRCoder" Version="[1.7.0]" />
     <Reference Include="QRCoder">
-      <HintPath>$(NuGetPackageRoot)qrcoder/1.7.0/lib/netstandard1.3/QRCoder.dll</HintPath>
+      <HintPath>$([System.IO.Path]::Combine('$(NuGetPackageRoot)', 'qrcoder/1.7.0/lib/netstandard1.3/QRCoder.dll'))</HintPath>
       <Private>true</Private>
     </Reference>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />

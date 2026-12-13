@@ -15,7 +15,18 @@ namespace PaintClone
         readonly List<byte[]> frames = new();
         int bytes;
         public int Count => frames.Count;
-        public bool Recording { get; set; } = true;
+        bool recording = true;
+        internal long Revision { get; private set; }
+        public bool Recording
+        {
+            get => recording;
+            set
+            {
+                if (recording == value) return;
+                recording = value;
+                Revision++;
+            }
+        }
         public TimeSpan ActiveEditing { get; private set; }
 
         internal void AddEditingTime(TimeSpan elapsed)
@@ -28,6 +39,7 @@ namespace PaintClone
         {
             if (frames.Count > 0 && png.AsSpan().SequenceEqual(frames[^1])) return;
             frames.Add(png);
+            Revision++;
             bytes += png.Length;
             if (frames.Count <= MaxFrames && bytes <= MaxBytes) return;
             // Keep both ends and thin intermediate frames so older edits remain visible.

@@ -18,6 +18,7 @@ namespace PaintClone;
 public sealed partial class MainWindow
 {
     private const double ScaleThickness = 23;
+    private static readonly Typeface RulerLabelTypeface = new(new FontFamily("fonts:Inter#Inter"));
     private readonly IBrush ScaleBackground = new SolidColorBrush(Color.FromRgb(37, 37, 37));
     private static readonly Color ScaleInk = Color.FromRgb(226, 226, 226);
     private readonly IBrush ScaleForeground = new SolidColorBrush(ScaleInk);
@@ -283,6 +284,7 @@ public sealed partial class MainWindow
                 guides.Dpi = Math.Clamp(value.Dpi, 1, 9600);
                 guides.ShowScale = true;
                 view.InvalidateVisual();
+                UpdateStatus();
             }
         }
         finally { rulerScaleDialogOpen = false; }
@@ -407,5 +409,5 @@ public sealed partial class MainWindow
 
     private void DrawScaleLabel(DrawingContext context, string value, Point origin) =>
         context.DrawText(new FormattedText(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface(FontFamily.Default), 9, ScaleForeground), origin);
+            RulerLabelTypeface, 9, ScaleForeground), origin);
 }

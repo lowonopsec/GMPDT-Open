@@ -87,6 +87,44 @@ public sealed class AnimationProjectTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async System.Threading.Tasks.Task SavingAfterDeletingLastFrameDoesNotConfirmClose()
+    {
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            window.ExecuteAutomation("new_image", JsonSerializer.SerializeToElement(new { width = 8, height = 8 }));
+            window.CaptureEditableAnimationFrame(100);
+            string path = FilePath("original.gmpanim");
+            AnimationTimeline.SaveProject(path, window.AnimationFrames);
+            byte[] original = File.ReadAllBytes(path);
+            window.AnimationFrames.Remove(0);
+
+            var confirmation = window.ConfirmAnimationTimelineCloseAsync();
+            Click(Assert.Single(window.OwnedWindows), "Save");
+            Dispatcher.UIThread.RunJobs();
+            var error = Assert.Single(window.OwnedWindows);
+            Assert.Equal("Save animation project", error.Title);
+            Assert.Contains(error.GetLogicalDescendants().OfType<TextBlock>(),
+                text => text.Text.Contains("at least one frame"));
+            Click(error, "OK");
+
+            Assert.False(await confirmation);
+            Assert.True(window.AnimationFrames.IsModified);
+            Assert.Equal(original, File.ReadAllBytes(path));
+
+            var discard = window.ConfirmAnimationTimelineCloseAsync();
+            Click(Assert.Single(window.OwnedWindows), "Discard");
+            Assert.True(await discard);
+        }
+        finally
+        {
+            window.AnimationFrames.MarkSaved();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void TimelineEditsRealCanvasLayersAndOnionSkinDoesNotEnterProjectPixels()
     {
         var window = new MainWindow();

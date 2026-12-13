@@ -307,7 +307,8 @@ public sealed partial class MainWindow
     {
         try
         {
-            if (AnimationFrames.Count == 0) return true;
+            if (AnimationFrames.Count == 0)
+                throw new InvalidOperationException("Create at least one frame before saving an animation project.");
             var file = await dialogOwner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Save animation project",

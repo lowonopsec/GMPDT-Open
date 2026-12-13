@@ -67,6 +67,8 @@ namespace PaintClone
             internal string GroupBlend;
             internal string FolderId;
             internal string FolderName;
+            internal LayerFolderAncestor FolderParent;
+            internal LayerFolderAppearance FolderAppearance;
         }
 
         private sealed class Reader(Stream stream, long end)
@@ -183,7 +185,7 @@ namespace PaintClone
                             Opacity = record.Opacity / 255f,
                             Visible = (record.Flags & 2) == 0,
                             Settings = new LayerSettings(AlphaLock: (record.Flags & 1) != 0, Clipped: record.Clipped,
-                                FolderId: record.FolderId, FolderName: record.FolderName),
+                                FolderId: record.FolderId, FolderName: record.FolderName) { FolderParent = record.FolderParent, FolderAppearance = record.FolderAppearance },
                             RasterMask = mask,
                             RasterMaskEnabled = (record.MaskFlags & 2) == 0,
                         });
@@ -225,37 +227,72 @@ namespace PaintClone
             // Both PSD and GMPDT records are stored bottom-to-top. In PSD, the
             // anonymous type-3 marker sits below the children and the named
             // folder record sits above them; scan backwards to assign names.
-            string groupId = null, groupName = null;
-            int children = 0;
+            var groups = new Stack<(LayerFolderAncestor Folder, int LeavesAtOpen)>();
+            int leaves = 0;
             for (int i = records.Length - 1; i >= 0; i--)
             {
                 var record = records[i];
                 if (record.Kind == 0)
                 {
-                    record.FolderId = groupId;
-                    record.FolderName = groupName;
-                    if (groupId != null) children++;
+                    if (groups.TryPeek(out var open))
+                    {
+                        record.FolderId = open.Folder.Id;
+                        record.FolderName = open.Folder.Name;
+                        record.FolderParent = open.Folder.Parent;
+                        record.FolderAppearance = open.Folder.Appearance;
+                        if (!(new LayerSettings(FolderId: record.FolderId, FolderName: record.FolderName)
+                            { FolderParent = record.FolderParent }).ValidFolderAncestry())
+                            throw Unsupported("invalid nested folder names or ancestry");
+                    }
+                    leaves++;
                 }
                 else if (record.Kind == 3)
                 {
-                    if (groupId == null) throw new InvalidDataException("PSD group divider has no matching group.");
-                    if (children == 0) throw Unsupported("empty folders");
-                    groupId = groupName = null;
+                    if (!groups.TryPop(out var closed))
+                        throw new InvalidDataException("PSD group divider has no matching group.");
+                    if (leaves == closed.LeavesAtOpen) throw Unsupported("empty folders");
                 }
                 else
                 {
-                    if (groupId != null) throw Unsupported("nested folders");
-                    if ((record.GroupBlend ?? record.Blend) != "pass" || record.Opacity != 255 ||
-                        (record.Flags & 2) != 0 || record.Clipped || record.Mask != null)
-                        throw Unsupported("isolated, hidden, clipped, translucent, or masked folders");
-                    groupId = Guid.NewGuid().ToString("N");
-                    groupName = record.Name;
-                    children = 0;
+                    if (groups.Count == 8) throw Unsupported("folders nested more than eight levels deep");
+                    if ((record.Flags & 2) != 0 || record.Clipped || record.Mask != null)
+                        throw Unsupported("hidden, clipped, or masked folders");
+                    string key = record.GroupBlend ?? record.Blend;
+                    LayerFolderAppearance appearance = null;
+                    if (key == "pass")
+                    {
+                        if (record.Opacity != 255)
+                            throw Unsupported("translucent pass-through folders");
+                    }
+                    else
+                    {
+                        if (!BlendModes.TryGetValue(key, out BlendMode blend))
+                            throw Unsupported($"group blend mode '{key}'");
+                        appearance = new LayerFolderAppearance(record.Opacity / 255f, blend);
+                    }
+                    var parent = groups.TryPeek(out var open) ? open.Folder : null;
+                    groups.Push((new LayerFolderAncestor(Guid.NewGuid().ToString("N"), record.Name, parent)
+                        { Appearance = appearance }, leaves));
                 }
                 if (record.Kind != 0 && (record.Pixels.Area != 0 || record.Mask != null))
                     throw Unsupported("folders with pixel or mask data");
             }
-            if (groupId != null) throw new InvalidDataException("PSD group has no bounding divider.");
+            if (groups.Count != 0) throw new InvalidDataException("PSD group has no bounding divider.");
+
+            // The flat clipping implementation cannot safely approximate a
+            // Photoshop clipping basis crossing an imported nested group.
+            if (records.Any(r => r.FolderParent != null || r.FolderAppearance != null))
+            {
+                string basis = null;
+                bool haveBasis = false;
+                foreach (var record in records)
+                {
+                    if (record.Kind != 0) continue;
+                    if (!record.Clipped) { basis = record.FolderId; haveBasis = true; }
+                    else if (!haveBasis || basis != record.FolderId)
+                        throw Unsupported("clipping across a grouped layer boundary");
+                }
+            }
         }
 
         private static Record ReadRecord(Reader input, ImportNotes notes)
@@ -549,7 +586,7 @@ namespace PaintClone
             }
         }
 
-        private sealed record OutputLayer(Layer Layer, Bounds Pixels, string Name, uint Kind);
+        private sealed record OutputLayer(Layer Layer, Bounds Pixels, string Name, uint Kind, LayerFolderAppearance Appearance = null);
 
         internal static void Save(Document doc, string path, bool overwrite = true)
         {
@@ -561,14 +598,15 @@ namespace PaintClone
             var output = new List<OutputLayer>();
             if (doc.HasDraftLayers)
                 throw Unsupported("draft layers on export; keep them in OpenRaster, or remove them from a delivery copy");
-            if (doc.Layers.Any(layer => layer.Settings.FolderParent != null))
-                throw new InvalidOperationException("Nested layer groups cannot be exported as layered PSD. Save the editable project as OpenRaster (.ora).");
+            bool groupedBoundary = doc.Layers.Any(layer => layer.Settings.FolderParent != null || layer.Settings.HasIsolatedFolder);
             if (doc.Layers.Any(layer => layer.Settings.HasNativeCreativeMetadata))
                 throw Unsupported("replaceable artwork frames, editable ink, or layer effect stacks on export; save as OpenRaster or rasterize a delivery copy");
             if (doc.Layers.Any(layer => layer.HasClippedCoverage))
                 throw Unsupported("clipped mask or stencil layers on export; save as OpenRaster or flatten a delivery copy");
             var completedFolders = new HashSet<string>();
-            string folder = null, folderName = null;
+            var folders = new List<LayerFolderAncestor>();
+            LayerFolderAncestor basisFolder = null;
+            bool haveBasis = false;
             var canvas = new Bounds(0, 0, doc.H, doc.W);
             long bytes = 4 * canvas.Area;
             for (int i = 0; i < doc.Layers.Count; i++)
@@ -583,24 +621,43 @@ namespace PaintClone
                     (layer.RasterMask != null && layer.RasterMask.LongLength != canvas.Area) ||
                     !float.IsFinite(layer.Opacity) || layer.Opacity is < 0 or > 1)
                     throw new InvalidDataException("Invalid layer or mask dimensions or opacity for PSD export.");
-                if (folder != settings.FolderId)
-                {
-                    if (folder != null) output.Add(new OutputLayer(null, default, folderName, 1));
-                    folder = settings.FolderId;
-                    folderName = settings.FolderName ?? "Folder";
-                    if (folder != null)
-                    {
-                        if (!completedFolders.Add(folder)) throw Unsupported("non-contiguous folders");
-                        output.Add(new OutputLayer(null, default, "</Layer group>", 3));
-                    }
-                }
-                if (folder != null && folderName != (settings.FolderName ?? "Folder"))
-                    throw Unsupported("inconsistent folder names");
+                if (!settings.ValidFolderAncestry())
+                    throw new InvalidDataException("The layer folder ancestry is invalid.");
+                if (!layer.IsClipped) { basisFolder = settings.Folder; haveBasis = true; }
+                else if (groupedBoundary && (!haveBasis || basisFolder != settings.Folder))
+                    throw Unsupported("clipping across a grouped layer boundary");
+                WriteFolderRecords(settings.Folder);
                 var bounds = FindPixels(layer.Bmp);
                 output.Add(new OutputLayer(layer, bounds, layer.Name ?? "Layer", 0));
                 bytes += 4 * bounds.Area + (layer.RasterMask == null ? 0 : canvas.Area);
             }
-            if (folder != null) output.Add(new OutputLayer(null, default, folderName, 1));
+            WriteFolderRecords(null);
+
+            void WriteFolderRecords(LayerFolderAncestor folder)
+            {
+                var next = new List<LayerFolderAncestor>();
+                for (var p = folder; p != null; p = p.Parent) next.Add(p);
+                next.Reverse();
+                int shared = 0;
+                while (shared < folders.Count && shared < next.Count && folders[shared] == next[shared]) shared++;
+                for (int i = folders.Count - 1; i >= shared; i--)
+                {
+                    var group = folders[i];
+                    if (group.Appearance is { } appearance &&
+                        (!PsdBlendModes.ContainsKey(appearance.Blend) || !float.IsFinite(appearance.Opacity) ||
+                            appearance.Opacity is < 0 or > 1))
+                        throw Unsupported("a group blend or opacity setting");
+                    output.Add(new OutputLayer(null, default, group.Name ?? "Folder", 1, group.Appearance));
+                }
+                folders.RemoveRange(shared, folders.Count - shared);
+                for (int i = shared; i < next.Count; i++)
+                {
+                    if (!completedFolders.Add(next[i].Id))
+                        throw Unsupported("non-contiguous folders or inconsistent folder names");
+                    folders.Add(next[i]);
+                    output.Add(new OutputLayer(null, default, "</Layer group>", 3));
+                }
+            }
             if (output.Count > MaxRecords || output.Any(item => item.Name.Length >= MaxName))
                 throw Unsupported("too many records or very long layer names");
             int profileSize = GetImportReport(doc) is { } report ? report.VerifiedSrgb.Length + 13 : 0;
@@ -652,8 +709,10 @@ namespace PaintClone
                 writer.U32(checked((uint)canvas.Area + 2));
             }
             writer.Key("8BIM");
-            writer.Key(layer == null ? "norm" : PsdBlendModes[layer.Blend]);
-            writer.Byte((byte)(layer == null ? 255 : (int)Math.Round(layer.Opacity * 255f, MidpointRounding.AwayFromZero)));
+            writer.Key(layer != null ? PsdBlendModes[layer.Blend] :
+                item.Appearance != null ? PsdBlendModes[item.Appearance.Blend] : "norm");
+            float opacity = layer?.Opacity ?? item.Appearance?.Opacity ?? 1f;
+            writer.Byte((byte)Math.Round(opacity * 255f, MidpointRounding.AwayFromZero));
             writer.Byte((byte)(layer?.Settings.Clipped == true ? 1 : 0));
             writer.Byte((byte)(8 | (layer?.Visible == false ? 2 : 0) |
                 (layer?.Settings.AlphaLock == true ? 1 : 0) | (layer == null ? 16 : 0)));
@@ -685,7 +744,11 @@ namespace PaintClone
                 writer.Tagged("lsct", () =>
                 {
                     writer.U32(item.Kind);
-                    if (item.Kind != 3) { writer.Key("8BIM"); writer.Key("pass"); }
+                    if (item.Kind != 3)
+                    {
+                        writer.Key("8BIM");
+                        writer.Key(item.Appearance == null ? "pass" : PsdBlendModes[item.Appearance.Blend]);
+                    }
                 });
             writer.End(extra);
         }

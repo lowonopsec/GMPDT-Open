@@ -53,7 +53,13 @@ original arrangement.
   floating. **Studio → Show Inspector** instead toggles the whole group while
   remembering your chosen subset. **Save Layout** remembers individual panes too.
 - **View → Navigator / Second View** follows the active document. That view can
-  zoom, pan, rotate, or mirror while the editing canvas stays unchanged.
+  zoom, pan, rotate, or mirror while the editing canvas stays unchanged. Turn on
+  **Grayscale** in the Navigator to check whether shadows, midtones, and highlights
+  read clearly while keeping the main canvas in color. This changes neither the
+  artwork nor its exports.
+
+  ![The same Navigator view in color and with Grayscale checked.](images/navigator-grayscale.png)
+
 - **View → Repeat Pattern Preview** repeats the current canvas without editing
   it. Try **Tile** for a regular repeat or **Half-drop** for alternate columns
   offset down by half a tile. Toggle **Show tile edges** to check where seams

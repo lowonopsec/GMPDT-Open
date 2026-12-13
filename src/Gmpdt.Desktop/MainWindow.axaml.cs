@@ -86,6 +86,7 @@ namespace PaintClone
         private SD.PointF selectionStart;
         private SelMode selectionMode = SelMode.Replace;
         private List<SD.PointF> lassoPoints;
+        private SD.RectangleF lassoStatusBounds;
         private bool spaceDown;
 
         public MainWindow() : this(CanvasSurroundPreference.StartupPath) { }
@@ -319,10 +320,46 @@ namespace PaintClone
                 (EditingLayerMask ? " · Editing mask (black hides, white reveals)" : "");
             SyncVectorInkControls();
             this.FindControl<TextBlock>("StatusLeft").Text += VectorInkStatus();
-            var selection = doc?.HasSel == true ? doc.SelBounds() : default;
-            this.FindControl<TextBlock>("StatusSelection").Text = doc?.HasSel == true ? $"Selection: {selection.Width} × {selection.Height}" : "";
-            this.FindControl<TextBlock>("StatusSize").Text = doc == null ? "" : $"{doc.W} × {doc.H}";
+            UpdateSelectionStatus();
+            var sizeStatus = this.FindControl<TextBlock>("StatusSize");
+            string size = doc == null ? "" : $"{doc.W} × {doc.H} px";
+            // The drawing ruler has a document-session scale, not necessarily the
+            // source file's print metadata. Label it as a ruler value when used.
+            if (ActiveDrawingGuides is { Unit: not CanvasRulerUnit.Pixels } guides)
+                size += $" ({guides.Dpi:0.##} ppi ruler)";
+            sizeStatus.Text = size;
             SyncZoom();
+        }
+
+        private void UpdateSelectionStatus(SD.RectangleF? marquee = null)
+        {
+            var status = this.FindControl<TextBlock>("StatusSelection");
+            if (status == null) return;
+
+            SD.RectangleF source;
+            string kind = "Selection";
+            double angle = 0;
+            if (selectionTransform is { } edit)
+                source = FloatingRotation.Extent(edit.Bounds, angle = edit.Angle);
+            else if (placement is { } placed)
+            {
+                source = FloatingRotation.Extent(placed.Bounds, angle = placed.Angle);
+                kind = "Placement";
+            }
+            else source = marquee ?? (doc?.HasSel == true ? doc.SelBounds() : SD.RectangleF.Empty);
+
+            string text = "";
+            if (source.Width > 0 && source.Height > 0)
+            {
+                var bounds = SD.Rectangle.FromLTRB((int)Math.Floor(source.Left + 1e-5), (int)Math.Floor(source.Top + 1e-5),
+                    (int)Math.Ceiling(source.Right - 1e-5), (int)Math.Ceiling(source.Bottom - 1e-5));
+                string degrees = angle == 0 ? "" : $" {angle * 180 / Math.PI:0.#}°";
+                text = $"{kind}{degrees} ({bounds.X}, {bounds.Y}) · {bounds.Width} × {bounds.Height} · {(long)bounds.Width * bounds.Height:N0} px² bounds";
+            }
+            if (status.Text == text) return;
+            status.Text = text;
+            status.Margin = new Thickness(0, 0, text.Length == 0 ? 0 : 12, 0);
+            ToolTip.SetTip(status, text.Length == 0 ? null : text);
         }
 
         private void UpdateCursorStatus(Point p)
@@ -740,6 +777,11 @@ namespace PaintClone
                     lassoPoints ??= new List<SD.PointF>();
                     if (lassoPoints.Count == 0 || lassoPoints[^1] != current) lassoPoints.Add(current);
                     view.SelectionPolygon = lassoPoints.ToArray();
+                    var position = new SD.PointF(Math.Clamp(current.X, 0, doc.W), Math.Clamp(current.Y, 0, doc.H));
+                    lassoStatusBounds = SD.RectangleF.FromLTRB(Math.Min(lassoStatusBounds.Left, position.X),
+                        Math.Min(lassoStatusBounds.Top, position.Y), Math.Max(lassoStatusBounds.Right, position.X),
+                        Math.Max(lassoStatusBounds.Bottom, position.Y));
+                    UpdateSelectionStatus(lassoStatusBounds);
                 }
                 else
                 {
@@ -748,6 +790,7 @@ namespace PaintClone
                     double x1 = Math.Clamp(Math.Max(selectionStart.X, current.X), 0, doc.W);
                     double y1 = Math.Clamp(Math.Max(selectionStart.Y, current.Y), 0, doc.H);
                     view.SelectionPreview = (new Rect(x0, y0, x1 - x0, y1 - y0), tool == PaintTool.EllipseSelect);
+                    UpdateSelectionStatus(SD.RectangleF.FromLTRB((float)x0, (float)y0, (float)x1, (float)y1));
                 }
                 e.Handled = true;
             }
@@ -1237,6 +1280,7 @@ namespace PaintClone
             if (tool == PaintTool.LassoSelect)
             {
                 lassoPoints = new List<SD.PointF> { at };
+                lassoStatusBounds = new SD.RectangleF(at.X, at.Y, 0, 0);
                 view.SelectionPreview = null;
                 view.SelectionPolygon = new[] { at };
             }
@@ -1331,6 +1375,7 @@ namespace PaintClone
             view.SelectionPreview = null;
             view.SelectionPolygon = null;
             view.InvalidateVisual();
+            UpdateSelectionStatus();
         }
 
         private void Deselect()
@@ -1338,7 +1383,7 @@ namespace PaintClone
             view.SelectionPreview = null;
             view.SelectionPolygon = null;
             view.InvalidateVisual();
-            if (doc == null || !doc.HasSel) return;
+            if (doc == null || !doc.HasSel) { UpdateSelectionStatus(); return; }
             if (painting) FinishStroke();
             doc.SetSelection(null, SelMode.Replace);
             doc.Commit("Deselect All", pixels: false, selectionOnly: true);
@@ -1611,6 +1656,7 @@ namespace PaintClone
 
         private static FilePickerFileType[] SaveTypes() => new[]
         {
+            new FilePickerFileType("GMPDT Project (layers, undo history, timelapse)") { Patterns = new[] { "*.gmpdt" } },
             new FilePickerFileType("OpenRaster (layered)") { Patterns = new[] { "*.ora" } },
             new FilePickerFileType("Photoshop PSD (layered RGB)") { Patterns = new[] { "*.psd" } },
             new FilePickerFileType("PNG image") { Patterns = new[] { "*.png" } },
@@ -1631,7 +1677,7 @@ namespace PaintClone
                 {
                     Patterns = codec.Descriptor.ExportExtensions.Select(ext => "*" + ext).ToArray()
                 }).Where(type => type.Patterns?.Count > 0);
-            return SaveTypes().Skip(2).Concat(additions).ToArray();
+            return SaveTypes().Skip(3).Concat(additions).ToArray();
         }
 
         internal static string CompleteExportPath(string path, FilePickerFileType selected)
@@ -1707,22 +1753,26 @@ namespace PaintClone
             string path = document.FilePath;
             var (layeredOnly, requireOra, _) = GetSaveFormatRequirements(document);
             if (saveAs || string.IsNullOrEmpty(path) || (layeredOnly && !DocumentIo.IsLayeredFormat(path))
-                || (requireOra && !Path.GetExtension(path).Equals(".ora", StringComparison.OrdinalIgnoreCase)))
+                || (requireOra && !DocumentIo.KeepsNativeLayerData(path)))
             {
                 using var pictures = await GetLinuxImageSaveFolderAsync(StorageProvider);
                 if (windowClosed || !documents.Any(tab => tab.Document == document)) return false;
-                using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                var picked = await StorageProvider.SaveFilePickerWithResultAsync(new FilePickerSaveOptions
                 {
                     Title = AnimatedSourceProtection.Applies(document) ? "Save a copy (animation frames are not edited here)"
                         : JpegSourceProtection.Applies(document) ? "Save a copy (JPEG photo metadata is not copied)" : "Save Image",
                     SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                     SuggestedStartLocation = pictures,
-                    DefaultExtension = "ora",
+                    DefaultExtension = "gmpdt",
                     // Confirm replacement after completing the final filename.
                     ShowOverwritePrompt = false,
-                    FileTypeChoices = requireOra ? SaveTypes().Take(1).ToArray() : layeredOnly ? SaveTypes().Take(2).ToArray() : SaveTypes(),
+                    FileTypeChoices = requireOra ? SaveTypes().Take(2).ToArray() : layeredOnly ? SaveTypes().Take(3).ToArray() : SaveTypes(),
                 });
-                return await SavePickedDocumentAsync(document, file?.TryGetLocalPath());
+                using var file = picked.File;
+                string destination = file?.TryGetLocalPath();
+                if (!string.IsNullOrEmpty(destination) && string.IsNullOrEmpty(Path.GetExtension(destination)) && picked.SelectedFileType != null)
+                    destination = CompleteExportPath(destination, picked.SelectedFileType);
+                return await SavePickedDocumentAsync(document, destination);
             }
             return await SaveDocumentToPathAsync(document, path, picked: false);
         }
@@ -1730,7 +1780,7 @@ namespace PaintClone
         internal Task<bool> SavePickedDocumentAsync(Document document, string path)
         {
             if (string.IsNullOrEmpty(path)) return Task.FromResult(false);
-            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".ora";
+            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".gmpdt";
             return SaveDocumentToPathAsync(document, path, picked: true);
         }
 
@@ -1748,22 +1798,22 @@ namespace PaintClone
             var tab = documents.Find(item => item.Document == document);
             if (tab == null || windowClosed) return false;
             var (layeredOnly, requireOra, hasNativeCreativeMetadata) = GetSaveFormatRequirements(document);
-            if (requireOra && !Path.GetExtension(path).Equals(".ora", StringComparison.OrdinalIgnoreCase))
+            if (requireOra && !DocumentIo.KeepsNativeLayerData(path))
             {
                 if (hasNativeCreativeMetadata)
-                    await Dialogs.Info(this, "Save Editable Project", "Use OpenRaster (.ora) to keep artwork frames, editable ink, and layer effect stacks. Use Export for a flattened copy.");
+                    await Dialogs.Info(this, "Save Editable Project", "Use GMPDT (.gmpdt) or OpenRaster (.ora) to keep artwork frames, editable ink, and layer effect stacks. Use Export for a flattened copy.");
                 else
-                    await Dialogs.Info(this, "Save Print Document", "Use OpenRaster (.ora) to keep the document print profile. Use Studio → Export CMYK PSD for a printer-ready copy.");
+                    await Dialogs.Info(this, "Save Print Document", "Use GMPDT (.gmpdt) or OpenRaster (.ora) to keep the document print profile. Use Studio → Export CMYK PSD for a printer-ready copy.");
                 return false;
             }
             if (layeredOnly && !DocumentIo.IsLayeredFormat(path))
             {
-                await Dialogs.Info(this, "Save Layered Image", "Use .ora or an 8-bit RGB .psd to keep layers and masks, or choose Export to write a flattened copy.");
+                await Dialogs.Info(this, "Save Layered Image", "Use .gmpdt, .ora, or an 8-bit RGB .psd to keep layers and masks, or choose Export to write a flattened copy.");
                 return false;
             }
             if (!DocumentIo.CanSave(Path.GetExtension(path)))
             {
-                await Dialogs.Info(this, "Unsupported Format", "Choose OpenRaster or one of the listed image formats.");
+                await Dialogs.Info(this, "Unsupported Format", "Choose GMPDT Project, OpenRaster, or one of the listed image formats.");
                 return false;
             }
             // A normal Save can replace its own file. A picked path can replace

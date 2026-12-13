@@ -35,6 +35,15 @@ leave pen input, layer-mask editing, and editable vector-ink gestures alone.
 5. Save a working copy as **OpenRaster (.ora)** to keep the layers
    editable. Export a PNG when you want a flattened image to share.
 
+### Block in a cel shadow with Lasso Fill
+
+On a separate raster layer, choose **Lasso Fill** and drag around the shadow
+shape. Releasing closes the path and fills it with the primary color in one
+undoable step. Right-drag uses the secondary color. Leave **Antialiasing** on
+for smooth edges. A selection can restrict where the fill is applied.
+Use the **Grayscale** toggle in **View → Navigator / Second View** to check
+that the shadow reads against your flats without changing either layer.
+
 ### Pencil and eraser
 
 Use **Pencil** at high zoom for a crisp one-pixel correction or pixel-art

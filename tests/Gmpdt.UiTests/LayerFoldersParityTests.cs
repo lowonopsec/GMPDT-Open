@@ -326,6 +326,41 @@ public sealed class LayerFoldersParityTests
         Assert.Null(d.Layers[2].Settings.FolderParent);
     }
 
+    [AvaloniaFact]
+    public async Task FolderAppearance_CancelAndChangeParentInOneUndo()
+    {
+        using var s = new Session("bottom", "ink");
+        var d = s.Document;
+        var parent = new LayerFolderAncestor("scene", "Scene");
+        var child = new LayerFolderAncestor("ink", "Ink", parent);
+        foreach (var layer in d.Layers) layer.Settings = layer.Settings.WithFolder(child);
+        d.Commit("Fixture", false);
+        int history = d.HI;
+        var cancel = s.Window.EditLayerFolderAppearanceAsync();
+        Click(s.Dialog("Folder appearance"), "Cancel");
+        await cancel.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(history, d.HI);
+
+        var edit = s.Window.EditLayerFolderAppearanceAsync();
+        var dialog = s.Dialog("Folder appearance");
+        Find<ComboBox>(dialog, "Folder").SelectedIndex = 1;
+        var opacity = Find<NumericUpDown>(dialog, "Opacity (%)");
+        Assert.False(opacity.IsEnabled);
+        Find<ComboBox>(dialog, "Blend mode").SelectedItem = "Multiply";
+        Assert.True(opacity.IsEnabled);
+        opacity.Value = 40;
+        Click(dialog, "OK");
+        await edit.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(history + 1, d.HI);
+        Assert.All(d.Layers, l =>
+        {
+            Assert.Equal(new LayerFolderAppearance(.4f, BlendMode.Multiply), l.Settings.FolderParent.Appearance);
+            Assert.Null(l.Settings.FolderAppearance);
+        });
+        d.Undo();
+        Assert.All(d.Layers, l => Assert.Equal(child, l.Settings.Folder));
+    }
+
     private static void SetFolder(Layer layer, string id) =>
         layer.Settings = layer.Settings with { FolderId = id, FolderName = id + " Folder" };
 

@@ -15,6 +15,7 @@ namespace PaintClone
         readonly TimelapseFrames storage = new();
         long lastEdit = Stopwatch.GetTimestamp();
         public int Count => storage.Count;
+        internal long Revision => storage.Revision;
         public bool Recording
         {
             get => storage.Recording;
@@ -29,7 +30,11 @@ namespace PaintClone
         }
         public byte[][] Snapshot() => storage.Snapshot();
         public void Write(ZipArchive archive) => storage.Write(archive);
-        public void Read(ZipArchive archive) => storage.Read(archive);
+        public void Read(ZipArchive archive)
+        {
+            storage.Read(archive);
+            lastEdit = Stopwatch.GetTimestamp();
+        }
         public bool CaptureFailed { get; private set; }
 
         internal static Size FrameSize(int width, int height)

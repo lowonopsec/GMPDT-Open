@@ -52,7 +52,8 @@ $areas = [ordered]@{
     )
     imports = @(
         'AbrBrushImportTests', 'FileDropTests', 'FileIntakeTests', 'HighDepthPngTests', 'ImageClipboardTests', 'LayerFileActionsTests',
-        'LayeredPsdTests', 'OpenRasterReadValidationTests', 'PaletteTests', 'PortableCodecTests',
+        'LayeredPsdTests', 'NativeProjectFileTests', 'NativeProjectHistoryTests',
+        'OpenRasterReadValidationTests', 'PaletteTests', 'PortableCodecTests',
         'PrecisionFileIntakeTests', 'PrecisionFileRoutingTests', 'PrecisionPsd16Tests',
         'PrecisionPsdFileRoutingTests', 'TextFontImportSafetyTests', 'WebImageDropUiTests',
         'WebImageImportTests', 'WebImageResponseAccountingTests'

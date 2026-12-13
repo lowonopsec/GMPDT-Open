@@ -18,14 +18,14 @@ or [install a build with .NET included](../README.md#downloads). The old
 
 ## File formats and limits
 
-- **Painting:** Save an editable master as **OpenRaster (.ora)**. Raster layer
+- **Painting:** Use [GMPDT Project (.gmpdt)](NATIVE-PROJECT.md) for undo, redo, and
+  timelapses across sessions, or **OpenRaster (.ora)** for layers in another editor. Raster layer
   masks stay editable in GMPDT. Use PNG, JPEG, or WebP for a rendered copy.
-  GMPDT remembers up to eight levels of [organizational folders](user-guide/layers-and-effects.md#nested-folders)
-  in its own ORA metadata. Other editors see a flat layer stack. Folders do
-  not add a separate blend, opacity, or visibility control.
+  Layer folders can nest up to eight levels, pass through, or composite with
+  their own blend mode and opacity. GMPDT and OpenRaster preserve those groups.
 - **PSD interchange:** Supported layered **8-bit RGB PSDs** can be opened and
-  exported, with raster masks and single-level pass-through groups. Keep the
-  original PSD if it uses unsupported features such as nested groups or smart
+  exported, including editable raster masks and supported nested groups. Keep
+  the original PSD if it uses unsupported features such as smart
   objects. The [PSD guide](LAYERED-PSD.md) separately explains the restricted
   16-bit import path. Do not assume SVG/PDF document interchange.
 - **Animation:** Save layers, frames, and timing in **.gmpanim**. The timeline

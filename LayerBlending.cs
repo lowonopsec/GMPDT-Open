@@ -10,7 +10,17 @@ namespace PaintClone
 #if GMPDT_UNIFIED
     // The immediate folder is kept in FolderId/FolderName for flat-project compatibility.
     // The immutable chain starts at that folder's parent, nearest ancestor first.
-    internal sealed record LayerFolderAncestor(string Id, string Name, LayerFolderAncestor Parent = null);
+    internal sealed record LayerFolderAncestor(string Id, string Name, LayerFolderAncestor Parent = null)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public LayerFolderAppearance Appearance { get; init; }
+    }
+
+    // Null is pass-through. Even Normal at 100% has different semantics when isolated.
+    internal sealed record LayerFolderAppearance(float Opacity = 1f, BlendMode Blend = BlendMode.Normal)
+    {
+        internal bool IsValid => Opacity is >= 0 and <= 1 && Enum.IsDefined(Blend);
+    }
 #endif
 
     internal sealed record LayerSettings(
@@ -45,8 +55,36 @@ namespace PaintClone
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public LayerFolderAncestor FolderParent { get; init; }
 
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public LayerFolderAppearance FolderAppearance { get; init; }
+
         internal LayerFolderAncestor Folder => FolderId == null ? null :
-            new LayerFolderAncestor(FolderId, FolderName, FolderParent);
+            new LayerFolderAncestor(FolderId, FolderName, FolderParent) { Appearance = FolderAppearance };
+
+        internal bool HasIsolatedFolder
+        {
+            get
+            {
+                if (FolderAppearance != null) return true;
+                for (var p = FolderParent; p != null; p = p.Parent)
+                    if (p.Appearance != null) return true;
+                return false;
+            }
+        }
+
+        internal LayerSettings WithFolder(LayerFolderAncestor folder) => this with
+        {
+            FolderId = folder?.Id, FolderName = folder?.Name, FolderParent = folder?.Parent,
+            FolderAppearance = folder?.Appearance
+        };
+
+        internal LayerSettings WithFolderAppearance(LayerFolderAncestor folder, LayerFolderAppearance appearance)
+        {
+            LayerFolderAncestor Update(LayerFolderAncestor node) =>
+                node == null ? null : node == folder ? node with { Appearance = appearance } :
+                    node with { Parent = Update(node.Parent) };
+            return WithFolder(Update(Folder));
+        }
 
         internal string FolderPath
         {
@@ -71,19 +109,19 @@ namespace PaintClone
             LayerFolderAncestor Remove(LayerFolderAncestor current) =>
                 current == null ? null : current == folder ? current.Parent :
                     current with { Parent = Remove(current.Parent) };
-            var next = Remove(Folder);
-            return this with { FolderId = next?.Id, FolderName = next?.Name, FolderParent = next?.Parent };
+            return WithFolder(Remove(Folder));
         }
 
         internal bool ValidFolderAncestry()
         {
-            if (FolderParent == null) return true; // Leave existing flat folder metadata unchanged.
+            if (FolderAppearance is { IsValid: false }) return false;
+            if (FolderParent == null && FolderAppearance == null) return true; // Leave existing flat folder metadata unchanged.
             if (!ValidFolderPart(FolderId, 128) || !ValidFolderPart(FolderName, 100)) return false;
             var ids = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal) { FolderId };
             const int maxDepth = 8;
             for (var parent = FolderParent; parent != null; parent = parent.Parent)
             {
-                if (ids.Count >= maxDepth || !ValidFolderPart(parent.Id, 128) ||
+                if (parent.Appearance is { IsValid: false } || ids.Count >= maxDepth || !ValidFolderPart(parent.Id, 128) ||
                     !ValidFolderPart(parent.Name, 100) || !ids.Add(parent.Id)) return false;
             }
             return true;
@@ -95,7 +133,7 @@ namespace PaintClone
         internal LayerSettings InheritFolder() =>
             new LayerSettings(FolderId: FolderId, FolderName: FolderName)
 #if GMPDT_UNIFIED
-                { FolderParent = FolderParent }
+                { FolderParent = FolderParent, FolderAppearance = FolderAppearance }
 #endif
                 ;
 

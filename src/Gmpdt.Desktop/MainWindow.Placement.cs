@@ -29,6 +29,9 @@ namespace PaintClone
 
             public SD.RectangleF Bounds { get; set; }
             public bool FlipX, FlipY;
+            public double Angle, InitialAngle, InitialPointerAngle;
+            public bool Rotating;
+            public SD.PointF ResizeGrabOffset;
             public SD2D.InterpolationMode Sampling = SD2D.InterpolationMode.HighQualityBicubic;
 
             public IPointer Pointer { get; set; }
@@ -52,13 +55,7 @@ namespace PaintClone
                 Last = position;
             }
 
-            public SD.PointF[] Corners => new[]
-            {
-                Bounds.Location,
-                new SD.PointF(Bounds.Right, Bounds.Top),
-                new SD.PointF(Bounds.Right, Bounds.Bottom),
-                new SD.PointF(Bounds.Left, Bounds.Bottom),
-            };
+            public SD.PointF[] Corners => FloatingRotation.Corners(Bounds, Angle);
         }
 
         private PendingPlacement placement;
@@ -140,24 +137,37 @@ namespace PaintClone
 
             float radius = (float)(8 / view.Zoom);
             var corners = current.Corners;
+            var box = current.Bounds;
+            var local = FloatingRotation.Around(at, FloatingRotation.Center(box), -current.Angle);
+            box.Inflate(radius, radius);
             current.Handle = -1;
-            for (int index = 0; index < corners.Length; index++)
+            current.Rotating = FloatingRotation.Hits(at, FloatingRotation.Handle(current.Bounds, current.Angle, view.Zoom), radius) ||
+                (e.GetCurrentPoint(view).Properties.IsRightButtonPressed && box.Contains(local) && e.KeyModifiers.HasFlag(KeyModifiers.Alt));
+            if (current.Rotating)
             {
-                if (Math.Abs(at.X - corners[index].X) > radius || Math.Abs(at.Y - corners[index].Y) > radius) continue;
-                current.Handle = index;
-                current.ResizeAnchor = corners[(index + 2) % 4];
-                current.ResizeSize = current.Bounds.Size;
-                current.ResizeFlipX = current.FlipX;
-                current.ResizeFlipY = current.FlipY;
-                current.ResizeFromLeft = corners[index].X < current.ResizeAnchor.X;
-                current.ResizeFromTop = corners[index].Y < current.ResizeAnchor.Y;
-                break;
+                current.InitialAngle = current.Angle;
+                current.InitialPointerAngle = FloatingRotation.PointerAngle(at, current.Bounds);
             }
-
-            var inflated = current.Bounds;
-            inflated.Inflate(radius, radius);
-            // Clicks outside the placement are consumed but never stamp or start a drag.
-            if (current.Handle < 0 && !inflated.Contains(at)) return;
+            else
+            {
+                var flat = FloatingRotation.Corners(current.Bounds, 0);
+                for (int index = 0; index < corners.Length; index++)
+                {
+                    if (!FloatingRotation.Hits(at, corners[index], radius)) continue;
+                    current.Handle = index;
+                    current.ResizeAnchor = corners[(index + 2) % 4];
+                    current.ResizeGrabOffset = FloatingRotation.Vector(
+                        new SD.PointF(corners[index].X - at.X, corners[index].Y - at.Y), -current.Angle);
+                    current.ResizeSize = current.Bounds.Size;
+                    current.ResizeFlipX = current.FlipX;
+                    current.ResizeFlipY = current.FlipY;
+                    current.ResizeFromLeft = flat[index].X < flat[(index + 2) % 4].X;
+                    current.ResizeFromTop = flat[index].Y < flat[(index + 2) % 4].Y;
+                    break;
+                }
+                // Outside clicks are consumed without stamping or starting a drag.
+                if (current.Handle < 0 && !box.Contains(local)) return;
+            }
 
             var properties = e.GetCurrentPoint(view).Properties;
             current.Pointer = e.Pointer;
@@ -174,10 +184,16 @@ namespace PaintClone
             if (current == null) return;
             var at = view.ToImageUnclamped(point);
 
-            if (current.Handle >= 0)
+            if (current.Rotating)
+            {
+                current.Angle = FloatingRotation.Angle(current.InitialAngle, current.InitialPointerAngle,
+                    FloatingRotation.PointerAngle(at, current.Bounds), modifiers.HasFlag(KeyModifiers.Shift));
+            }
+            else if (current.Handle >= 0)
             {
                 var anchor = current.ResizeAnchor;
-                float dx = at.X - anchor.X, dy = at.Y - anchor.Y;
+                var local = FloatingRotation.Vector(new SD.PointF(at.X - anchor.X, at.Y - anchor.Y), -current.Angle);
+                float dx = local.X + current.ResizeGrabOffset.X, dy = local.Y + current.ResizeGrabOffset.Y;
                 if (dx != 0) current.FlipX = current.ResizeFlipX ^ ((dx < 0) != current.ResizeFromLeft);
                 if (dy != 0) current.FlipY = current.ResizeFlipY ^ ((dy < 0) != current.ResizeFromTop);
                 var size = current.ResizeSize;
@@ -187,9 +203,7 @@ namespace PaintClone
                     dx = MathF.CopySign(size.Width * factor, dx);
                     dy = MathF.CopySign(size.Height * factor, dy);
                 }
-                current.Bounds = new SD.RectangleF(
-                    Math.Min(anchor.X, anchor.X + dx), Math.Min(anchor.Y, anchor.Y + dy),
-                    Math.Max(1, Math.Abs(dx)), Math.Max(1, Math.Abs(dy)));
+                current.Bounds = FloatingRotation.Resize(anchor, dx, dy, current.Angle);
             }
             else
             {
@@ -260,6 +274,7 @@ namespace PaintClone
             var current = placement;
             if (current == null) return null;
             placement = null;
+            UpdateSelectionStatus();
             view?.ClearEditFrame();
             SyncCanvasEditActions();
             if (current.Pointer?.Captured == view) current.Pointer.Capture(null);
@@ -273,8 +288,9 @@ namespace PaintClone
             int width = document.W, height = document.H;
             if (current.Expand)
             {
-                int w = Math.Max(document.W, Math.Clamp((int)Math.Ceiling(current.Bounds.Right), 1, 20000));
-                int h = Math.Max(document.H, Math.Clamp((int)Math.Ceiling(current.Bounds.Bottom), 1, 20000));
+                var extent = FloatingRotation.Extent(current.Bounds, current.Angle);
+                int w = Math.Max(document.W, Math.Clamp((int)Math.Ceiling(extent.Right), 1, 20000));
+                int h = Math.Max(document.H, Math.Clamp((int)Math.Ceiling(extent.Bottom), 1, 20000));
                 if (w != document.W || h != document.H) document.CanvasSize(w, h, 0, 0, commit: false);
             }
 
@@ -300,11 +316,12 @@ namespace PaintClone
         {
             var current = placement;
             if (current == null || view == null) return;
-            view.SetShapeGuide(current.Bounds);
+            UpdateSelectionStatus();
+            view.SetFloatingTransformGuide(current.Bounds, current.Angle);
             if (!view.TryEditPreviewViewport(out var bounds, out var size))
             {
                 view.ClearEditFrame();
-                view.SetShapeGuide(current.Bounds);
+                view.SetFloatingTransformGuide(current.Bounds, current.Angle);
                 return;
             }
 
@@ -361,19 +378,14 @@ namespace PaintClone
             var bounds = current.Bounds;
             // The Skia bicubic sampler otherwise blurs native-size imports, even when
             // no sampling is needed: an opaque pixel can lose alpha to its neighbours.
+            var oriented = FloatingRotation.Corners(bounds, current.Angle, current.FlipX, current.FlipY);
+            var corners = new[] { oriented[0], oriented[1], oriented[3] };
             bool exactPixels = pixelGridAligned && bounds.Width == current.Image.Width &&
-                bounds.Height == current.Image.Height && bounds.Left == MathF.Truncate(bounds.Left) &&
-                bounds.Top == MathF.Truncate(bounds.Top);
+                bounds.Height == current.Image.Height && FloatingRotation.GridAligned(corners[0], current.Angle);
             graphics.InterpolationMode = exactPixels ? SD2D.InterpolationMode.NearestNeighbor : current.Sampling;
             graphics.PixelOffsetMode = SD2D.PixelOffsetMode.Half;
             using var attributes = new System.Drawing.Imaging.ImageAttributes();
             attributes.SetWrapMode(SD2D.WrapMode.TileFlipXY);
-            var corners = new[]
-            {
-                new SD.PointF(current.FlipX ? bounds.Right : bounds.Left, current.FlipY ? bounds.Bottom : bounds.Top),
-                new SD.PointF(current.FlipX ? bounds.Left : bounds.Right, current.FlipY ? bounds.Bottom : bounds.Top),
-                new SD.PointF(current.FlipX ? bounds.Right : bounds.Left, current.FlipY ? bounds.Top : bounds.Bottom),
-            };
             graphics.DrawImage(current.Image, corners, new SD.RectangleF(SD.PointF.Empty, current.Image.Size),
                 SD.GraphicsUnit.Pixel, attributes);
         }

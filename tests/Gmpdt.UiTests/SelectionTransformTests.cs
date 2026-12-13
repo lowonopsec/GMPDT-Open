@@ -68,6 +68,19 @@ public class SelectionTransformTests
             Dispatcher.UIThread.RunJobs();
         }
 
+        internal void RotateQuarterTurn(SD.RectangleF bounds)
+        {
+            var from = FloatingRotation.Handle(bounds, 0, View.Zoom);
+            var to = FloatingRotation.Around(from, FloatingRotation.Center(bounds), Math.PI / 2);
+            var world = View.ImageRect;
+            Point Screen(SD.PointF p) => View.TranslatePoint(
+                new Point(world.X + p.X * View.Zoom, world.Y + p.Y * View.Zoom), Window)!.Value;
+            Window.MouseDown(Screen(from), MouseButton.Left);
+            Window.MouseMove(Screen(to), RawInputModifiers.Shift | RawInputModifiers.LeftMouseButton);
+            Window.MouseUp(Screen(to), MouseButton.Left, RawInputModifiers.Shift);
+            Dispatcher.UIThread.RunJobs();
+        }
+
         public void Dispose()
         {
             var args = JsonSerializer.SerializeToElement(new { index = 0, discard = true });
@@ -211,6 +224,76 @@ public class SelectionTransformTests
             Assert.Equal(stripe, s.Doc.Active.Bmp.GetPixel(sourceX, y).ToArgb());
         else
             Assert.Equal(128, s.Doc.Mask[y * s.Doc.W + sourceX]);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RoundHandleRotatesPixelsOrTheSelectionMaskWithOneUndo(bool movePixels)
+    {
+        using var s = new Session();
+        const int sx = X + 13, sy = Y + 17, dx = X + Size - 18, dy = Y + 13;
+        const int accent = unchecked((int)0xff1756bd);
+        var mask = (byte[])s.Doc.Mask.Clone();
+        if (movePixels) s.Doc.Active.Bmp.SetPixel(sx, sy, SD.Color.FromArgb(accent));
+        else { mask[sy * s.Doc.W + sx] = 128; s.Doc.SetSelection(mask, SelMode.Replace); }
+        s.Doc.Commit("Asymmetric source", pixels: movePixels, selectionOnly: !movePixels);
+        s.Doc.MarkSaved();
+        int history = s.Doc.HI;
+        var bounds = new SD.RectangleF(X, Y, Size, Size);
+        s.Key(PhysicalKey.M);
+        if (!movePixels) s.Key(PhysicalKey.M);
+        s.Drag(X + 25, Y + 25, 0, 0);
+        s.RotateQuarterTurn(bounds);
+        var status = s.Window.FindControl<TextBlock>("StatusSelection").Text;
+        Assert.Contains("90° (180, 150) · 60 × 60", status);
+        Assert.Contains("px² bounds", status);
+        Assert.EndsWith("px", s.Window.FindControl<TextBlock>("StatusSize").Text);
+        Assert.Equal(history, s.Doc.HI);
+        Assert.False(s.Doc.Dirty);
+
+        s.Key(PhysicalKey.Escape);
+        Assert.False(s.Window.HasSelectionTransform);
+        Assert.Equal(history, s.Doc.HI);
+        if (movePixels) Assert.Equal(accent, s.Doc.Active.Bmp.GetPixel(sx, sy).ToArgb());
+        else Assert.Equal(128, s.Doc.Mask[sy * s.Doc.W + sx]);
+
+        s.Drag(X + 25, Y + 25, 0, 0);
+        s.RotateQuarterTurn(bounds);
+        s.Key(PhysicalKey.Enter);
+        Assert.Equal(history + 1, s.Doc.HI);
+        if (movePixels)
+        {
+            Assert.Equal(accent, s.Doc.Active.Bmp.GetPixel(dx, dy).ToArgb());
+            Assert.Equal(Ink, s.Doc.Active.Bmp.GetPixel(sx, sy).ToArgb());
+        }
+        else
+        {
+            Assert.Equal(128, s.Doc.Mask[dy * s.Doc.W + dx]);
+            Assert.Equal(255, s.Doc.Mask[sy * s.Doc.W + sx]);
+            Assert.False(s.Doc.Dirty);
+        }
+        s.Key(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(history, s.Doc.HI);
+        if (movePixels) Assert.Equal(accent, s.Doc.Active.Bmp.GetPixel(sx, sy).ToArgb());
+        else Assert.Equal(128, s.Doc.Mask[sy * s.Doc.W + sx]);
+    }
+
+    [AvaloniaFact]
+    public async System.Threading.Tasks.Task RoundHandleRotatesAPlacedImageBeforeCommitting()
+    {
+        using var s = new Session();
+        var image = Px.Make(40, 20);
+        image.SetPixel(5, 5, SD.Color.Fuchsia);
+        const int x = 300, y = 240;
+        int history = s.Doc.HI;
+        Assert.True(await s.Window.StagePlacedBitmapAsync(image, "Rotation Test", true, new SD.PointF(x, y)));
+        s.RotateQuarterTurn(new SD.RectangleF(x, y, 40, 20));
+        Assert.Equal(history, s.Doc.HI);
+        s.Key(PhysicalKey.Enter);
+        Assert.Equal(history + 1, s.Doc.HI);
+        Assert.Equal(SD.Color.Fuchsia.ToArgb(), s.Doc.Active.Bmp.GetPixel(x + 24, y - 5).ToArgb());
+        Assert.Equal(0, s.Doc.Active.Bmp.GetPixel(x + 5, y + 5).A);
     }
 
     [AvaloniaFact]

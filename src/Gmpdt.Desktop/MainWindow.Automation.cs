@@ -295,7 +295,7 @@ namespace PaintClone
             string extension = Path.GetExtension(path).ToLowerInvariant();
             bool layered = DocumentIo.IsLayeredFormat(extension);
             if (!DocumentIo.CanSave(extension))
-                throw new ArgumentException("Choose OpenRaster, a layered RGB PSD, or a supported raster export format.");
+                throw new ArgumentException("Choose GMPDT Project, OpenRaster, a layered RGB PSD, or a supported raster export format.");
             if (!overwrite && File.Exists(path))
                 throw new IOException("Destination already exists. Use overwrite=true to replace it.");
             if (layered)

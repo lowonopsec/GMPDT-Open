@@ -37,6 +37,7 @@ namespace PaintClone
             if (document == null) return;
             document.Timelapse.Recording = !document.Timelapse.Recording;
             if (document.Timelapse.Recording) document.Timelapse.Capture(document);
+            UpdateTitle();
         }
 
         /// <summary>

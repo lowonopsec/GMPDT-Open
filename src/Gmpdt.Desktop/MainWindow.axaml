@@ -225,6 +225,7 @@
           <MenuItem Header="Toggle _Alpha Lock" Click="OnToggleAlphaLock" />
           <MenuItem Header="_Folder from Layer and Layer Below…" Click="OnCreateLayerFolder" />
           <MenuItem x:Name="CreateLayerSubfolderMenu" Header="Subfolder from Layer and Layer Below…" Click="OnCreateLayerSubfolder" />
+          <MenuItem x:Name="FolderAppearanceMenu" Header="Folder Appearance…" Click="OnLayerFolderAppearance" />
           <MenuItem Header="_Offset Folder…" Click="OnOffsetLayerFolder" />
           <MenuItem Header="_Ungroup Folder" Click="OnUngroupLayerFolder" />
           <MenuItem Header="Move Folder _Up" Click="OnMoveLayerFolderUp" />
@@ -411,6 +412,9 @@
             <ComboBoxItem Content="Bilinear" />
             <ComboBoxItem Content="Nearest neighbor" />
           </ComboBox>
+          <TextBlock x:Name="RotationHandleHint" Text="Round handle: rotate" IsVisible="False"
+                     VerticalAlignment="Center" Margin="4,0" Opacity="0.8"
+                     ToolTip.Tip="Drag the round handle to rotate. Hold Shift to snap in 15° steps." />
           <Button x:Name="FinishEditAction" Classes="workspaceAction" Width="26" Tag="Finish" IsEnabled="False" Click="OnFinishEdit" />
           <Button x:Name="CancelEditAction" Classes="workspaceAction" Width="26" Tag="Cancel" IsEnabled="False" Click="OnCancelEdit" />
         </StackPanel>
@@ -425,22 +429,22 @@
 
     <Border DockPanel.Dock="Bottom" Background="{DynamicResource GmpdtThemeWindow}" Height="27" Padding="8,0,5,0"
             BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="0,1,0,0">
-      <Grid ColumnDefinitions="*,Auto,86,88,54,30,30,94,30">
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBlock x:Name="StatusLeft" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-          <Button x:Name="PsdImportNotice" Grid.Column="1" Content="PSD import notes"
+      <Grid ColumnDefinitions="*,Auto,88,54,30,30,94,30">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <TextBlock x:Name="StatusSelection" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="420" />
+          <TextBlock x:Name="StatusLeft" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          <Button x:Name="PsdImportNotice" Grid.Column="2" Content="PSD import notes"
                   Height="24" Padding="5,0" Margin="4,0,8,0" VerticalContentAlignment="Center"
                   IsVisible="False" Click="OnShowPsdImportNotes" />
         </Grid>
-        <TextBlock x:Name="StatusSelection" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,14,0" />
-        <TextBlock x:Name="StatusSize" Grid.Column="2" VerticalAlignment="Center" />
-        <TextBlock x:Name="StatusPosition" Grid.Column="3" VerticalAlignment="Center" />
-        <TextBlock x:Name="StatusRight" Grid.Column="4" VerticalAlignment="Center" />
-        <Button Grid.Column="5" Classes="workspaceAction" Tag="Best Fit" Click="OnFit" Height="25" />
-        <Button Grid.Column="6" Classes="workspaceAction" Tag="Zoom Out" Click="OnZoomOut" Height="25" />
-        <Slider Grid.Column="7" x:Name="ZoomSlider" Classes="workspaceSlider" Height="22" Minimum="0" Maximum="1"
+        <TextBlock x:Name="StatusSize" Grid.Column="1" VerticalAlignment="Center" MinWidth="86" Margin="2,0,8,0" />
+        <TextBlock x:Name="StatusPosition" Grid.Column="2" VerticalAlignment="Center" />
+        <TextBlock x:Name="StatusRight" Grid.Column="3" VerticalAlignment="Center" />
+        <Button Grid.Column="4" Classes="workspaceAction" Tag="Best Fit" Click="OnFit" Height="25" />
+        <Button Grid.Column="5" Classes="workspaceAction" Tag="Zoom Out" Click="OnZoomOut" Height="25" />
+        <Slider Grid.Column="6" x:Name="ZoomSlider" Classes="workspaceSlider" Height="22" Minimum="0" Maximum="1"
                 ValueChanged="OnZoomSliderChanged" VerticalAlignment="Center" AutomationProperties.Name="Zoom" />
-        <Button Grid.Column="8" Classes="workspaceAction" Tag="Zoom In" Click="OnZoomIn" Height="25" />
+        <Button Grid.Column="7" Classes="workspaceAction" Tag="Zoom In" Click="OnZoomIn" Height="25" />
       </Grid>
     </Border>
 
