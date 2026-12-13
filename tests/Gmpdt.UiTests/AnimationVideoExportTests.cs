@@ -80,8 +80,11 @@ public sealed class AnimationVideoExportTests : IDisposable
             }
             window.ShowAnimationTimeline();
             var timeline = Assert.IsType<AnimationTimelineWindow>(Assert.Single(window.OwnedWindows));
-            var launch = timeline.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, "Export video..."));
-            launch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var export = timeline.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, "Export ▾"));
+            var menu = Assert.IsType<MenuFlyout>(export.Flyout);
+            menu.ShowAt(export);
+            var launch = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Header, "Video…"));
+            launch.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             var dialog = Assert.IsType<AnimationVideoExportWindow>(Assert.Single(timeline.OwnedWindows));
             try

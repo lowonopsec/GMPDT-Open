@@ -76,10 +76,10 @@ to keep it, or **Cancel** to leave the preset unchanged.
 ### Make a short animation loop
 
 Open **Studio → Animation Timeline…**. **1.** Create a frame. **2.** Select it
-and use **Edit selected frame** to draw its cel. **3.** Use **Play / pause** once
-you have a few frames.
+and use **Edit selected frame** to draw its cel. **3.** Click **Play** below the
+preview. **Pause** keeps the displayed frame selected for editing.
 
-![Animation Timeline with arrows to New blank frame, the frame list, and Play / pause.](images/walkthrough-animation.png)
+![Animation Timeline with arrows to New blank frame, the frame list, and the Play and Pause controls.](images/walkthrough-animation.png)
 
 [Keep going: frame duration, onion skin, and export](animation-comics-print.md#make-a-frame-by-frame-loop).
 

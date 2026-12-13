@@ -20,21 +20,24 @@ internal sealed partial class AnimationTimelineWindow
 {
     private Panel BuildProjectControls()
     {
-        var row = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 6, 8, 0) };
-        row.Children.Add(MakeButton("Open project…", () => _ = OpenProjectAsync()));
-        row.Children.Add(MakeButton("Save project…", () => _ = owner.SaveAnimationProjectInteractiveAsync(this)));
-        row.Children.Add(MakeButton("New blank frame", NewBlankFrame));
-        row.Children.Add(MakeButton("Edit selected frame", EditSelectedFrame));
+        var row = ToolbarRow();
+        row.Children.Add(ToolbarGroup("Project",
+            MakeButton("Open project…", () => _ = OpenProjectAsync()),
+            MakeButton("Save project…", () => _ = owner.SaveAnimationProjectInteractiveAsync(this))));
+        row.Children.Add(ToolbarGroup("Media",
+            MakeMenu("Import ▾", ("GIF…", ImportGif), ("APNG…", () => _ = ImportApngAsync())),
+            MakeMenu("Export ▾", ("GIF…", ExportGif), ("APNG…", () => _ = ExportApngAsync()),
+                ("Video…", () => _ = ShowVideoExportAsync()))));
         var onion = new CheckBox
         {
             Content = "Onion skin",
             IsChecked = false,
-            Margin = new Thickness(4, 0, 0, 4),
+            Margin = new Thickness(0, 0, 4, 4),
         };
         AutomationProperties.SetName(onion, "Show previous and next frames as onion skin while editing");
         onion.IsCheckedChanged += (_, _) => owner.SetAnimationOnionVisible(onion.IsChecked == true);
-        row.Children.Add(onion);
-        row.Children.Add(MakeButton("Onion settings…", () => _ = owner.ConfigureAnimationOnionAsync(this)));
+        row.Children.Add(ToolbarGroup("Drawing aids", onion,
+            MakeButton("Onion settings…", () => _ = owner.ConfigureAnimationOnionAsync(this))));
         return row;
     }
 

@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -12,6 +13,8 @@ using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Platform;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 #if MAGICK_CODECS
 using ImageMagick;
@@ -327,6 +330,13 @@ namespace PaintClone
         private readonly Image preview;
         private readonly NumericUpDown delay;
         private readonly DispatcherTimer timer;
+        private readonly Stopwatch playbackClock = new();
+        private readonly Button play;
+        private readonly Button pause;
+        private readonly TextBlock framePosition;
+        private WriteableBitmap previewSurface;
+        private int[] frameEnds;
+        private int playbackOffset;
         private int current;
         private bool syncing;
 
@@ -350,7 +360,7 @@ namespace PaintClone
                 Maximum = AnimationTimeline.MaximumDelay,
                 Value = AnimationTimeline.DefaultDelay,
                 Increment = 10,
-                Width = 84,
+                Width = 126,
                 FormatString = "0",
                 ClipValueToMinMax = true,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -358,27 +368,33 @@ namespace PaintClone
             AutomationProperties.SetName(delay, "Duration (ms)");
             delay.ValueChanged += OnDelayChanged;
 
-            var controls = new WrapPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Margin = new Thickness(8, 6) };
-            controls.Children.Add(MakeButton("Capture canvas", CaptureFrame));
-            controls.Children.Add(MakeButton("Animate effect…", () => _ = AnimateEffectAsync()));
-            controls.Children.Add(MakeButton("Replace frame", ReplaceFrame));
-            controls.Children.Add(MakeButton("Remove frame", RemoveFrame));
-            controls.Children.Add(MakeButton("Duplicate frame", DuplicateFrame));
-            controls.Children.Add(MakeButton("Earlier", () => MoveFrame(-1)));
-            controls.Children.Add(MakeButton("Later", () => MoveFrame(1)));
-            controls.Children.Add(MakeButton("Import GIF…", ImportGif));
-            controls.Children.Add(MakeButton("Import APNG…", () => _ = ImportApngAsync()));
-            controls.Children.Add(MakeButton("Export GIF…", ExportGif));
-            controls.Children.Add(MakeButton("Play / pause", TogglePlayback));
-            controls.Children.Add(MakeButton("Export APNG…", () => _ = ExportApngAsync()));
-            controls.Children.Add(MakeButton("Export video...", () => _ = ShowVideoExportAsync()));
-            controls.Children.Add(new TextBlock
+            var frameTools = ToolbarRow();
+            frameTools.Children.Add(ToolbarGroup("Frame",
+                MakeButton("New blank frame", NewBlankFrame),
+                MakeButton("Edit selected frame", EditSelectedFrame),
+                MakeButton("Capture canvas", CaptureFrame),
+                MakeButton("Animate effect…", () => _ = AnimateEffectAsync()),
+                MakeMenu("Manage ▾",
+                    ("Replace frame", ReplaceFrame), ("Remove frame", RemoveFrame), ("Duplicate frame", DuplicateFrame),
+                    ("Move earlier", () => MoveFrame(-1)), ("Move later", () => MoveFrame(1)))));
+            frameTools.Children.Add(ToolbarGroup("Duration (ms)", delay));
+
+            play = TransportButton("Play", "M 2,0 L 13,7 L 2,14 Z", StartPlayback);
+            play.Background = new SolidColorBrush(Color.Parse("#225F54"));
+            play.Foreground = Brushes.White;
+            pause = TransportButton("Pause", "M 2,0 H 6 V 14 H 2 Z M 9,0 H 13 V 14 H 9 Z", PausePlayback);
+            framePosition = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0) };
+            var transport = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(12, 8) };
+            transport.Children.Add(play);
+            transport.Children.Add(pause);
+            transport.Children.Add(framePosition);
+            var playbackBar = new Border
             {
-                Text = "Duration (ms)",
-                Margin = new Thickness(6, 7, 3, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            controls.Children.Add(delay);
+                Background = new SolidColorBrush(Color.Parse("#2A2A2A")),
+                BorderBrush = new SolidColorBrush(Color.Parse("#383838")),
+                BorderThickness = new Thickness(0, 1, 0, 0),
+                Child = transport,
+            };
 
             list = new ListBox
             {
@@ -396,16 +412,22 @@ namespace PaintClone
             var projectControls = BuildProjectControls();
             DockPanel.SetDock(projectControls, Dock.Top);
             root.Children.Add(projectControls);
-            DockPanel.SetDock(controls, Dock.Top);
-            root.Children.Add(controls);
+            DockPanel.SetDock(frameTools, Dock.Top);
+            root.Children.Add(frameTools);
             DockPanel.SetDock(list, Dock.Left);
             root.Children.Add(list);
-            root.Children.Add(preview);
+            var previewArea = new DockPanel();
+            DockPanel.SetDock(playbackBar, Dock.Bottom);
+            previewArea.Children.Add(playbackBar);
+            previewArea.Children.Add(preview);
+            root.Children.Add(previewArea);
             Content = root;
 
-            timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(AnimationTimeline.DefaultDelay) };
-            timer.Tick += (_, _) => AdvancePlayback();
-            if (timeline.Count > 0) RefreshList(0);
+            // Use a short fixed polling interval; elapsed time decides which frame
+            // is due even when the dispatcher or display is briefly behind.
+            timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(8) };
+            timer.Tick += (_, _) => AdvancePlayback(playbackClock.ElapsedMilliseconds);
+            RefreshList(timeline.Count > 0 ? 0 : -1);
             Closing += (_, args) =>
             {
                 if (owner.AnimationOwnerClosed) return;
@@ -422,6 +444,48 @@ namespace PaintClone
                 Content = text,
                 Margin = new Thickness(0, 0, 4, 4),
             };
+            button.Click += (_, _) => action();
+            return button;
+        }
+
+        private static WrapPanel ToolbarRow() =>
+            new() { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 4, 8, 0) };
+
+        private static Panel ToolbarGroup(string caption, params Control[] controls)
+        {
+            var row = new WrapPanel { Orientation = Orientation.Horizontal };
+            foreach (var control in controls) row.Children.Add(control);
+            var group = new StackPanel { Spacing = 3, Margin = new Thickness(0, 0, 14, 3) };
+            group.Children.Add(new TextBlock { Text = caption, FontSize = 11, Opacity = 0.8 });
+            group.Children.Add(row);
+            return group;
+        }
+
+        private static Button MakeMenu(string caption, params (string Label, Action Run)[] entries)
+        {
+            var flyout = new MenuFlyout();
+            foreach (var entry in entries)
+            {
+                var item = new MenuItem { Header = entry.Label };
+                item.Click += (_, _) => entry.Run();
+                flyout.Items.Add(item);
+            }
+            return new Button { Content = caption, Flyout = flyout, Margin = new Thickness(0, 0, 4, 4) };
+        }
+
+        private static Button TransportButton(string label, string path, Action action)
+        {
+            var contents = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            contents.Children.Add(new PathIcon { Data = Geometry.Parse(path), Width = 14, Height = 14 });
+            contents.Children.Add(new TextBlock { Text = label });
+            var button = new Button
+            {
+                Content = contents,
+                MinHeight = 38,
+                MinWidth = 96,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+            };
+            AutomationProperties.SetName(button, label);
             button.Click += (_, _) => action();
             return button;
         }
@@ -500,35 +564,76 @@ namespace PaintClone
             if (timeline.SetDelay(index, value)) RefreshList(index);
         }
 
-        private void TogglePlayback()
+        private void StartPlayback()
         {
-            if (timer.IsEnabled)
-            {
-                StopPlayback();
-                return;
-            }
-            if (timeline.Count == 0) return;
+            if (timer.IsEnabled || timeline.Count == 0) return;
             try { owner.SyncEditedAnimationCel(); }
             catch (Exception error) { ShowError("Play animation", error.Message); return; }
+
             current = Math.Clamp(current, 0, timeline.Count - 1);
+            frameEnds = new int[timeline.Count];
+            int total = 0;
+            for (int index = 0; index < timeline.Count; index++)
+                frameEnds[index] = total += timeline[index].Delay;
+            playbackOffset = current == 0 ? 0 : frameEnds[current - 1];
             SetPreview(timeline[current].Image);
-            timer.Interval = TimeSpan.FromMilliseconds(timeline[current].Delay);
+            bool moveFocus = play.IsFocused;
+            playbackClock.Restart();
             timer.Start();
+            UpdateTransport();
+            if (moveFocus) pause.Focus();
         }
 
-        private void AdvancePlayback()
+        private void PausePlayback()
         {
-            if (timeline.Count == 0)
+            if (!timer.IsEnabled) return;
+            bool moveFocus = pause.IsFocused;
+            StopPlayback();
+            // Keep the frame the artist paused on selected for further edits.
+            if (current >= 0 && current < timeline.Count)
             {
-                StopPlayback();
+                syncing = true;
+                try
+                {
+                    list.SelectedIndex = current;
+                    delay.Value = timeline[current].Delay;
+                }
+                finally { syncing = false; }
+            }
+            if (moveFocus) play.Focus();
+        }
+
+        internal void AdvancePlayback(long elapsedMilliseconds)
+        {
+            if (!timer.IsEnabled) return;
+            if (timeline.Count != frameEnds.Length)
+            {
+                RefreshList(list.SelectedIndex);
                 return;
             }
-            current = (current + 1) % timeline.Count;
+            int total = frameEnds[^1];
+            int position = (int)((elapsedMilliseconds % total + playbackOffset) % total);
+            int next = Array.BinarySearch(frameEnds, position + 1);
+            if (next < 0) next = ~next;
+            if (next == current) return;
+            current = next;
             SetPreview(timeline[current].Image);
-            timer.Interval = TimeSpan.FromMilliseconds(timeline[current].Delay);
+            UpdateTransport();
         }
 
-        private void StopPlayback() => timer.Stop();
+        private void StopPlayback()
+        {
+            timer.Stop();
+            playbackClock.Reset();
+            UpdateTransport();
+        }
+
+        private void UpdateTransport()
+        {
+            play.IsEnabled = timeline.Count > 0 && !timer.IsEnabled;
+            pause.IsEnabled = timer.IsEnabled;
+            framePosition.Text = timeline.Count == 0 ? "No frames" : $"Frame {current + 1} / {timeline.Count}";
+        }
 
         private void RefreshList(int selected)
         {
@@ -564,6 +669,7 @@ namespace PaintClone
             {
                 current = 0;
                 SetPreview(null);
+                UpdateTransport();
                 return;
             }
             current = index;
@@ -577,13 +683,29 @@ namespace PaintClone
                 syncing = false;
             }
             SetPreview(timeline[index].Image);
+            UpdateTransport();
         }
 
         private void SetPreview(SD.Bitmap image)
         {
-            var previous = preview.Source as AvaloniaBitmap;
-            preview.Source = image == null ? null : ToAvalonia(image);
-            previous?.Dispose();
+            if (image == null)
+            {
+                preview.Source = null;
+                previewSurface?.Dispose();
+                previewSurface = null;
+                return;
+            }
+
+            var size = new PixelSize(image.Width, image.Height);
+            if (previewSurface == null || previewSurface.PixelSize != size)
+            {
+                preview.Source = null;
+                previewSurface?.Dispose();
+                previewSurface = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+            }
+            DocumentView.CopyToSurface(previewSurface, image);
+            if (preview.Source != previewSurface) preview.Source = previewSurface;
+            preview.InvalidateVisual();
         }
 
         private static AvaloniaBitmap ToAvalonia(SD.Bitmap image)
@@ -654,9 +776,8 @@ namespace PaintClone
         private void Release()
         {
             timer.Stop();
-            var image = preview.Source as AvaloniaBitmap;
-            preview.Source = null;
-            image?.Dispose();
+            playbackClock.Stop();
+            SetPreview(null);
             owner.SetAnimationOnionVisible(false);
         }
     }

@@ -78,9 +78,9 @@ figure("brush-lab", "walkthrough-brush", "Change a brush, then test it", [
 ])
 
 figure("animation-timeline", "walkthrough-animation", "Build and play an animation", [
-    (1, "Add a frame", (372, 127), [(374, 148), (349, 148), (302, 36)]),
-    (2, "Select a frame", (202, 290), [(204, 309), (178, 309), (134, 229)]),
-    (3, "Play / pause", (593, 336), [(595, 357), (523, 357), (475, 187), (221, 187), (160, 111)]),
+    (1, "Add a frame", (206, 171), [(208, 190), (146, 190), (72, 111)]),
+    (2, "Select a frame", (234, 285), [(236, 306), (179, 306), (142, 323)]),
+    (3, "Play and Pause", (404, 481), [(408, 502), (333, 502), (288, 553)]),
 ])
 
 figure("precision-polygon-bucket", "walkthrough-precision", "Fill only the selected polygon", [
