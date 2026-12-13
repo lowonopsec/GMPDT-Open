@@ -69,6 +69,41 @@ public sealed class PrecisionFileIntakeTests
         Assert.Equal(fixture.Ordinary, Tabs(window)[0].GetProperty("path").GetString());
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartupFileDoesNotCancelAnInProgressRasterPlacement(bool precision)
+    {
+        using var fixture = new Fixture();
+        using var ui = new IntakeWindow();
+        var window = ui.Window;
+        var view = window.FindControl<DocumentView>("View")!;
+        var initial = view.Document;
+        int layers = initial.Layers.Count;
+        window.ExecuteAutomation("place_image", JsonSerializer.SerializeToElement(
+            new { path = fixture.Ordinary, target = "new_layer", x = 5, y = 5 }));
+        Assert.True(window.HasPlacement);
+
+        string incoming = precision ? fixture.Project : fixture.OrdinarySecond;
+        await window.IntakeStartupFilesAsync(new[] { incoming });
+
+        Assert.True(window.HasPlacement);
+        Assert.Same(initial, view.Document);
+        Assert.False(PrecisionHost(window).IsVisible);
+        Assert.Equal(layers, initial.Layers.Count);
+        window.ExecuteAutomation("finish_edit", JsonSerializer.SerializeToElement(new { }));
+        Assert.False(window.HasPlacement);
+        Assert.Equal(layers + 1, initial.Layers.Count);
+
+        if (precision)
+            AssertPrecision(window, incoming, expectedLayers: 2, red: 4662);
+        else
+        {
+            NavigateTab(window, Path.GetFileName(incoming));
+            Assert.Equal(incoming, view.Document.FilePath);
+        }
+    }
+
     [AvaloniaFact]
     public async Task MixedTypedDropAfterPrecisionActivatesOpensAllOrdinaryFilesAsOwnTabs()
     {

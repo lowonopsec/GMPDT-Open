@@ -119,6 +119,9 @@ namespace PaintClone
                 throw new NotSupportedException("Use File → Export for a flattened codec-package copy. Save keeps the project in a standard format.");
             if (document.PrintProfile != null && !path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Save to OpenRaster (.ora) to keep the document print profile. Use explicit export for other formats.");
+            if (!path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase) &&
+                document.Layers.Any(layer => layer.Settings.FolderParent != null))
+                throw new InvalidOperationException("Save to OpenRaster (.ora) to keep nested layer groups. Use explicit export for a flattened copy.");
             if (document.Layers.Any(layer => layer.Settings.HasNativeCreativeMetadata) &&
                 !path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Save to OpenRaster (.ora) to keep artwork frames, editable ink, and layer effect stacks. Use explicit export for a flattened copy.");

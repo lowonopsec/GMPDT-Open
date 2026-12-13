@@ -7,6 +7,12 @@ namespace PaintClone
     internal enum LayerColorLabel { None, Red, Orange, Yellow, Green, Cyan, Blue, Purple, Pink, Gray }
     internal enum ClippedCoverage { None, Mask, Stencil }
 
+#if GMPDT_UNIFIED
+    // The immediate folder is kept in FolderId/FolderName for flat-project compatibility.
+    // The immutable chain starts at that folder's parent, nearest ancestor first.
+    internal sealed record LayerFolderAncestor(string Id, string Name, LayerFolderAncestor Parent = null);
+#endif
+
     internal sealed record LayerSettings(
         bool AlphaLock = false,
         bool Clipped = false,
@@ -35,7 +41,64 @@ namespace PaintClone
 #if GMPDT_UNIFIED
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public ArtworkFrame Artwork { get; init; }
+
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public LayerFolderAncestor FolderParent { get; init; }
+
+        internal LayerFolderAncestor Folder => FolderId == null ? null :
+            new LayerFolderAncestor(FolderId, FolderName, FolderParent);
+
+        internal string FolderPath
+        {
+            get
+            {
+                string path = FolderName;
+                for (var p = FolderParent; p != null; p = p.Parent)
+                    path = p.Name + " › " + path;
+                return path;
+            }
+        }
+
+        internal bool IsInFolder(LayerFolderAncestor folder)
+        {
+            for (var current = Folder; current != null; current = current.Parent)
+                if (current == folder) return true;
+            return false;
+        }
+
+        internal LayerSettings RemoveFolder(LayerFolderAncestor folder)
+        {
+            LayerFolderAncestor Remove(LayerFolderAncestor current) =>
+                current == null ? null : current == folder ? current.Parent :
+                    current with { Parent = Remove(current.Parent) };
+            var next = Remove(Folder);
+            return this with { FolderId = next?.Id, FolderName = next?.Name, FolderParent = next?.Parent };
+        }
+
+        internal bool ValidFolderAncestry()
+        {
+            if (FolderParent == null) return true; // Leave existing flat folder metadata unchanged.
+            if (!ValidFolderPart(FolderId, 128) || !ValidFolderPart(FolderName, 100)) return false;
+            var ids = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal) { FolderId };
+            const int maxDepth = 8;
+            for (var parent = FolderParent; parent != null; parent = parent.Parent)
+            {
+                if (ids.Count >= maxDepth || !ValidFolderPart(parent.Id, 128) ||
+                    !ValidFolderPart(parent.Name, 100) || !ids.Add(parent.Id)) return false;
+            }
+            return true;
+        }
+
+        private static bool ValidFolderPart(string text, int max) =>
+            !string.IsNullOrWhiteSpace(text) && text.Length <= max;
 #endif
+        internal LayerSettings InheritFolder() =>
+            new LayerSettings(FolderId: FolderId, FolderName: FolderName)
+#if GMPDT_UNIFIED
+                { FolderParent = FolderParent }
+#endif
+                ;
+
         internal bool HasArtworkFrame
         {
             get

@@ -19,6 +19,47 @@ namespace Gmpdt.UiTests;
 
 public sealed class TextToolParityTests
 {
+    [AvaloniaTheory]
+    [InlineData("a", 35, 35)]
+    [InlineData("𠀀", 34, 34)]
+    [InlineData("𠀀", 33, 35)]
+    [InlineData("é", 34, 34)]
+    [InlineData("👩‍💻", 32, 32)]
+    public void EditableTextLayerNameDoesNotSplitAUnicodeCharacter(string ending, int prefixLength, int nameLength)
+    {
+        var window = new MainWindow();
+        window.Show();
+        var view = window.FindControl<DocumentView>("View")!;
+        var document = view.Document;
+        var temp = System.IO.Directory.CreateTempSubdirectory("gmpdt-text-name-");
+        try
+        {
+            Render(window);
+            window.KeyPressQwerty(PhysicalKey.T, RawInputModifiers.None);
+            ClickImage(window, view, 160, 100, MouseButton.Left);
+            string content = new string('A', prefixLength) + ending;
+            window.KeyTextInput(content);
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+
+            string expected = content[..nameLength];
+            Assert.Equal(expected, document.Active.Name);
+            Assert.Equal(content, Assert.IsType<TextLayerData>(document.Active.Settings.Text).Content);
+
+            string file = System.IO.Path.Combine(temp.FullName, "unicode.ora");
+            DocumentIo.Save(document, file);
+            using var reopened = DocumentIo.Open(file);
+            var layer = Assert.Single(reopened.Layers, layer => layer.Settings.Text != null);
+            Assert.Equal(expected, layer.Name);
+            Assert.Equal(content, layer.Settings.Text!.Content);
+        }
+        finally
+        {
+            document.MarkSaved();
+            window.Close();
+            temp.Delete(true);
+        }
+    }
+
     [AvaloniaFact]
     public void FontPickerTemplateHandlesAnEmptyRecycledRowAndStillPreviewsFonts()
     {

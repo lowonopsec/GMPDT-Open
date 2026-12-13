@@ -34,9 +34,10 @@ namespace PaintClone
             internal DesktopTextLayout Layout { get; set; }
         }
 
-        private static readonly IPen TextGuideBorder = new Pen(Brushes.Black, 3);
-        private static readonly IPen TextGuideDash = new Pen(Brushes.White, 1, DashStyle.Dash);
-        private static readonly IPen TextCaretLight = new Pen(Brushes.White, 1);
+        // Avalonia pens belong to the dispatcher that creates the window.
+        private readonly IPen TextGuideBorder = new Pen(Brushes.Black, 3);
+        private readonly IPen TextGuideDash = new Pen(Brushes.White, 1, DashStyle.Dash);
+        private readonly IPen TextCaretLight = new Pen(Brushes.White, 1);
 
         private PendingText textDraft;
         private ContentControl textOptionsHost;
@@ -457,7 +458,7 @@ namespace PaintClone
                         bitmap = Px.Make(size.Width, size.Height);
                         layers.Add(new Layer(bitmap, "Text")
                         {
-                            Settings = new LayerSettings(FolderId: layer.Settings.FolderId, FolderName: layer.Settings.FolderName),
+                            Settings = layer.Settings.InheritFolder(),
                         });
                     }
 
@@ -547,11 +548,10 @@ namespace PaintClone
                     else
                     {
                         var firstLine = data.Content.Replace("\r", "").Split('\n')[0];
-                        var name = firstLine.Length == 0 ? "Text" : firstLine[..Math.Min(firstLine.Length, 35)];
+                        var name = GetTextLayerName(firstLine);
                         doc.Layers.Insert(++doc.Cur, new Layer(bitmap, name)
                         {
-                            Settings = new LayerSettings(FolderId: current.Layer.Settings.FolderId,
-                                FolderName: current.Layer.Settings.FolderName),
+                            Settings = current.Layer.Settings.InheritFolder(),
                         });
                     }
                     doc.Active.Settings = doc.Active.Settings with { Text = data };
@@ -566,6 +566,20 @@ namespace PaintClone
                 view.Refresh();
             }
             finally { current.Layout?.Dispose(); }
+        }
+
+        private static string GetTextLayerName(string firstLine)
+        {
+            const int maxLength = 35;
+            // Keep the existing name limit without splitting a surrogate pair, accent or joined emoji.
+            int length = 0;
+            while (length < firstLine.Length && length < maxLength)
+            {
+                int next = StringInfo.GetNextTextElementLength(firstLine.AsSpan(length));
+                if (length + next > maxLength) break;
+                length += next;
+            }
+            return length == 0 ? "Text" : firstLine[..length];
         }
 
         // GDI and Skia position paths differently. Use the Linux font metrics consistently for

@@ -561,6 +561,8 @@ namespace PaintClone
             var output = new List<OutputLayer>();
             if (doc.HasDraftLayers)
                 throw Unsupported("draft layers on export; keep them in OpenRaster, or remove them from a delivery copy");
+            if (doc.Layers.Any(layer => layer.Settings.FolderParent != null))
+                throw new InvalidOperationException("Nested layer groups cannot be exported as layered PSD. Save the editable project as OpenRaster (.ora).");
             if (doc.Layers.Any(layer => layer.Settings.HasNativeCreativeMetadata))
                 throw Unsupported("replaceable artwork frames, editable ink, or layer effect stacks on export; save as OpenRaster or rasterize a delivery copy");
             if (doc.Layers.Any(layer => layer.HasClippedCoverage))

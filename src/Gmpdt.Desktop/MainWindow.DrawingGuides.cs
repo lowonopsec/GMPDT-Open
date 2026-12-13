@@ -18,12 +18,13 @@ namespace PaintClone;
 public sealed partial class MainWindow
 {
     private const double ScaleThickness = 23;
-    private static readonly IBrush ScaleBackground = new SolidColorBrush(Color.FromRgb(37, 37, 37));
-    private static readonly IBrush ScaleForeground = new SolidColorBrush(Color.FromRgb(226, 226, 226));
-    private static readonly Pen ScaleTicks = new(ScaleForeground, 1);
-    private static readonly Pen OrthogonalGuidePen = new(new SolidColorBrush(Color.FromArgb(200, 62, 224, 211)), 1, DashStyle.Dash);
-    private static readonly Pen PerspectiveGuidePen = new(new SolidColorBrush(Color.FromArgb(150, 250, 172, 78)), 1, DashStyle.Dash);
-    private static readonly Pen GuidePreviewPen = new(new SolidColorBrush(Color.FromArgb(235, 162, 248, 238)), 1);
+    private readonly IBrush ScaleBackground = new SolidColorBrush(Color.FromRgb(37, 37, 37));
+    private static readonly Color ScaleInk = Color.FromRgb(226, 226, 226);
+    private readonly IBrush ScaleForeground = new SolidColorBrush(ScaleInk);
+    private readonly Pen ScaleTicks = new(new SolidColorBrush(ScaleInk), 1);
+    private readonly Pen OrthogonalGuidePen = new(new SolidColorBrush(Color.FromArgb(200, 62, 224, 211)), 1, DashStyle.Dash);
+    private readonly Pen PerspectiveGuidePen = new(new SolidColorBrush(Color.FromArgb(150, 250, 172, 78)), 1, DashStyle.Dash);
+    private readonly Pen GuidePreviewPen = new(new SolidColorBrush(Color.FromArgb(235, 162, 248, 238)), 1);
     private readonly ConditionalWeakTable<Document, CanvasDrawingGuides> placedDrawingGuides = new();
     private (CanvasGuideKind Kind, Document Document)? pendingDrawingGuide;
     private SD.PointF? pendingGuidePosition;
@@ -404,7 +405,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private static void DrawScaleLabel(DrawingContext context, string value, Point origin) =>
+    private void DrawScaleLabel(DrawingContext context, string value, Point origin) =>
         context.DrawText(new FormattedText(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface(FontFamily.Default), 9, ScaleForeground), origin);
 }

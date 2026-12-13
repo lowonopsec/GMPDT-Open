@@ -184,6 +184,48 @@ public sealed class LayerOutputParityTests
         Assert.Equal(before, doc.HI);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScreentoneDialogDoesNotApplyToAChangedLayer(bool changeLayer)
+    {
+        var owner = new MainWindow();
+        owner.Show();
+        try
+        {
+            var doc = owner.FindControl<DocumentView>("View").Document;
+            var original = doc.Active;
+            doc.AddLayer();
+            var other = doc.Active;
+            doc.Cur = 0;
+            int before = doc.HI;
+            var pending = owner.AddScreentoneLayerAsync();
+            var dialog = Assert.Single(owner.OwnedWindows);
+            if (changeLayer) doc.Cur = 1;
+            var ok = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(),
+                button => Equals(button.Content, "OK"));
+            ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await pending;
+
+            Assert.Same(original, doc.Layers[0]);
+            if (changeLayer)
+            {
+                Assert.Equal(2, doc.Layers.Count);
+                Assert.Same(other, doc.Active);
+                Assert.Equal(before, doc.HI);
+            }
+            else
+            {
+                Assert.Equal(3, doc.Layers.Count);
+                Assert.Same(other, doc.Layers[2]);
+                Assert.Equal("Screentone", doc.Active.Name);
+                Assert.Equal(before + 1, doc.HI);
+            }
+            doc.MarkSaved();
+        }
+        finally { owner.Close(); }
+    }
+
     [AvaloniaFact]
     public async Task ScreentoneDialogShowsOriginalOptionsAndCancelsWithoutAnEdit()
     {

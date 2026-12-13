@@ -201,7 +201,7 @@ namespace PaintClone
                 Document.Layers.Insert(++Document.Cur, new Layer(bitmap,
                     label.Length == 0 ? "Text" : label.Substring(0, Math.Min(35, label.Length)))
                 {
-                    Settings = new LayerSettings(FolderId: Layer.Settings.FolderId, FolderName: Layer.Settings.FolderName)
+                    Settings = Layer.Settings.InheritFolder()
                 });
             }
             Document.Active.Settings = Document.Active.Settings with { Text = data };
@@ -359,7 +359,7 @@ namespace PaintClone
             {
                 Document.Layers.Insert(++Document.Cur, new Layer(bitmap, Name)
                 {
-                    Settings = new LayerSettings(FolderId: Layer.Settings.FolderId, FolderName: Layer.Settings.FolderName)
+                    Settings = Layer.Settings.InheritFolder()
                 });
             }
             Document.Active.Settings = Document.Active.Settings with { Shape = model };

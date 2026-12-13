@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using SkiaSharp;
@@ -19,7 +20,7 @@ namespace PaintClone
     {
         public static readonly StyledProperty<IBrush> CanvasBackgroundProperty =
             AvaloniaProperty.Register<DocumentView, IBrush>(nameof(CanvasBackground),
-                new SolidColorBrush(Color.Parse("#080808")));
+                new ImmutableSolidColorBrush(Color.Parse("#080808")));
         internal static readonly StyledProperty<IBrush> SurroundOverrideProperty =
             AvaloniaProperty.Register<DocumentView, IBrush>(nameof(SurroundOverride));
         static DocumentView() => AffectsRender<DocumentView>(CanvasBackgroundProperty, SurroundOverrideProperty);
@@ -35,17 +36,17 @@ namespace PaintClone
             get => GetValue(CanvasBackgroundProperty);
             set => SetValue(CanvasBackgroundProperty, value);
         }
-        private static readonly IBrush CheckerLight = new SolidColorBrush(Color.Parse("#575757"));
-        private static readonly IBrush CheckerDark = new SolidColorBrush(Color.Parse("#3C3C3C"));
-        private static readonly IPen PixelGrid = new Pen(new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)), 1);
-        private static readonly IPen Border = new Pen(Brushes.Black, 1);
-        private static readonly IPen AntsLight = new Pen(Brushes.White, 1);
+        private static readonly IBrush CheckerLight = new ImmutableSolidColorBrush(Color.Parse("#575757"));
+        private static readonly IBrush CheckerDark = new ImmutableSolidColorBrush(Color.Parse("#3C3C3C"));
+        private static readonly IPen PixelGrid = new Pen(new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)), 1).ToImmutable();
+        private static readonly IPen Border = new Pen(Brushes.Black, 1).ToImmutable();
+        private static readonly IPen AntsLight = new Pen(Brushes.White, 1).ToImmutable();
         private static readonly IPen[] AntsDark = CreateAntPens();
-        private static readonly IPen Ring = new Pen(new SolidColorBrush(Color.Parse("#dddddd")), 1);
-        private static readonly IPen RingShadow = new Pen(new SolidColorBrush(Color.Parse("#202020")), 1);
-        private static readonly IPen GradientOutline = new Pen(Brushes.Black, 3);
-        private static readonly IPen GradientLine = new Pen(Brushes.White, 1);
-        private static readonly IPen CurveGuide = new Pen(Brushes.White, 1, new DashStyle(new double[] { 4, 4 }, 0));
+        private static readonly IPen Ring = new Pen(new SolidColorBrush(Color.Parse("#dddddd")), 1).ToImmutable();
+        private static readonly IPen RingShadow = new Pen(new SolidColorBrush(Color.Parse("#202020")), 1).ToImmutable();
+        private static readonly IPen GradientOutline = new Pen(Brushes.Black, 3).ToImmutable();
+        private static readonly IPen GradientLine = new Pen(Brushes.White, 1).ToImmutable();
+        private static readonly IPen CurveGuide = new Pen(Brushes.White, 1, new DashStyle(new double[] { 4, 4 }, 0)).ToImmutable();
 
         private WriteableBitmap surface;
         private SD.Rectangle surfaceBounds;
@@ -115,7 +116,7 @@ namespace PaintClone
         internal Action<DrawingContext, Rect> RenderPaperPreview { get; set; }
         internal Action<DrawingContext, Rect> RenderVectorInkPreview { get; set; }
         internal Func<Document, bool> ShowOnlyActiveLayer { get; set; }
-        private static readonly IPen CloneSourcePen = new Pen(Brushes.Red, 1);
+        private static readonly IPen CloneSourcePen = new Pen(Brushes.Red, 1).ToImmutable();
         public event Action FitCompleted;
 
         public Rect ImageRect => Document == null ? default
@@ -495,7 +496,7 @@ namespace PaintClone
         {
             var pens = new IPen[8];
             for (int phase = 0; phase < pens.Length; phase++)
-                pens[phase] = new Pen(Brushes.Black, 1, new DashStyle(new double[] { 4, 4 }, phase));
+                pens[phase] = new Pen(Brushes.Black, 1, new DashStyle(new double[] { 4, 4 }, phase)).ToImmutable();
             return pens;
         }
 

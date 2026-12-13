@@ -14,9 +14,9 @@ namespace PaintClone;
 
 public sealed partial class MainWindow
 {
-    private static readonly Pen BezierCurvePen = new(new SolidColorBrush(Color.FromRgb(240, 183, 252)), 1.5, DashStyle.Dash);
-    private static readonly Pen BezierHandlePen = new(new SolidColorBrush(Color.FromRgb(193, 125, 216)), 1);
-    private static readonly Pen BezierPlacementPen = new(new SolidColorBrush(Color.FromRgb(203, 157, 252)), 1, DashStyle.Dot);
+    private readonly Pen BezierCurvePen = new(new SolidColorBrush(Color.FromRgb(240, 183, 252)), 1.5, DashStyle.Dash);
+    private readonly Pen BezierHandlePen = new(new SolidColorBrush(Color.FromRgb(193, 125, 216)), 1);
+    private readonly Pen BezierPlacementPen = new(new SolidColorBrush(Color.FromRgb(203, 157, 252)), 1, DashStyle.Dot);
     private readonly List<SD.PointF> bezierPlacement = new(4);
     private Document? bezierInteractionDocument;
     private BezierSnapGuide? editingBezier;

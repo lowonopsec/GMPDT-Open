@@ -15,7 +15,7 @@ namespace PaintClone
     public sealed partial class MainWindow
     {
         private (Document Document, Rect[] Panels, double Width)? comicDivisionPreview;
-        private static readonly IBrush ComicDivisionBrush = new SolidColorBrush(Color.FromArgb(214, 79, 194, 249));
+        private readonly IBrush ComicDivisionBrush = new SolidColorBrush(Color.FromArgb(214, 79, 194, 249));
 
         private void OnDivideComicPanel(object sender, RoutedEventArgs e) => _ = DivideComicPanelAsync();
 
@@ -152,7 +152,7 @@ namespace PaintClone
             int insert = target.Cur + 1;
             target.Layers.Insert(insert, new Layer(bitmap, "Comic Panel Borders")
             {
-                Settings = new LayerSettings { ComicPanels = model },
+                Settings = target.Active.Settings.InheritFolder() with { ComicPanels = model },
             });
             target.Cur = insert;
             target.Commit("Divide Comic Panel", preserveLayerAlpha: false, keepText: true);

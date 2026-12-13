@@ -49,7 +49,8 @@ namespace PaintClone
             ExportDocumentTimelapseAsync(doc, framesPerSecond, includeProjectSummary, path, cancellationToken);
 
         private static async Task<bool> ExportDocumentTimelapseAsync(Document document, int framesPerSecond,
-            bool includeProjectSummary, string path, CancellationToken cancellationToken = default)
+            bool includeProjectSummary, string path, CancellationToken cancellationToken = default,
+            bool overwrite = true)
         {
             if (document == null)
                 throw new InvalidOperationException("Open an image before exporting a timelapse.");
@@ -78,7 +79,7 @@ namespace PaintClone
                     cancellationToken.ThrowIfCancellationRequested();
                 }, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-                File.Move(temp, fullPath, true);
+                File.Move(temp, fullPath, overwrite);
                 return true;
             }
             catch (OperationCanceledException)
@@ -91,15 +92,32 @@ namespace PaintClone
             }
         }
 
-        internal Task<bool> ExportPickedTimelapseAsync(Document document, int framesPerSecond,
+        private static string TimelapseGifPath(string path) =>
+            string.IsNullOrEmpty(Path.GetExtension(path)) ? path + ".gif" : path;
+
+        internal async Task<bool> ExportPickedTimelapseAsync(Document document, int framesPerSecond,
             bool includeProjectSummary, string path)
         {
-            if (windowClosed) return Task.FromResult(false);
-            if (!documents.Exists(tab => ReferenceEquals(tab.Document, document)))
-                return Task.FromException<bool>(new InvalidOperationException(
-                    "The document for this timelapse was closed. No GIF was saved."));
+            if (windowClosed) return false;
+            RequireOpenDocument();
+            if (string.IsNullOrWhiteSpace(path))
+                throw new ArgumentException("Choose a GIF destination.", nameof(path));
 
-            return ExportDocumentTimelapseAsync(document, framesPerSecond, includeProjectSummary, path);
+            path = TimelapseGifPath(path);
+            // Freeze replacement consent before asynchronous encoding.
+            bool overwrite = File.Exists(path);
+            if (overwrite && !await Dialogs.Confirm(this, "Replace existing timelapse?",
+                $"Replace {Path.GetFileName(path)} with the exported GIF?")) return false;
+            if (windowClosed) return false;
+            RequireOpenDocument();
+            return await ExportDocumentTimelapseAsync(document, framesPerSecond, includeProjectSummary,
+                path, overwrite: overwrite);
+
+            void RequireOpenDocument()
+            {
+                if (!documents.Exists(tab => ReferenceEquals(tab.Document, document)))
+                    throw new InvalidOperationException("The document for this timelapse was closed. No GIF was saved.");
+            }
         }
 
         /// <summary>Shows the export options, picks a destination and writes the GIF.</summary>
@@ -121,26 +139,32 @@ namespace PaintClone
             if (options == null || windowClosed) return;
             var settings = options.Value;
 
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = "Export Timelapse",
-                SuggestedFileName = SafeFileName(Path.GetFileNameWithoutExtension(document.Name)) + " Timelapse",
-                DefaultExtension = "gif",
-                FileTypeChoices = new[]
-                {
-                    new FilePickerFileType("Animated GIF") { Patterns = new[] { "*.gif" } },
-                },
-            });
-            if (file == null) return;
-            string path = file.TryGetLocalPath();
-            if (string.IsNullOrEmpty(path)) return;
-
             try
             {
+                using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                {
+                    Title = "Export Timelapse",
+                    SuggestedFileName = SafeFileName(Path.GetFileNameWithoutExtension(document.Name)) + " Timelapse",
+                    DefaultExtension = "gif",
+                    FileTypeChoices = new[]
+                    {
+                        new FilePickerFileType("Animated GIF") { Patterns = new[] { "*.gif" } },
+                    },
+                });
+                if (file == null || windowClosed) return;
+                string path = file.TryGetLocalPath();
+                if (string.IsNullOrEmpty(path))
+                {
+                    await Dialogs.Info(this, "Could not export timelapse", "Choose a local file for the GIF.");
+                    return;
+                }
+
+                path = TimelapseGifPath(path);
                 bool saved = await ExportPickedTimelapseAsync(document, settings.Fps, settings.IncludeCard, path);
                 if (saved && !windowClosed) await Dialogs.Info(this, "Timelapse exported", path);
             }
-            catch (Exception error) when (error is not OperationCanceledException)
+            catch (OperationCanceledException) { }
+            catch (Exception error)
             {
                 if (!windowClosed) await Dialogs.Info(this, "Could not export timelapse", error.Message);
             }

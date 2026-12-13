@@ -87,7 +87,7 @@ internal sealed record ComicPressLayout(int Width, int Height, int Bleed, int Sa
         }
     }
 
-    internal static void WritePrintPng(SD.Bitmap rendered, int dpi, string path)
+    internal static void WritePrintPng(SD.Bitmap rendered, int dpi, string path, bool overwrite)
     {
         if (dpi is < 36 or > 2400) throw new ArgumentOutOfRangeException(nameof(dpi));
         var target = Path.GetFullPath(path);
@@ -102,7 +102,7 @@ internal sealed record ComicPressLayout(int Width, int Height, int Bleed, int Sa
             using (var input = File.OpenRead(original))
             using (var output = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 WritePngDensity(input, output, dpi);
-            File.Move(staging, target, overwrite: true);
+            File.Move(staging, target, overwrite);
         }
         finally { File.Delete(original); File.Delete(staging); }
     }

@@ -224,6 +224,7 @@
           </MenuItem>
           <MenuItem Header="Toggle _Alpha Lock" Click="OnToggleAlphaLock" />
           <MenuItem Header="_Folder from Layer and Layer Below…" Click="OnCreateLayerFolder" />
+          <MenuItem x:Name="CreateLayerSubfolderMenu" Header="Subfolder from Layer and Layer Below…" Click="OnCreateLayerSubfolder" />
           <MenuItem Header="_Offset Folder…" Click="OnOffsetLayerFolder" />
           <MenuItem Header="_Ungroup Folder" Click="OnUngroupLayerFolder" />
           <MenuItem Header="Move Folder _Up" Click="OnMoveLayerFolderUp" />
@@ -566,7 +567,7 @@
                             ToolTip.Tip="{Binding ColorLabelText}" AutomationProperties.Name="{Binding ColorLabelText}" />
                   </Grid>
                   <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="3">
-                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Name}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding Properties}" Foreground="{DynamicResource GmpdtThemeMuted}" FontSize="11" />
                   </StackPanel>
                 </Grid>

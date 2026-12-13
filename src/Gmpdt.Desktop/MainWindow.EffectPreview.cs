@@ -493,17 +493,19 @@ namespace PaintClone
         private static int[] RenderEffectPixels(Effect effect, int[] source, int width, int height,
             double[] values, byte[] mask, bool alphaLock, CancellationToken cancellation)
         {
-            // Hand every render a private copy so the captured source stays immutable even
-            // if an effect writes into its input buffer.
+            // Keep the captured source immutable even if an effect writes into its input.
             cancellation.ThrowIfCancellationRequested();
             using var backgroundEffect = EffectComputeContext.BeginBackgroundEffect();
-            var result = Fx.RenderEffect(effect, (int[])source.Clone(), width, height, values, mask, cancellation);
+            var result = Fx.RenderEffect(effect, source, width, height, values, mask, cancellation, preserveSource: true);
             cancellation.ThrowIfCancellationRequested();
             if (result == null || result.Length != source.Length)
                 throw new InvalidOperationException("The effect did not produce a full-size image.");
             if (alphaLock)
                 for (int index = 0; index < result.Length; index++)
+                {
+                    if ((index & 4095) == 0) cancellation.ThrowIfCancellationRequested();
                     result[index] = Px.WithOriginalAlpha(source[index], result[index]);
+                }
             return result;
         }
 

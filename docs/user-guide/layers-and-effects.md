@@ -82,6 +82,29 @@ then click **OK** to keep both changes as one undo step or **Cancel** to
 restore the original. These instructions are for ordinary raster documents;
 16-bit tabs use their own layer controls.
 
+### Nested folders
+
+1. Select the upper of two adjacent, ungrouped layers. In **Layers →
+   Illustration layers**, choose **Folder from Layer and Layer Below…**.
+   Name it **Scene**.
+2. Add a layer while inside Scene. Select the upper of any two adjacent
+   layers directly inside Scene. Choose **Subfolder from Layer and Layer
+   Below…** in the same menu and call it **Character**.
+3. The Layers panel now shows paths like **Scene › Character › Ink**.
+   Hover a shortened name for the whole path. Use **Undo** to reverse a
+   grouping, or **Ungroup Folder** to remove just the selected layer's
+   immediate folder. Its children move up one level.
+
+Folder commands target the selected layer's **immediate folder**. To target
+Scene, select a layer directly in Scene. **Move Folder Up/Down** swaps a
+contiguous folder with a sibling without crossing its parent boundary.
+**Toggle Folder Visibility** hides all members, including subfolders, or
+shows them all if none were visible. Undo restores any mixed visibility.
+
+These folders organize layers without changing blending. Save as **.ora**
+to retain up to eight levels in GMPDT. Other ORA readers see a flat stack.
+For PSD, ungroup to a single level in a copy first.
+
 ## Exercise: mask the horizon light
 
 1. Select **Horizon light**, then press **Ctrl+D** to clear any selection.

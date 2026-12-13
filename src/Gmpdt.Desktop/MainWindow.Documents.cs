@@ -71,7 +71,7 @@ namespace PaintClone
         private bool approvedWindowClose;
         private bool windowClosed;
 
-        private void AddDocument(Document document)
+        private void AddDocument(Document document, bool activate = true)
         {
             if (windowClosed)
             {
@@ -81,10 +81,10 @@ namespace PaintClone
 
             var tab = new EditorTab(document);
             documents.Add(tab);
-            AttachWorkspaceTab(tab);
+            AttachWorkspaceTab(tab, activate);
         }
 
-        private void AttachWorkspaceTab(WorkspaceTab tab)
+        private void AttachWorkspaceTab(WorkspaceTab tab, bool activate = true)
         {
             tab.SelectButton = new Button
             {
@@ -121,7 +121,8 @@ namespace PaintClone
             workspaceTabs.Add(tab);
             this.FindControl<StackPanel>("DocumentTabs").Children.Add(tab.Container);
             RefreshWorkspaceTabCaption(tab);
-            ActivateWorkspaceTab(tab);
+            if (activate) ActivateWorkspaceTab(tab);
+            else LayoutDocumentTabs();
         }
 
         private void ActivateDocument(EditorTab tab) => ActivateWorkspaceTab(tab);

@@ -95,24 +95,38 @@ public sealed partial class MainWindow
                 Title = "Export Comic Print PNG", DefaultExtension = "png",
                 SuggestedFileName = SafeFileName(Path.GetFileNameWithoutExtension(document.Name)) + "-print",
                 FileTypeChoices = new[] { new FilePickerFileType("PNG image") { Patterns = new[] { "*.png" } } },
-                ShowOverwritePrompt = true,
+                // Confirm after resolving the actual filename.
+                ShowOverwritePrompt = false,
             });
             if (file == null || windowClosed) return;
-            string path = file.TryGetLocalPath() ?? throw new IOException("Choose a local PNG destination.");
-            if (Path.GetExtension(path).Length == 0) path += ".png";
-            if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Choose a .png file for the print export.");
-            if (!documents.Any(tab => ReferenceEquals(tab.Document, document))) return;
-            FinishPendingOperation();
-            using var flat = layout.Render(document, options.Value.Region);
-            await Task.Run(() => ComicPressLayout.WritePrintPng(flat, options.Value.Dpi, path));
-            if (!windowClosed) this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
+            await ExportPickedComicPrintAsync(document, layout, options.Value.Region, options.Value.Dpi, file.TryGetLocalPath());
         }
         catch (Exception error)
         {
             if (!windowClosed) await Dialogs.Info(this, "Could not export comic print PNG", error.Message);
         }
         finally { comicDialogOpen = false; }
+    }
+
+    internal async Task<bool> ExportPickedComicPrintAsync(Document document, ComicPressLayout layout,
+        ComicPressRegion region, int dpi, string path)
+    {
+        if (windowClosed || doc != document) return false;
+        if (string.IsNullOrEmpty(path)) throw new IOException("Choose a local PNG destination.");
+        if (Path.GetExtension(path).Length == 0) path += ".png";
+        if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Choose a .png file for the print export.");
+        bool overwrite = File.Exists(path);
+        if (overwrite && !await Dialogs.Confirm(this, "Replace existing print PNG?",
+            $"Replace {Path.GetFileName(path)} with the exported comic page?")) return false;
+        if (windowClosed || doc != document) return false;
+
+        FinishPendingOperation();
+        if (windowClosed || doc != document) return false;
+        using var flat = layout.Render(document, region);
+        await Task.Run(() => ComicPressLayout.WritePrintPng(flat, dpi, path, overwrite));
+        if (!windowClosed) this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
+        return true;
     }
 
     private static int Read(NumericUpDown field) => (int)(field.Value ?? throw new ArgumentException("All dimensions are required."));

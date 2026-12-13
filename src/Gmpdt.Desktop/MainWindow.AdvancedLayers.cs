@@ -208,7 +208,7 @@ namespace PaintClone
             {
                 var folder = document.Active.Settings;
                 document.AddLayer(false);
-                document.Active.Settings = new LayerSettings(FolderId: folder.FolderId, FolderName: folder.FolderName);
+                document.Active.Settings = folder.InheritFolder();
             }
             document.Active.Name = adjustment.Resolve()?.Name ?? adjustment.Effect;
             document.Active.Settings = document.Active.Settings with

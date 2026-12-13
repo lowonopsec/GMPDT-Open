@@ -24,7 +24,11 @@ namespace PaintClone
         private async void OnMoveLayerFolderDown(object sender, RoutedEventArgs e) => await MoveLayerFolderAsync(-1);
         private void OnToggleFolderVisibility(object sender, RoutedEventArgs e) => ToggleFolderVisibility();
 
-        internal async Task CreateLayerFolderAsync()
+        private async void OnCreateLayerSubfolder(object sender, RoutedEventArgs e) => await CreateLayerFolderAsync(true);
+
+        internal Task CreateLayerFolderAsync() => CreateLayerFolderAsync(false);
+
+        private async Task CreateLayerFolderAsync(bool nested)
         {
             var tab = activeTab;
             var document = tab?.Document;
@@ -33,14 +37,27 @@ namespace PaintClone
             int index = document.Cur;
             var selected = document.Active;
             var below = document.Layers[index - 1];
-            if (selected.Settings.FolderId != null || below.Settings.FolderId != null)
+            var parent = selected.Settings.Folder;
+            if (nested && (parent == null || below.Settings.Folder != parent))
+            {
+                await Dialogs.Info(this, "Create subfolder", "Select two adjacent layers in the same folder.");
+                return;
+            }
+            string folderId = Guid.NewGuid().ToString("N");
+            if (nested && !new LayerSettings(FolderId: folderId, FolderName: DefaultLayerFolderName)
+                { FolderParent = parent }.ValidFolderAncestry())
+            {
+                await Dialogs.Info(this, "Create subfolder", "Choose a valid folder less than eight levels deep.");
+                return;
+            }
+            if (!nested && (parent != null || below.Settings.FolderId != null))
             {
                 await Dialogs.Info(this, "Create folder", "Select two adjacent layers outside an existing folder.");
                 return;
             }
 
             var name = new TextBox { Text = DefaultLayerFolderName, MaxLength = 100, MinWidth = 220 };
-            var accepted = await ShowLayerFolderDialog("New layer folder", ("Name", name));
+            var accepted = await ShowLayerFolderDialog(nested ? "New subfolder" : "New layer folder", ("Name", name));
             if (!accepted || !OriginalPairStillCurrent()) return;
 
             EndInteractions();
@@ -49,22 +66,21 @@ namespace PaintClone
 
             string folderName = name.Text?.Trim();
             if (string.IsNullOrEmpty(folderName)) folderName = DefaultLayerFolderName;
-            string folderId = Guid.NewGuid().ToString("N");
-            selected.Settings = selected.Settings with { FolderId = folderId, FolderName = folderName };
-            below.Settings = below.Settings with { FolderId = folderId, FolderName = folderName };
-            document.Commit("Create Layer Folder", false);
+            selected.Settings = selected.Settings with { FolderId = folderId, FolderName = folderName, FolderParent = parent };
+            below.Settings = below.Settings with { FolderId = folderId, FolderName = folderName, FolderParent = parent };
+            document.Commit(nested ? "Create Layer Subfolder" : "Create Layer Folder", false);
             view.Refresh();
 
             bool OriginalPairStillCurrent() =>
                 ActiveLayerStillCurrent(tab, document, selected, index) &&
                 ReferenceEquals(document.Layers[index - 1], below) &&
-                selected.Settings.FolderId == null && below.Settings.FolderId == null;
+                selected.Settings.Folder == parent && below.Settings.Folder == parent;
         }
 
         private static Layer[] LayerFolderMembers(Document document)
         {
-            var id = document?.Active.Settings.FolderId;
-            return id == null ? Array.Empty<Layer>() : document.Layers.Where(layer => layer.Settings.FolderId == id).ToArray();
+            var folder = document?.Active.Settings.Folder;
+            return folder == null ? Array.Empty<Layer>() : document.Layers.Where(layer => layer.Settings.IsInFolder(folder)).ToArray();
         }
 
         internal void UngroupLayerFolder()
@@ -75,8 +91,9 @@ namespace PaintClone
             var members = LayerFolderMembers(document);
             if (members.Length == 0) return;
 
+            var folder = document.Active.Settings.Folder;
             foreach (var layer in members)
-                layer.Settings = layer.Settings with { FolderId = null, FolderName = null };
+                layer.Settings = layer.Settings.RemoveFolder(folder);
             document.Commit("Ungroup Layer Folder", false);
             view.Refresh();
         }
@@ -115,12 +132,25 @@ namespace PaintClone
             int adjacent = direction > 0 ? last + 1 : first - 1;
             if (adjacent < 0 || adjacent >= document.Layers.Count) return;
 
-            string group = document.Layers[adjacent].Settings.FolderId;
+            // Move across a single sibling layer or the entire neighboring subtree.
+            // Never silently reparent a child by dragging it past its parent's edge.
+            var parent = document.Active.Settings.FolderParent;
+            var neighbor = document.Layers[adjacent].Settings;
+            if (parent != null && !neighbor.IsInFolder(parent)) return;
+            var group = neighbor.Folder;
             int count = 1;
-            while (group != null && adjacent + direction * count >= 0 &&
-                adjacent + direction * count < document.Layers.Count &&
-                document.Layers[adjacent + direction * count].Settings.FolderId == group)
-                count++;
+            if (group != parent)
+            {
+                while (group.Parent != parent) group = group.Parent;
+                while (adjacent + direction * count >= 0 && adjacent + direction * count < document.Layers.Count &&
+                    document.Layers[adjacent + direction * count].Settings.IsInFolder(group))
+                    count++;
+                if (count != document.Layers.Count(layer => layer.Settings.IsInFolder(group)))
+                {
+                    await Dialogs.Info(this, "Move folder", "Make the neighboring folder's layers adjacent first.");
+                    return;
+                }
+            }
 
             var selected = document.Active;
             document.Layers.RemoveRange(first, members.Length);
@@ -138,7 +168,7 @@ namespace PaintClone
             if (originalMembers.Length == 0) return;
             int index = document.Cur;
             var selected = document.Active;
-            string group = selected.Settings.FolderId;
+            var group = selected.Settings.Folder;
 
             static NumericUpDown OffsetNumber() => new()
             {
@@ -208,7 +238,7 @@ namespace PaintClone
 
             bool OriginalFolderStillCurrent() =>
                 ActiveLayerStillCurrent(tab, document, selected, index) &&
-                selected.Settings.FolderId == group &&
+                selected.Settings.Folder == group &&
                 LayerFolderMembers(document).SequenceEqual(originalMembers);
         }
 

@@ -237,6 +237,95 @@ public sealed class LayerFoldersParityTests
         Assert.Equal((4f, 5f), (d.Layers[2].Settings.Text.X, d.Layers[2].Settings.Text.Y));
     }
 
+    [AvaloniaFact]
+    public async Task SubfolderMenu_PreservesPathsAcrossCreationUndoAndNewLayers()
+    {
+        using var s = new Session("outside", "background", "ink", "light");
+        var d = s.Document;
+        foreach (var layer in d.Layers.Skip(1)) SetFolder(layer, "Scene");
+        d.Commit("Folder fixture", false);
+        int history = d.HI;
+        var item = s.Window.FindControl<MenuItem>("CreateLayerSubfolderMenu")!;
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Click(s.Dialog("New subfolder"), "Cancel");
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Assert.Equal(history, d.HI);
+
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var dialog = s.Dialog("New subfolder");
+        Find<TextBox>(dialog, "Name").Text = "  Character ";
+        Click(dialog, "OK");
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(history + 1, d.HI);
+        var child = d.Active.Settings.Folder;
+        Assert.Equal("Character", child.Name);
+        Assert.Equal(d.Layers[1].Settings.Folder, child.Parent);
+        Assert.Equal(child, d.Layers[2].Settings.Folder);
+        Assert.Contains(s.Window.FindControl<ListBox>("LayerList")!.GetVisualDescendants()
+            .OfType<TextBlock>(), item => item.Text == "Scene Folder › Character › light");
+        d.Undo();
+        Assert.Null(d.Active.Settings.FolderParent);
+        d.Redo();
+        Assert.Equal(child, d.Active.Settings.Folder);
+        d.AddLayer();
+        Assert.Equal(child, d.Active.Settings.Folder);
+        s.Window.UngroupLayerFolder();
+        Assert.All(d.Layers.Skip(1), layer => Assert.Equal(child.Parent, layer.Settings.Folder));
+        d.Undo();
+        Assert.Equal(child, d.Active.Settings.Folder);
+    }
+
+    [AvaloniaFact]
+    public async Task SubfolderMenu_RejectsChangedSiblingAndMismatchedParents()
+    {
+        using var s = new Session("one", "two");
+        var d = s.Document;
+        foreach (var layer in d.Layers) SetFolder(layer, "A");
+        int history = d.HI;
+        var item = s.Window.FindControl<MenuItem>("CreateLayerSubfolderMenu")!;
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var dialog = s.Dialog("New subfolder");
+        SetFolder(d.Layers[0], "B");
+        Click(dialog, "OK");
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Click(s.Dialog("Create subfolder"), "OK");
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Assert.Equal(history, d.HI);
+        Assert.All(d.Layers, layer => Assert.Null(layer.Settings.FolderParent));
+    }
+
+    [AvaloniaFact]
+    public async Task ParentCommands_IncludeSubtreeButCannotMoveChildAcrossBoundary()
+    {
+        using var s = new Session("outside", "base", "ink", "line", "top");
+        var d = s.Document;
+        SetFolder(d.Layers[1], "Scene");
+        var scene = d.Layers[1].Settings.Folder;
+        foreach (var layer in d.Layers.Skip(2).Take(2))
+            layer.Settings = new LayerSettings(FolderId: "ink", FolderName: "Ink") { FolderParent = scene };
+        d.Cur = 3;
+        d.Commit("Folder fixture", false);
+        int history = d.HI;
+        await s.Window.MoveLayerFolderAsync(1);
+        d.MoveLayer(1);
+        d.Cur = 2;
+        d.MergeDown();
+        Assert.Equal(history, d.HI);
+        await s.Window.MoveLayerFolderAsync(-1);
+        Assert.Equal(new[] { "outside", "ink", "line", "base", "top" }, d.Layers.Select(layer => layer.Name));
+        d.Cur = 3;
+        s.Window.ToggleFolderVisibility();
+        Assert.Equal(new[] { true, false, false, false, true }, d.Layers.Select(layer => layer.Visible));
+        await s.Window.MoveLayerFolderAsync(1);
+        Assert.Equal(new[] { "outside", "top", "ink", "line", "base" }, d.Layers.Select(layer => layer.Name));
+        s.Window.UngroupLayerFolder();
+        Assert.Null(d.Active.Settings.Folder);
+        Assert.Equal("ink", d.Layers[2].Settings.FolderId);
+        Assert.Null(d.Layers[2].Settings.FolderParent);
+    }
+
     private static void SetFolder(Layer layer, string id) =>
         layer.Settings = layer.Settings with { FolderId = id, FolderName = id + " Folder" };
 

@@ -45,7 +45,7 @@ public sealed partial class MainWindow
     private readonly Dictionary<MenuItem, KeyGesture> precisionSuspendedGestures = new();
     private HighDepthPngPane? ActivePrecisionPane => (activeWorkspaceTab as PrecisionTab)?.Pane;
 
-    internal HighDepthPngPane? CreatePrecisionTab()
+    internal HighDepthPngPane? CreatePrecisionTab(bool activate = true)
     {
         if (windowClosed) return null;
         var tab = new PrecisionTab(new HighDepthPngPane(this));
@@ -55,12 +55,12 @@ public sealed partial class MainWindow
             if (tab == activeWorkspaceTab) RefreshPrecisionChrome();
         };
         tab.Pane.StateChanged += tab.StateChanged;
-        AttachWorkspaceTab(tab);
+        AttachWorkspaceTab(tab, activate);
         return tab.Pane;
     }
 
-    internal void OpenPrecisionTab(HighDepthProject project, string name, PrecisionSaveTarget? target = null) =>
-        CreatePrecisionTab()?.SetProject(project, name, target);
+    internal void OpenPrecisionTab(HighDepthProject project, string name, PrecisionSaveTarget? target = null,
+        bool activate = true) => CreatePrecisionTab(activate)?.SetProject(project, name, target);
 
     private void MountPrecisionWorkspace()
     {

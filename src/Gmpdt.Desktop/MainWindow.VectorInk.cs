@@ -66,7 +66,7 @@ namespace PaintClone
             var bitmap = model.Render(document.W, document.H);
             document.Layers.Insert(++document.Cur, new Layer(bitmap, "Editable Ink")
             {
-                Settings = new LayerSettings(FolderId: parent.FolderId, FolderName: parent.FolderName)
+                Settings = parent.InheritFolder() with
                 {
                     VectorInk = model,
                 }

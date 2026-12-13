@@ -48,7 +48,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y xvfb xauth libfontconfig1 fonts-dejavu-core
+          # Text-tool tests render Arial; Liberation Sans supplies the compatible Linux face.
+          sudo apt-get install --no-install-recommends -y xvfb xauth libfontconfig1 fonts-dejavu-core fonts-liberation
       - name: Verify source and embedded Vulkan shader checksums
         if: matrix.profile == 'development-1'
         run: python scripts/packed-blur-shader.py

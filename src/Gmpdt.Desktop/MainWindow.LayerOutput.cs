@@ -184,6 +184,14 @@ namespace PaintClone
         {
             var document = doc;
             if (document == null) return;
+            var layer = document.Active;
+            var bitmap = layer.Bmp;
+            var mask = document.Mask;
+            int width = document.W, height = document.H;
+            bool StillCurrent() => !windowClosed && ReferenceEquals(doc, document) &&
+                (uint)document.Cur < (uint)document.Layers.Count &&
+                ReferenceEquals(document.Active, layer) && ReferenceEquals(layer.Bmp, bitmap) &&
+                ReferenceEquals(document.Mask, mask) && document.W == width && document.H == height;
 
             var spacing = ScreentoneNumber("Spacing", 12, 2, 128);
             var size = ScreentoneNumber("Dot size %", 40, 5, 100);
@@ -233,11 +241,11 @@ namespace PaintClone
             };
             cancel.Click += (_, _) => dialog.Close();
             await dialog.ShowDialog(this);
-            if (result is not { } chosen || windowClosed || doc != document) return;
+            if (result is not { } chosen || !StillCurrent()) return;
             try
             {
                 FinishCanvasDraft();
-                if (!windowClosed && doc == document)
+                if (StillCurrent())
                     InsertScreentoneLayer(document, primary, chosen.Spacing, chosen.Size);
             }
             catch (Exception error)
@@ -296,7 +304,7 @@ namespace PaintClone
                     Px.Set(bitmap, pixels);
                 }
                 int layerIndex = document.Cur + 1;
-                document.Layers.Insert(layerIndex, new Layer(bitmap, "Screentone"));
+                document.Layers.Insert(layerIndex, new Layer(bitmap, "Screentone") { Settings = document.Active.Settings.InheritFolder() });
                 inserted = true;
                 document.Cur = layerIndex;
                 document.Commit("Add Screentone Layer");

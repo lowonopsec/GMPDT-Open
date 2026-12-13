@@ -10,6 +10,8 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.LogicalTree;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using PaintClone;
 using Xunit;
@@ -341,6 +343,49 @@ public class StudioMotionParityTests : IDisposable
         Assert.Equal(2, AnimationTimeline.ImportGif(path, frames));
         Assert.Equal(32, frames[1].Image.Width);
         Assert.Equal(SD.Color.Red.ToArgb(), Pixel(frames[1].Image, 16, 16));
+    }
+
+    [AvaloniaFact]
+    public async System.Threading.Tasks.Task Timelapse_Confirms_Final_Gif_Name_Before_Replacing()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        Run(window, "new_image", new { width = 32, height = 32, name = "Motion" });
+        Run(window, "paint_stroke", new
+        {
+            points = new[] { new { x = 6, y = 16 }, new { x = 26, y = 16 } },
+            size = 8,
+            color = "#3366FF",
+        });
+        var document = window.FindControl<DocumentView>("View")!.Document;
+        string path = TempFile("motion.gif"), stem = Path.ChangeExtension(path, null);
+        byte[] previous = "previous GIF"u8.ToArray();
+        File.WriteAllBytes(path, previous);
+        try
+        {
+            foreach (var (destination, accept) in new[] { (path, false), (stem, true) })
+            {
+                var export = window.ExportPickedTimelapseAsync(document, 10, false, destination);
+                Dispatcher.UIThread.RunJobs();
+                var prompt = Assert.Single(window.OwnedWindows);
+                Assert.Equal("Replace existing timelapse?", prompt.Title);
+                Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text?.Contains("motion.gif") == true);
+                Assert.Equal(previous, File.ReadAllBytes(path));
+                var button = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(),
+                    b => Equals(b.Content, accept ? "OK" : "Cancel"));
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(accept, await export);
+                if (!accept) Assert.Equal(previous, File.ReadAllBytes(path));
+            }
+            Assert.False(File.Exists(stem));
+            using var decoded = new AnimationTimeline();
+            Assert.Equal(document.Timelapse.Count, AnimationTimeline.ImportGif(path, decoded));
+        }
+        finally
+        {
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+        }
     }
 
     [AvaloniaFact]

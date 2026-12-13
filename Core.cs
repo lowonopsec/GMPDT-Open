@@ -885,7 +885,7 @@ namespace PaintClone
             var parent = Active.Settings;
             Layers.Insert(Cur + 1, new Layer(W, H, "Layer " + (Layers.Count + 1))
             {
-                Settings = new LayerSettings(FolderId: parent.FolderId, FolderName: parent.FolderName)
+                Settings = parent.InheritFolder()
             });
             Cur++;
             if (commit) Commit("Add New Layer");
@@ -899,7 +899,11 @@ namespace PaintClone
         public void MoveLayer(int dir)
         {
             int n = Cur + dir; if (n < 0 || n >= Layers.Count) return;
+#if GMPDT_UNIFIED
+            if (Layers[n].Settings.Folder != Active.Settings.Folder) return;
+#else
             if (Layers[n].Settings.FolderId != Layers[Cur].Settings.FolderId) return;
+#endif
             var t = Layers[Cur]; Layers[Cur] = Layers[n]; Layers[n] = t; Cur = n; Commit(dir > 0 ? "Move Layer Up" : "Move Layer Down", false);
         }
         public void MergeDown()
@@ -907,6 +911,10 @@ namespace PaintClone
             if (Cur < 1) return;
             var bottom = Layers[Cur - 1];
             var top = Active;
+#if GMPDT_UNIFIED
+            if ((top.Settings.FolderParent != null || bottom.Settings.FolderParent != null) &&
+                top.Settings.Folder != bottom.Settings.Folder) return;
+#endif
             // The control may belong to a wider clip chain. Pairwise merging
             // cannot bake it safely; flatten a copy to preserve the rendered result.
             if (top.Settings.Draft != bottom.Settings.Draft || top.HasClippedCoverage || bottom.HasClippedCoverage) return;
@@ -1116,7 +1124,7 @@ namespace PaintClone
         internal static void CheckRenderCancellation() => renderCancellation.ThrowIfCancellationRequested();
 
         internal static int[] RenderEffect(Effect effect, int[] source, int width, int height,
-            double[] values, byte[] mask, CancellationToken cancellation)
+            double[] values, byte[] mask, CancellationToken cancellation, bool preserveSource = false)
         {
             var previous = renderCancellation;
             var previousSelection = renderSelection;
@@ -1125,7 +1133,12 @@ namespace PaintClone
             try
             {
                 cancellation.ThrowIfCancellationRequested();
-                var result = effect.Run(source, width, height, values);
+                var runner = effect.Run;
+                // Only the exact known read-only implementation can borrow a snapshot.
+                // Keep private inputs for plug-ins, authored filters and other effects.
+                if (preserveSource && !ReferenceEquals(runner, BrightnessContrastRunner))
+                    source = (int[])source.Clone();
+                var result = runner(source, width, height, values);
                 cancellation.ThrowIfCancellationRequested();
                 if (mask != null && !effect.OwnsSelection)
                 {
@@ -1177,7 +1190,22 @@ namespace PaintClone
         static int Pk(int a, double r, double g, double b) { return (a << 24) | (Cl(r) << 16) | (Cl(g) << 8) | Cl(b); }
         static int Pk(long a, double r, double g, double b) => Pk((int)a, r, g, b);
         static int Cp(int v, int max) { return v < 0 ? 0 : v >= max ? max - 1 : v; }
-        static int[] Map(int[] s, Func<int, int> f) { var d = new int[s.Length]; for (int i = 0; i < s.Length; i++) d[i] = f(s[i]); return d; }
+        internal static int[] Map(int[] source, Func<int, int> transform)
+        {
+            CheckRenderCancellation();
+            var result = new int[source.Length];
+            // Keep stateful mappings sequential; sample cancellation between chunks
+            // so a superseded slider preview does not keep the render slot busy.
+            const int chunkSize = 4096;
+            for (int offset = 0; offset < source.Length;)
+            {
+                CheckRenderCancellation();
+                int end = offset + Math.Min(chunkSize, source.Length - offset);
+                for (; offset < end; offset++)
+                    result[offset] = transform(source[offset]);
+            }
+            return result;
+        }
         static double Lm(int c) { return 0.299 * R(c) + 0.587 * G(c) + 0.114 * B(c); }
         static Param P(string n, double min, double max, double def, bool isInt = true) { return new Param { Name = n, Min = min, Max = max, Def = def, Int = isInt }; }
 
@@ -1248,6 +1276,15 @@ namespace PaintClone
             return d;
         }
 
+        // This kernel reads its input and Map always returns a separate output.
+        private static readonly Func<int[], int, int, double[], int[]> BrightnessContrastRunner =
+            (s, w, h, p) =>
+            {
+                double br = p[0] * 2.55, ct = p[1] * 2.55, f = (259 * (ct + 255)) / (255 * (259 - ct));
+                return Map(s, c => Pk(A(c), f * (R(c) - 128) + 128 + br,
+                    f * (G(c) - 128) + 128 + br, f * (B(c) - 128) + 128 + br));
+            };
+
         public static readonly Effect[] Adjust =
         {
             new Effect { Name = "Black and White", Run = (s, w, h, p) => Map(s, c => { double l = Lm(c); return Pk(A(c), l, l, l); }) },
@@ -1255,8 +1292,7 @@ namespace PaintClone
                 return Pk(A(c), .393 * r + .769 * g + .189 * b, .349 * r + .686 * g + .168 * b, .272 * r + .534 * g + .131 * b); }) },
             new Effect { Name = "Invert Colors", Run = (s, w, h, p) => Map(s, c => (c & AM) | (~c & 0xFFFFFF)) },
             new Effect { Name = "Brightness / Contrast", Ps = new[] { P("Brightness", -100, 100, 0), P("Contrast", -100, 100, 0) },
-                Run = (s, w, h, p) => { double br = p[0] * 2.55, ct = p[1] * 2.55, f = (259 * (ct + 255)) / (255 * (259 - ct));
-                    return Map(s, c => Pk(A(c), f * (R(c) - 128) + 128 + br, f * (G(c) - 128) + 128 + br, f * (B(c) - 128) + 128 + br)); } },
+                Run = BrightnessContrastRunner },
             new Effect { Name = "Hue / Saturation", Ps = new[] { P("Hue", -180, 180, 0), P("Saturation", 0, 200, 100), P("Lightness", -100, 100, 0) },
                 Run = (s, w, h, p) => Map(s, c => { double hh, ss, ll; ToHsl(c, out hh, out ss, out ll);
                     hh += p[0]; ss = Math.Min(1, ss * p[1] / 100); ll = p[2] > 0 ? ll + (1 - ll) * p[2] / 100 : ll * (1 + p[2] / 100);

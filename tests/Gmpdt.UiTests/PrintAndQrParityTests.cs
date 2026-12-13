@@ -251,6 +251,8 @@ public class PrintAndQrParityTests
             document.MarkSaved();
 
             File.WriteAllBytes(path, new byte[] { 9, 9, 9 }); // pre-existing destination
+            Assert.Throws<IOException>(() => MainWindow.ExportCmykToFile(document, path, overwrite: false));
+            Assert.Equal(new byte[] { 9, 9, 9 }, File.ReadAllBytes(path));
             MainWindow.ExportCmykToFile(document, path);
 
             byte[] bytes = File.ReadAllBytes(path);
@@ -261,12 +263,54 @@ public class PrintAndQrParityTests
             // black -> C0 M0 Y0 K255; white -> all zero.
             Assert.Equal(new byte[] { 0, 0, 0, 255, 0, 0, 0, 0 },
                 bytes.Skip(pixels).Take(8).ToArray());
-            Assert.Empty(Directory.GetFiles(directory, ".gmpdt-*.tmp"));
+            Assert.Equal(path, Assert.Single(Directory.GetFileSystemEntries(directory)));
         }
         finally
         {
             try { Directory.Delete(directory, recursive: true); }
             catch (IOException) { }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PickedCmykExport_ConfirmsFinalName_AndHonorsCancelOrReplace()
+    {
+        var folder = Directory.CreateTempSubdirectory("gmpdt-cmyk-name-");
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var document = window.FindControl<DocumentView>("View")!.Document;
+            string stem = Path.Combine(folder.FullName, "page");
+            string path = stem + ".tif";
+            byte[] previous = "previous TIFF"u8.ToArray();
+            File.WriteAllBytes(path, previous);
+            foreach (bool accept in new[] { false, true })
+            {
+                var export = window.ExportPickedCmykAsync(document, stem);
+                Dispatcher.UIThread.RunJobs();
+                var prompt = Assert.Single(window.OwnedWindows);
+                Assert.Equal("Replace existing CMYK TIFF?", prompt.Title);
+                Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text?.Contains("page.tif") == true);
+                Assert.Equal(previous, File.ReadAllBytes(path));
+                var button = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(),
+                    b => Equals(b.Content, accept ? "OK" : "Cancel"));
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await export;
+                if (!accept) Assert.Equal(previous, File.ReadAllBytes(path));
+            }
+            Assert.Equal(5, ReadTags(File.ReadAllBytes(path))[262].Value);
+            Assert.Equal(path, Assert.Single(Directory.GetFileSystemEntries(folder.FullName)));
+            await window.ExportPickedCmykAsync(document, Path.Combine(folder.FullName, "new-page"));
+            Assert.Empty(window.OwnedWindows);
+            Assert.Equal(5, ReadTags(File.ReadAllBytes(Path.Combine(folder.FullName, "new-page.tif")))[262].Value);
+        }
+        finally
+        {
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            window.Close();
+            folder.Delete(recursive: true);
         }
     }
 

@@ -85,7 +85,7 @@ namespace PaintClone
                 var folder = current.Layer.Settings;
                 doc.Layers.Insert(++doc.Cur, new Layer(bitmap, name)
                 {
-                    Settings = new LayerSettings(FolderId: folder.FolderId, FolderName: folder.FolderName),
+                    Settings = folder.InheritFolder(),
                 });
             }
 

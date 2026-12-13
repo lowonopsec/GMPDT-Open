@@ -56,7 +56,7 @@ public sealed class ComicPressTests
             using var rendered = layout.Render(doc, ComicPressRegion.Trim);
             Assert.Equal(new SD.Size(16, 22), rendered.Size);
             Assert.Equal(SD.Color.Fuchsia.ToArgb(), rendered.GetPixel(0, 0).ToArgb());
-            ComicPressLayout.WritePrintPng(rendered, 300, path);
+            ComicPressLayout.WritePrintPng(rendered, 300, path, overwrite: false);
             byte[] data = File.ReadAllBytes(path);
             Assert.True(data.AsSpan(37, 4).SequenceEqual("pHYs"u8));
             Assert.Equal(11811u, BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(41, 4)));
@@ -70,6 +70,76 @@ public sealed class ComicPressTests
             Assert.False(doc.Dirty);
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void PrintPngWithoutOverwritePermissionKeepsALateFile()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "gmpdt-print-" + Guid.NewGuid());
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "late.png");
+        byte[] original = { 4, 5, 6 };
+        File.WriteAllBytes(path, original);
+        try
+        {
+            using var rendered = Px.Make(16, 16);
+            Assert.ThrowsAny<IOException>(() =>
+                ComicPressLayout.WritePrintPng(rendered, 300, path, overwrite: false));
+            Assert.Equal(original, File.ReadAllBytes(path));
+            Assert.Single(Directory.GetFileSystemEntries(folder));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrintPngConfirmsFinalFilenameBeforeReplacing(bool allow)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "gmpdt-print-" + Guid.NewGuid());
+        Directory.CreateDirectory(folder);
+        string stem = Path.Combine(folder, "panel");
+        string path = stem + ".png";
+        byte[] original = { 1, 2, 3 };
+        File.WriteAllBytes(path, original);
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var doc = window.FindControl<DocumentView>("View")!.Document;
+            var layout = ComicPressLayout.FromCanvas(doc);
+            var saving = window.ExportPickedComicPrintAsync(doc, layout, ComicPressRegion.Trim, 300, stem);
+            try
+            {
+                var prompt = Assert.Single(window.OwnedWindows);
+                Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text?.Contains("panel.png", StringComparison.Ordinal) == true);
+                Assert.Equal(original, File.ReadAllBytes(path));
+                Assert.Single(prompt.GetVisualDescendants().OfType<Button>(),
+                    button => Equals(button.Content, allow ? "OK" : "Cancel"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            finally
+            {
+                foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+                await saving;
+            }
+            Assert.Equal(allow, await saving);
+            Assert.False(File.Exists(stem));
+            if (!allow) Assert.Equal(original, File.ReadAllBytes(path));
+            else
+            {
+                using var saved = new SD.Bitmap(path);
+                Assert.Equal(layout.Bounds(ComicPressRegion.Trim).Size, saved.Size);
+                Assert.Equal(11811u, BinaryPrimitives.ReadUInt32BigEndian(File.ReadAllBytes(path).AsSpan(41, 4)));
+            }
+            Assert.Single(Directory.GetFileSystemEntries(folder));
+        }
+        finally
+        {
+            window.Close();
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [AvaloniaFact]

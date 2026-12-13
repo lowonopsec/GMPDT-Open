@@ -18,7 +18,7 @@ namespace PaintClone
         /// recognized startup switches are consumed, every remaining argument is treated as a
         /// single path (the OS already removed quoting, so paths with spaces arrive intact),
         /// and each supported file is opened sequentially. Precision files open in their own
-        /// 16-bit editor window without replacing the regular editor's blank document.
+        /// 16-bit editor tab without replacing the regular editor's blank document.
         /// </summary>
         /// <remarks>
         /// <c>--enable-mcp</c> is handled by desktop startup; plugin switches are still
@@ -97,7 +97,7 @@ namespace PaintClone
                             RecordFailure(path, "file not found");
                         continue;
                     }
-                    if (await TryOpenPrecisionPathAsync(path)) continue;
+                    if (await TryOpenPrecisionPathAsync(path, preserveRasterDraft: true)) continue;
                     if (windowClosed) return;
                     if (!DocumentIo.CanOpen(path))
                     {
@@ -113,13 +113,16 @@ namespace PaintClone
                         document.Dispose();
                         return;
                     }
-                    AddDocument(document);
+                    // A draft may have started while a slow file was decoding. Activating a
+                    // different tab would cancel it, so leave the loaded file in the background.
+                    bool keepDraft = HasCanvasDraft;
+                    AddDocument(document, activate: !keepDraft);
                     if (windowClosed) return;
                     if (initialTab != null)
                     {
                         // Replace only an untouched tab. A selection or an edit undone
                         // back to the savepoint can leave useful history without setting Dirty.
-                        if (documents.Contains(initialTab) && !initialTab.Document.Dirty
+                        if (!keepDraft && documents.Contains(initialTab) && !initialTab.Document.Dirty
                             && initialTab.Document.Hist.Count == 1
                             && string.IsNullOrEmpty(initialTab.Document.FilePath))
                             RemoveDocument(initialTab);

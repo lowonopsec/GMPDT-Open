@@ -34,6 +34,49 @@ public sealed class EffectComputeContextTests
     }
 
     [Fact]
+    public void BackgroundPreviewNeverGivesReusablePixelsToACustomRunner()
+    {
+        int[] source = [123, 456];
+        var lookalike = new Effect
+        {
+            Name = "Brightness / Contrast",
+            Run = (pixels, _, _, _) =>
+            {
+                pixels[0] = 789;
+                return pixels;
+            },
+        };
+
+        var result = Fx.RenderEffect(lookalike, source, 2, 1, [], null, CancellationToken.None,
+            preserveSource: true);
+
+        Assert.Equal(new[] { 123, 456 }, source);
+        Assert.Equal(new[] { 789, 456 }, result);
+        Assert.NotSame(source, result);
+    }
+
+    [Fact]
+    public void SupersededPixelMappingStopsBeforeFinishingAndRestoresWorkerToken()
+    {
+        int[] source = new int[20_000];
+        int visited = 0;
+        using var cancellation = new CancellationTokenSource();
+        var effect = new Effect
+        {
+            Run = (pixels, _, _, _) => Fx.Map(pixels, pixel =>
+            {
+                if (++visited == 17) cancellation.Cancel();
+                return pixel;
+            }),
+        };
+
+        Assert.Throws<OperationCanceledException>(() =>
+            Fx.RenderEffect(effect, source, source.Length, 1, [], null, cancellation.Token));
+        Assert.InRange(visited, 17, source.Length - 1);
+        Assert.Single(Fx.Map([42], pixel => pixel));
+    }
+
+    [Fact]
     public void DiagnosticsSayGpuOnlyAfterAReportedGpuCompletionAndRespectOptOut()
     {
         var telemetry = new EffectComputeTelemetry();

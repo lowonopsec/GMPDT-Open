@@ -20,7 +20,9 @@ or [install a build with .NET included](../README.md#downloads). The old
 
 - **Painting:** Save an editable master as **OpenRaster (.ora)**. Raster layer
   masks stay editable in GMPDT. Use PNG, JPEG, or WebP for a rendered copy.
-  Basic groups are single-level; this is not Photoshop-style nested groups.
+  GMPDT remembers up to eight levels of [organizational folders](user-guide/layers-and-effects.md#nested-folders)
+  in its own ORA metadata. Other editors see a flat layer stack. Folders do
+  not add a separate blend, opacity, or visibility control.
 - **PSD interchange:** Supported layered **8-bit RGB PSDs** can be opened and
   exported, with raster masks and single-level pass-through groups. Keep the
   original PSD if it uses unsupported features such as nested groups or smart

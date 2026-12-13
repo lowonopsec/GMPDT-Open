@@ -283,6 +283,10 @@ namespace PaintClone
             long remaining = LayerStorageBudget(doc.W, doc.H, doc.Layers.Count, limits);
             foreach (var layer in doc.Layers)
             {
+#if GMPDT_UNIFIED
+                if (!layer.Settings.ValidFolderAncestry())
+                    throw new InvalidDataException("The layer folder ancestry is invalid.");
+#endif
                 if (layer.RasterMask?.LongLength == (long)doc.W * doc.H)
                     Charge(ref remaining, layer.RasterMask.LongLength, "layer storage");
                 if (layer.Ink?.Fits(layer.Bmp) == true)
@@ -545,6 +549,12 @@ namespace PaintClone
                             catch (FormatException) { }
                             catch (System.Text.Json.JsonException) { }
                         }
+#if GMPDT_UNIFIED
+                        // Treat ancestry like other optional editable metadata: keep the immediate
+                        // folder and pixels if a damaged project has a malformed parent chain.
+                        if (!l.Settings.ValidFolderAncestry())
+                            l.Settings = l.Settings with { FolderParent = null };
+#endif
                         if (l.Settings.Draft && (string)el.Attribute(EditorNamespace + "draft-visible") == "true")
                             l.Visible = true;
                         TryRestoreInk(z, el, l, w, h, x, y);

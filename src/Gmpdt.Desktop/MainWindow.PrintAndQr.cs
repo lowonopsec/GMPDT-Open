@@ -320,51 +320,48 @@ namespace PaintClone
                         "Choose a local file to export the CMYK TIFF.");
                     return;
                 }
-                if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".tif";
+                await ExportPickedCmykAsync(document, path);
+            }
+        }
 
-                try
-                {
-                    ExportCmykToFile(document, path);
-                    if (doc == document && !windowClosed)
-                        this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
-                }
-                catch (Exception error)
-                {
-                    if (!windowClosed) await Dialogs.Info(this, "Could not export CMYK TIFF", error.Message);
-                }
+        internal async Task ExportPickedCmykAsync(Document document, string path)
+        {
+            if (windowClosed || doc != document) return;
+            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".tif";
+
+            try
+            {
+                // Confirm the final name, which can differ from the picker result.
+                bool overwrite = File.Exists(path);
+                if (overwrite && !await Dialogs.Confirm(this, "Replace existing CMYK TIFF?",
+                    $"Replace {Path.GetFileName(path)} with the exported CMYK TIFF?")) return;
+                if (windowClosed || doc != document) return;
+
+                ExportCmykToFile(document, path, overwrite);
+                if (doc == document && !windowClosed)
+                    this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
+            }
+            catch (Exception error)
+            {
+                if (!windowClosed) await Dialogs.Info(this, "Could not export CMYK TIFF", error.Message);
             }
         }
 
         /// <summary>
-        /// Writes the document composite to <paramref name="path"/> through a same-directory
+        /// Writes the document composite to <paramref name="path"/> through a same-filesystem
         /// staging file, then renames it into place so a partial TIFF never lands on the target.
         /// </summary>
-        internal static void ExportCmykToFile(Document document, string path)
+        internal static void ExportCmykToFile(Document document, string path, bool overwrite = true)
         {
             if (document == null) throw new ArgumentNullException(nameof(document));
             if (string.IsNullOrWhiteSpace(path))
                 throw new ArgumentException("Choose a destination for the CMYK TIFF.", nameof(path));
 
-            string directory = Path.GetDirectoryName(path);
-            if (string.IsNullOrEmpty(directory)) directory = ".";
-            string staging = Path.Combine(directory, ".gmpdt-" + Guid.NewGuid().ToString("N") + ".tmp");
-            bool pending = true;
-            try
+            AtomicDocumentWrite.Write(path, staging =>
             {
-                using (var flat = document.CopyExportComposite())
-                    CmykTiffWriter.Save(staging, flat);
-                File.Move(staging, path, overwrite: true);
-                pending = false;
-            }
-            finally
-            {
-                if (pending)
-                {
-                    try { File.Delete(staging); }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
-                }
-            }
+                using var flat = document.CopyExportComposite();
+                CmykTiffWriter.Save(staging, flat);
+            }, overwrite);
         }
 
         /// <summary>

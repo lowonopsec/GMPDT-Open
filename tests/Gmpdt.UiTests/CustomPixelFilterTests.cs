@@ -80,6 +80,83 @@ public sealed class CustomPixelFilterTests
         Assert.Throws<InvalidDataException>(() => (preset with { P = double.NaN }).Save(Stream.Null));
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PresetExportConfirmsFinalFilenameAndPreservesTheOriginalOnCancel(bool replace)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "gmpdt-filter-" + Guid.NewGuid());
+        Directory.CreateDirectory(folder);
+        string stem = Path.Combine(folder, "preset");
+        string path = stem + ".gmppixel";
+        byte[] original = { 1, 2, 3 };
+        File.WriteAllBytes(path, original);
+        using var encoded = new MemoryStream();
+        var preset = CustomPixelFilterPreset.Example with { P = .37 };
+        preset.Save(encoded);
+        var owner = new Window();
+        owner.Show();
+        try
+        {
+            var saving = MainWindow.ExportPickedPixelFilterPresetAsync(owner, stem, encoded.ToArray());
+            try
+            {
+                var prompt = Assert.Single(owner.OwnedWindows);
+                Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text?.Contains("preset.gmppixel", StringComparison.Ordinal) == true);
+                Assert.Equal(original, File.ReadAllBytes(path));
+                Click(Button(prompt, replace ? "OK" : "Cancel"));
+            }
+            finally
+            {
+                foreach (var prompt in owner.OwnedWindows.ToArray()) prompt.Close();
+                await saving;
+            }
+            Assert.Equal(replace, await saving);
+            if (replace)
+            {
+                using var input = File.OpenRead(path);
+                Assert.Equal(preset, CustomPixelFilterPreset.Load(input));
+            }
+            else Assert.Equal(original, File.ReadAllBytes(path));
+            Assert.Single(Directory.GetFileSystemEntries(folder));
+        }
+        finally
+        {
+            owner.Close();
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PresetExportAllowsNewPresetButDoesNotWriteToAnUnrelatedExtension()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "gmpdt-filter-" + Guid.NewGuid());
+        Directory.CreateDirectory(folder);
+        string picture = Path.Combine(folder, "art.png");
+        byte[] original = { 4, 5, 6 };
+        File.WriteAllBytes(picture, original);
+        using var encoded = new MemoryStream();
+        CustomPixelFilterPreset.Example.Save(encoded);
+        var owner = new Window();
+        owner.Show();
+        try
+        {
+            await Assert.ThrowsAsync<IOException>(() =>
+                MainWindow.ExportPickedPixelFilterPresetAsync(owner, picture, encoded.ToArray()));
+            Assert.Equal(original, File.ReadAllBytes(picture));
+            string stem = Path.Combine(folder, "new-preset");
+            Assert.True(await MainWindow.ExportPickedPixelFilterPresetAsync(owner, stem, encoded.ToArray()));
+            Assert.Equal(encoded.ToArray(), File.ReadAllBytes(stem + ".gmppixel"));
+            Assert.False(File.Exists(stem));
+        }
+        finally
+        {
+            owner.Close();
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [AvaloniaFact]
     public void EditorCancelsWithoutEditsAndAppliesLatestReadyFilterWithSelectionAlphaLockAndUndo()
     {

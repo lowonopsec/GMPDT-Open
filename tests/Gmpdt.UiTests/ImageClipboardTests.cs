@@ -476,6 +476,43 @@ public class ImageClipboardTests
         Assert.Equal(unchecked((int)0xFF6699CC), image.Pixels[0]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Generic_Clipboard_Falls_Back_When_One_Representation_Is_Unavailable(bool nativeBitmap)
+    {
+        const int color = unchecked((int)0xFF112233);
+        using var bitmap = Px.Make(7, 5);
+        Px.Set(bitmap, Enumerable.Repeat(color, 7 * 5).ToArray());
+        var folder = Directory.CreateTempSubdirectory("gmpdt-clipboard-fallback-");
+        try
+        {
+            using var data = new DataTransfer();
+            var item = new DataTransferItem();
+            var png = DataFormat.CreateBytesPlatformFormat("image/png");
+            if (nativeBitmap)
+            {
+                item.Set(DataFormat.Bitmap, () => throw new IOException("The native clipboard representation is unavailable."));
+                item.Set(png, EncodePng(bitmap));
+            }
+            else
+            {
+                item.Set(png, () => throw new IOException("The PNG clipboard representation is unavailable."));
+                string path = Path.Combine(folder.FullName, "local.png");
+                bitmap.Save(path);
+                item.Set(DataFormat.CreateBytesPlatformFormat("text/uri-list"),
+                    Encoding.UTF8.GetBytes(new Uri(path).AbsoluteUri + "\r\n"));
+            }
+            data.Add(item);
+
+            var image = await AvaloniaImageClipboard.ReadTransferAsync(data);
+            Assert.NotNull(image);
+            Assert.Equal((7, 5), (image.Width, image.Height));
+            Assert.All(image.Pixels, pixel => Assert.Equal(color, pixel));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     [Fact]
     public async Task Generic_Clipboard_Reads_Local_File_Uri_And_Rejects_Network_Urls()
     {

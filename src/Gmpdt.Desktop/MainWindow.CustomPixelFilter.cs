@@ -136,19 +136,17 @@ public sealed partial class MainWindow
                 // Validate and encode before choosing (and possibly replacing) a file.
                 using var encoded = new MemoryStream();
                 ReadPreset().Save(encoded);
-                var file = await window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                using var file = await window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 {
                     Title = "Save pixel-filter preset",
                     SuggestedFileName = "custom-filter.gmppixel",
                     DefaultExtension = "gmppixel",
                     FileTypeChoices = new[] { CustomPixelFilterFileType },
-                    ShowOverwritePrompt = true,
+                    // Confirm only once the actual local filename is known.
+                    ShowOverwritePrompt = false,
                 });
                 if (file == null || !window.IsVisible) return;
-                using var output = await file.OpenWriteAsync();
-                if (output.CanSeek) output.SetLength(0);
-                encoded.Position = 0;
-                await encoded.CopyToAsync(output);
+                await ExportPickedPixelFilterPresetAsync(window, file.TryGetLocalPath(), encoded.ToArray());
             }
             catch (Exception error) when (error is IOException or FormatException or UnauthorizedAccessException or NotSupportedException)
             {
@@ -174,4 +172,24 @@ public sealed partial class MainWindow
             return row;
         }
     }
+
+    internal static async Task<bool> ExportPickedPixelFilterPresetAsync(Window owner, string path, byte[] encoded)
+    {
+        if (!owner.IsVisible) return false;
+        if (string.IsNullOrEmpty(path))
+            throw new IOException("Choose a local destination for the pixel-filter preset.");
+        if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".gmppixel";
+        if (!Path.GetExtension(path).Equals(".gmppixel", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Choose a filename ending in .gmppixel.");
+
+        bool overwrite = File.Exists(path);
+        if (overwrite && !await Dialogs.Confirm(owner, "Replace existing pixel-filter preset?",
+            $"Replace {Path.GetFileName(path)} with the exported preset?")) return false;
+        if (!owner.IsVisible) return false;
+
+        await Task.Run(() => AtomicDocumentWrite.Write(path,
+            staging => File.WriteAllBytes(staging, encoded), overwrite));
+        return true;
+    }
+
 }

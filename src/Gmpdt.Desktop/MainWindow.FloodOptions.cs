@@ -96,7 +96,7 @@ namespace PaintClone
             bool useReference = CanSampleReference && SamplesReference;
             var reference = FindFloodReference(doc);
             var active = doc?.Active;
-            var activeFolder = active?.Settings.FolderId;
+            var activeFolder = active?.Settings.Folder;
             bool useFolder = reference?.Settings.FloodReferenceFolder == true && reference.Settings.FolderId != null;
             designateFloodReference.IsVisible = useReference;
             designateFloodFolder.IsVisible = useReference && activeFolder != null;
@@ -107,10 +107,10 @@ namespace PaintClone
             designateFloodFolder.IsEnabled = designateFloodReference.IsEnabled && activeFolder != null;
             designateFloodReference.Content = !useFolder && reference != null && ReferenceEquals(reference, active)
                 ? "Clear Reference" : "Use Active as Reference";
-            designateFloodFolder.Content = useFolder && reference.Settings.FolderId == activeFolder
+            designateFloodFolder.Content = useFolder && reference.Settings.Folder == activeFolder
                 ? "Clear Folder Reference" : "Use Active Folder";
             floodReferenceLabel.Text = reference == null ? "No reference selected" : useFolder
-                ? reference.Settings.FolderName ?? "Reference folder" : reference.Name;
+                ? reference.Settings.FolderPath ?? "Reference folder" : reference.Name;
             ToolTip.SetTip(floodReferenceLabel, floodReferenceLabel.Text);
         }
 
@@ -123,9 +123,9 @@ namespace PaintClone
             FinishCanvasDraft();
             var active = doc.Active;
             var current = FindFloodReference(doc);
-            string folderId = folder ? active.Settings.FolderId : null;
+            var targetFolder = folder ? active.Settings.Folder : null;
             bool marked = current != null && (folder
-                ? current.Settings.FloodReferenceFolder && current.Settings.FolderId == folderId
+                ? current.Settings.FloodReferenceFolder && current.Settings.Folder == targetFolder
                 : ReferenceEquals(current, active) && !current.Settings.FloodReferenceFolder);
             foreach (var layer in doc.Layers)
             {
@@ -142,9 +142,9 @@ namespace PaintClone
         {
             var reference = FindFloodReference(document);
             if (reference == null) return null;
-            if (reference.Settings.FloodReferenceFolder && reference.Settings.FolderId is string folder)
+            if (reference.Settings.FloodReferenceFolder && reference.Settings.Folder is { } folder)
             {
-                using var composite = Document.Compose(document.Layers.Where(layer => layer.Settings.FolderId == folder), document.W, document.H);
+                using var composite = Document.Compose(document.Layers.Where(layer => layer.Settings.IsInFolder(folder)), document.W, document.H);
                 return composite.GetPixel(x, y);
             }
             return reference.Bmp.GetPixel(x, y);
@@ -154,9 +154,9 @@ namespace PaintClone
         {
             var reference = FindFloodReference(document);
             if (reference == null) return null;
-            if (reference.Settings.FloodReferenceFolder && reference.Settings.FolderId is string folder)
+            if (reference.Settings.FloodReferenceFolder && reference.Settings.Folder is { } folder)
             {
-                using var composite = Document.Compose(document.Layers.Where(layer => layer.Settings.FolderId == folder), document.W, document.H);
+                using var composite = Document.Compose(document.Layers.Where(layer => layer.Settings.IsInFolder(folder)), document.W, document.H);
                 return Px.Get(composite);
             }
             return ReferenceEquals(reference, document.Active) && knownActivePixels != null

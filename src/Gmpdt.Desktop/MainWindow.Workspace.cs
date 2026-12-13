@@ -259,7 +259,7 @@ namespace PaintClone
             var state = layer.Settings;
             string marks = (state.Clipped ? "↳ " : "") + (state.AlphaLock ? "α " : "") +
                 (state.Text != null ? "T " : state.Adjustment != null ? "ƒ " : "");
-            return (state.FolderName == null ? "" : state.FolderName + " › ") + marks + layer.Name;
+            return (state.FolderName == null ? "" : state.FolderPath + " › ") + marks + layer.Name;
         }
 
         private LayerRow CreateLayerRow(Layer layer)

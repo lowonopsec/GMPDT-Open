@@ -253,25 +253,28 @@ namespace PaintClone
 
             if (data.Contains(DataFormat.Bitmap))
             {
-                var bitmap = await data.TryGetBitmapAsync();
-                if (bitmap != null && (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height <= MaxPixels)
+                var native = await TryRepresentationAsync<ClipboardImage>(async () =>
                 {
+                    var bitmap = await data.TryGetBitmapAsync();
+                    if (bitmap == null || (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height > MaxPixels)
+                        return null;
                     using var stream = new MemoryStream();
                     bitmap.Save(stream, PngBitmapEncoderOptions.Default);
-                    if (await Task.Run(() => DecodeBytes(stream.ToArray())) is { } decoded)
-                        return decoded;
-                }
+                    return await Task.Run(() => DecodeBytes(stream.ToArray()));
+                });
+                if (native != null) return native;
             }
 
             foreach (var format in ImageFormats)
             {
                 if (!data.Contains(format)) continue;
-                byte[] bytes = await data.TryGetValueAsync(format);
-                if (await Task.Run(() => DecodeBytes(bytes)) is { } decoded) return decoded;
+                byte[] bytes = await TryRepresentationAsync(async () => await data.TryGetValueAsync(format));
+                if (bytes != null && await Task.Run(() => DecodeBytes(bytes)) is { } decoded) return decoded;
             }
 
             var paths = new List<string>();
-            if (data.Contains(DataFormat.File) && await data.TryGetFilesAsync() is { } files)
+            if (data.Contains(DataFormat.File) &&
+                await TryRepresentationAsync(async () => await data.TryGetFilesAsync()) is { } files)
                 foreach (var file in files)
                     if (file != null && file.Path.IsFile && (file.Path.Host.Length == 0 || file.Path.IsLoopback))
                         paths.Add(file.TryGetLocalPath());
@@ -279,7 +282,7 @@ namespace PaintClone
             foreach (var format in FileListFormats)
             {
                 if (!data.Contains(format)) continue;
-                var bytes = await data.TryGetValueAsync(format);
+                var bytes = await TryRepresentationAsync(async () => await data.TryGetValueAsync(format));
                 if (bytes == null || bytes.Length > 1024 * 1024) continue;
                 foreach (string line in Encoding.UTF8.GetString(bytes).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
                     if (Uri.TryCreate(line.Trim(), UriKind.Absolute, out var uri) && uri.IsFile &&
@@ -299,6 +302,18 @@ namespace PaintClone
                 }
                 return null;
             });
+        }
+
+        private static async Task<T> TryRepresentationAsync<T>(Func<Task<T>> read) where T : class
+        {
+            try { return await read(); }
+            catch (Exception error) when (error is IOException or InvalidOperationException or NotSupportedException
+                or System.Runtime.InteropServices.ExternalException)
+            {
+                // Clipboard providers can advertise a format they cannot serve. Other
+                // representations on the same transfer are still worth trying.
+                return null;
+            }
         }
 
         public async Task WritePngAsync(byte[] png)

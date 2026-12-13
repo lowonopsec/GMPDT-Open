@@ -45,7 +45,7 @@ public sealed partial class MainWindow
         return window;
     }
 
-    internal async Task<bool> TryOpenPrecisionPathAsync(string path)
+    internal async Task<bool> TryOpenPrecisionPathAsync(string path, bool preserveRasterDraft = false)
     {
         bool precision = await Task.Run(() => DocumentIo.IsPrecisionPath(path));
         if (!precision) return false;
@@ -53,7 +53,7 @@ public sealed partial class MainWindow
 
         var (project, target) = await Task.Run(() => HighDepthPngPane.OpenProjectPath(path));
         if (windowClosed) return true;
-        OpenPrecisionTab(project, Path.GetFileName(path), target);
+        OpenPrecisionTab(project, Path.GetFileName(path), target, activate: !preserveRasterDraft || !HasCanvasDraft);
         return true;
     }
 
