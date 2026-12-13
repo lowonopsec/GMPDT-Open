@@ -407,3 +407,13 @@ In the **Brushes** pane, choose **Import** and pick a local `.abr`. Open **Custo
 This imports the **sampled tip shapes**, not the Photoshop brush engine. ABR versions 1 and 2, plus 6 and 10 (subversions 1 and 2), support raw and PackBits-compressed 8- or 16-bit grayscale masks. Names and spacing are retained for legacy records when present. Modern samples use the filename and tip number. Computed brushes, descriptor-only brush presets, textures, and Photoshop dynamics are not transferred. Set pressure, flow, taper and other behavior with the brush pane's **Edit** button (Brush Lab) after selecting a tip.
 
 GMPDT preserves mask proportions and averages larger tips onto its 256-pixel native grid. Each import is limited to 128 sampled tips, 64 MiB on disk, 4096 pixels per source side, and 32 megapixels across the set. A malformed or unsupported sampled tip rejects the batch rather than silently leaving a partial import.
+
+
+### Paper & Canvas
+
+Choose **Paper & Canvas** in the brush collection list for six original,
+repeatable surface brushes: Bristol, laid paper, cold press, recycled paper,
+linen, and canvas duck. They texture the actual stroke rather than adding an
+overlay to the entire document. Edit the texture under **Brush Lab → Paper
+texture**. If you have separately obtained textures you may use, the same tab
+accepts local bitmap textures; third-party paper files are not bundled.

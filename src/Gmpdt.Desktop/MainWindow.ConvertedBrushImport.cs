@@ -89,7 +89,7 @@ public sealed partial class MainWindow
     internal static ConvertedBrushImport.Batch SaveConvertedBrushes(string path, CustomBrushLibrary store)
     {
         var batch = ConvertedBrushImport.Read(path);
-        var names = store.Load().Concat(BrushPreset.Builtins).Concat(AnimeBrushPresets.All)
+        var names = store.Load().Concat(BrushPreset.Builtins).Concat(BuiltInBrushFamilies.All)
             .Select(brush => brush.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var imported = batch.Brushes.Select(brush => brush with
         {

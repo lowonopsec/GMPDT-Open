@@ -93,25 +93,25 @@ namespace PaintClone
                 case "list_brushes":
                 {
                     var custom = CustomBrushPresets;
-                    result = BrushPreset.Builtins.Concat(AnimeBrushPresets.All).Concat(custom).Select(brush => new
+                    result = BrushPreset.Builtins.Concat(BuiltInBrushFamilies.All).Concat(custom).Select(brush => new
                     {
                         brush.Name, brush.DefaultSize, brush.DefaultHardness, brush.Taper, brush.Stabilization,
                         brush.Grain, brush.Scatter, custom = custom.Contains(brush),
-                        collection = AnimeBrushPresets.CollectionFor(brush), useCase = AnimeBrushPresets.UseCaseFor(brush),
+                        collection = BuiltInBrushFamilies.CollectionFor(brush), useCase = BuiltInBrushFamilies.UseCaseFor(brush),
                     }).ToArray();
                     return true;
                 }
                 case "select_brush":
                 {
                     string name = String(args, "name");
-                    var selected = BrushPreset.Builtins.Concat(AnimeBrushPresets.All).Concat(CustomBrushPresets)
+                    var selected = BrushPreset.Builtins.Concat(BuiltInBrushFamilies.All).Concat(CustomBrushPresets)
                         .FirstOrDefault(brush => brush.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
                     if (selected == null) throw new ArgumentException("Unknown brush preset. Use list_brushes.");
                     SelectCustomBrushPreset(selected);
                     if (tool != PaintTool.Recolor) RevealSelectedBrush(selected);
-                    else if (AnimeBrushPresets.CollectionFor(selected) is { } collection &&
+                    else if (BuiltInBrushFamilies.CollectionFor(selected) is { } collection &&
                         brushCollectionBox != null)
-                        brushCollectionBox.SelectedItem = AnimeBrushPresets.Collections.Single(item => item.Name == collection);
+                        brushCollectionBox.SelectedItem = BuiltInBrushFamilies.Collections.Single(item => item.Name == collection);
                     result = new { name = selected.Name };
                     return true;
                 }

@@ -207,77 +207,156 @@ namespace PaintClone
         public static async Task<System.Drawing.Color?> ColorPicker(Window owner, System.Drawing.Color initial,
             string title = "Choose Color", bool allowAlpha = true)
         {
-            var window = Shell(title, 380, 330);
-            var preview = new Border
+            var window = Shell(title, 540, 340);
+            window.CanResize = true;
+            window.MinWidth = 470;
+            window.MinHeight = 310;
+            window.Background = owner.Background ?? window.Background;
+            window.Foreground = owner.Foreground;
+
+            var original = Color.FromArgb(allowAlpha ? initial.A : (byte)255, initial.R, initial.G, initial.B);
+            var current = original;
+            var picker = new HsvColorPicker { MaxWidth = 320, MaxHeight = 320 };
+            Avalonia.Automation.AutomationProperties.SetName(picker, title + " HSV picker");
+
+            var body = new Grid { ColumnDefinitions = new ColumnDefinitions("5*,6*"), ColumnSpacing = 16 };
+            var controls = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(controls, 1);
+            body.Children.Add(picker);
+            body.Children.Add(controls);
+
+            var labels = new[] { "Red", "Green", "Blue", "Alpha" };
+            var sliders = new Slider[allowAlpha ? 4 : 3];
+            var readings = new TextBlock[sliders.Length];
+            bool syncing = false;
+            for (int i = 0; i < sliders.Length; i++)
             {
-                Height = 44,
-                CornerRadius = new CornerRadius(4),
-                BorderBrush = new SolidColorBrush(Color.Parse("#555555")),
-                BorderThickness = new Thickness(1),
-            };
-            if (!allowAlpha) initial = System.Drawing.Color.FromArgb(initial.R, initial.G, initial.B);
-            string FormatHex(Color color) => allowAlpha ? $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}" :
-                EditorThemePalette.Hex(color);
-            var hex = new TextBox { Text = FormatHex(Color.FromArgb(initial.A, initial.R, initial.G, initial.B)) };
-            var sliders = new Slider[4];
-            var labels = new string[] { "Red", "Green", "Blue", "Alpha" };
-            byte[] values = { initial.R, initial.G, initial.B, initial.A };
-            var stack = new StackPanel { Spacing = 8, Margin = new Thickness(18) };
-            void Apply(int index, byte value)
-            {
-                values[index] = value;
-                var color = Color.FromArgb(values[3], values[0], values[1], values[2]);
-                preview.Background = new SolidColorBrush(color);
-                hex.Text = FormatHex(color);
-            }
-            for (int i = 0; i < 4; i++)
-            {
-                int index = i;
-                var slider = new Slider { Minimum = 0, Maximum = 255, Value = values[i] };
-                slider.ValueChanged += (_, e) => Apply(index, (byte)Math.Round(e.NewValue));
-                sliders[i] = slider;
-                if (!allowAlpha && i == 3) continue;
-                stack.Children.Add(new StackPanel
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("44,*,30"), ColumnSpacing = 4 };
+                row.Children.Add(new TextBlock { Text = labels[i], VerticalAlignment = VerticalAlignment.Center });
+                var slider = sliders[i] = new Slider
                 {
-                    Spacing = 2,
-                    Children =
-                    {
-                        new TextBlock { Text = labels[i], FontSize = 12 },
-                        slider,
-                    },
-                });
+                    Minimum = 0, Maximum = 255, SmallChange = 1, LargeChange = 10,
+                    TickFrequency = 1, IsSnapToTickEnabled = true, Height = 28, MinHeight = 28
+                };
+                Avalonia.Automation.AutomationProperties.SetName(slider, labels[i]);
+                var reading = readings[i] = new TextBlock
+                {
+                    TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(slider, 1);
+                Grid.SetColumn(reading, 2);
+                row.Children.Add(slider);
+                row.Children.Add(reading);
+                controls.Children.Add(row);
             }
-            void ApplyHex()
+
+            var hexRow = new Grid { ColumnDefinitions = new ColumnDefinitions("44,*"), ColumnSpacing = 4 };
+            hexRow.Children.Add(new TextBlock { Text = "Hex", VerticalAlignment = VerticalAlignment.Center });
+            var hex = new TextBox { Padding = new Thickness(6, 3), VerticalContentAlignment = VerticalAlignment.Center };
+            Avalonia.Automation.AutomationProperties.SetName(hex, "Hex color");
+            ToolTip.SetTip(hex, allowAlpha ? "#RRGGBB or #AARRGGBB" : "#RRGGBB");
+            Grid.SetColumn(hex, 1);
+            hexRow.Children.Add(hex);
+            controls.Children.Add(hexRow);
+
+            var previews = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
+            Border AddPreview(string label, int column)
             {
-                if (TryParseHex(hex.Text, out var color))
-                    SetSliders(sliders, allowAlpha ? color : System.Drawing.Color.FromArgb(color.R, color.G, color.B));
+                var chip = new Border { Height = 26, BorderBrush = window.Foreground, BorderThickness = new Thickness(1) };
+                var stack = new StackPanel { Spacing = 3 };
+                stack.Children.Add(new TextBlock { Text = label, FontSize = 12 });
+                stack.Children.Add(chip);
+                Grid.SetColumn(stack, column);
+                previews.Children.Add(stack);
+                return chip;
             }
-            hex.LostFocus += (_, _) => ApplyHex();
-            preview.Background = new SolidColorBrush(Color.FromArgb(initial.A, initial.R, initial.G, initial.B));
+            AddPreview("Original", 0).Background = new SolidColorBrush(original);
+            var preview = AddPreview("Current", 1);
+            controls.Children.Add(previews);
+
+            var root = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Margin = new Thickness(14) };
+            root.Children.Add(body);
             var ok = Button("OK", true);
             var cancel = Button("Cancel");
-            stack.Children.Add(preview);
-            stack.Children.Add(hex);
-            stack.Children.Add(Buttons(ok, cancel));
-            window.Content = new ScrollViewer { Content = stack };
-            System.Drawing.Color? result = null;
-            ok.Click += (_, _) =>
+            cancel.IsCancel = true;
+            var footer = Buttons(ok, cancel);
+            Grid.SetRow(footer, 1);
+            root.Children.Add(footer);
+            var error = new TextBlock
             {
-                if (!allowAlpha) ApplyHex();
-                result = System.Drawing.Color.FromArgb(values[3], values[0], values[1], values[2]);
-                window.Close();
+                Text = allowAlpha ? "Use #RRGGBB or #AARRGGBB" : "Use #RRGGBB",
+                VerticalAlignment = VerticalAlignment.Center, IsVisible = false, FontSize = 12,
+                Margin = new Thickness(0, 8, 184, 0), TextWrapping = TextWrapping.Wrap
             };
+            Grid.SetRow(error, 1);
+            root.Children.Add(error);
+            window.Content = root;
+
+            // Keep edits local until OK. An echo into the HSV control preserves its remembered
+            // hue even when a user drags through gray or black.
+            void SetColor(Color value)
+            {
+                syncing = true;
+                try
+                {
+                    current = allowAlpha ? value : Color.FromRgb(value.R, value.G, value.B);
+                    picker.Color = current;
+                    preview.Background = new SolidColorBrush(current);
+                    hex.Text = allowAlpha ? $"#{current.A:X2}{current.R:X2}{current.G:X2}{current.B:X2}" :
+                        EditorThemePalette.Hex(current);
+                    error.IsVisible = false;
+                    for (int i = 0; i < sliders.Length; i++)
+                    {
+                        byte channel = i switch { 0 => current.R, 1 => current.G, 2 => current.B, _ => current.A };
+                        sliders[i].Value = channel;
+                        readings[i].Text = channel.ToString(CultureInfo.InvariantCulture);
+                    }
+                }
+                finally { syncing = false; }
+            }
+            SetColor(original);
+            picker.ColorChanged += (_, _) => SetColor(picker.Color);
+            foreach (var slider in sliders)
+                slider.ValueChanged += (_, _) =>
+                {
+                    if (syncing) return;
+                    byte Channel(int index) => (byte)Math.Round(sliders[index].Value);
+                    SetColor(Color.FromArgb(allowAlpha ? Channel(3) : (byte)255, Channel(0), Channel(1), Channel(2)));
+                };
+
+            bool ApplyHex()
+            {
+                if (!TryParseHex(hex.Text, out var parsed))
+                {
+                    error.IsVisible = true;
+                    return false;
+                }
+                SetColor(Color.FromArgb(parsed.A, parsed.R, parsed.G, parsed.B));
+                return true;
+            }
+            hex.LostFocus += (_, _) => ApplyHex();
+            System.Drawing.Color? result = null;
+            void Accept()
+            {
+                if (!ApplyHex())
+                {
+                    hex.Focus();
+                    hex.SelectAll();
+                    return;
+                }
+                result = System.Drawing.Color.FromArgb(current.A, current.R, current.G, current.B);
+                window.Close();
+            }
+            hex.KeyDown += (_, e) =>
+            {
+                if (e.Key != Avalonia.Input.Key.Enter) return;
+                e.Handled = true;
+                Accept();
+            };
+            ok.Click += (_, _) => Accept();
             cancel.Click += (_, _) => window.Close();
             await window.ShowDialog(owner);
             return result;
-        }
-
-        private static void SetSliders(Slider[] sliders, System.Drawing.Color color)
-        {
-            sliders[0].Value = color.R;
-            sliders[1].Value = color.G;
-            sliders[2].Value = color.B;
-            sliders[3].Value = color.A;
         }
 
         public static bool TryParseHex(string text, out System.Drawing.Color color)

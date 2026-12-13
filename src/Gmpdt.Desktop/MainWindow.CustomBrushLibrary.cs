@@ -902,7 +902,7 @@ namespace PaintClone
             if (!CustomBrushLibrary.TryValidate(preset, out var normalized, out string error))
                 throw new InvalidDataException(error);
             // Read the on-disk names too: another window can add brushes after this one opens.
-            var names = store.Load().Concat(BrushPreset.Builtins).Concat(AnimeBrushPresets.All)
+            var names = store.Load().Concat(BrushPreset.Builtins).Concat(BuiltInBrushFamilies.All)
                 .Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var copy = normalized with { Name = BrushCatalog.UniqueName(normalized.Name, names, suffix) };
             store.SaveCatalogCopy(copy);

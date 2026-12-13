@@ -48,14 +48,14 @@ namespace PaintClone
 
         private static bool IsBuiltInBrush(BrushPreset preset) =>
             BrushPreset.Builtins.Any(item => ReferenceEquals(item, preset)) ||
-            AnimeBrushPresets.All.Any(item => ReferenceEquals(item, preset));
+            BuiltInBrushFamilies.All.Any(item => ReferenceEquals(item, preset));
 
         private static BrushFavorite FavoriteFor(BrushPreset preset) => new(preset.Name, !IsBuiltInBrush(preset));
 
         private BrushPreset[] FavoriteBrushPresets()
         {
             var custom = CustomBrushPresets;
-            var builtins = BrushPreset.Builtins.Concat(AnimeBrushPresets.All).ToArray();
+            var builtins = BrushPreset.Builtins.Concat(BuiltInBrushFamilies.All).ToArray();
             return ReadBrushFavorites().Select(favorite => (favorite.Custom ? custom : builtins)
                 .FirstOrDefault(item => StringComparer.OrdinalIgnoreCase.Equals(favorite.Name, item.Name)))
                 .OfType<BrushPreset>().ToArray();
@@ -118,7 +118,7 @@ namespace PaintClone
         {
             ArgumentNullException.ThrowIfNull(source);
             var store = RequireBrushLibrary();
-            var existing = CustomBrushPresets.Concat(BrushPreset.Builtins).Concat(AnimeBrushPresets.All)
+            var existing = CustomBrushPresets.Concat(BrushPreset.Builtins).Concat(BuiltInBrushFamilies.All)
                 .Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             existing.Add(source.Name);
             string name = BrushCatalog.UniqueName(source.Name, existing, "copy");
@@ -220,7 +220,7 @@ namespace PaintClone
             try
             {
                 while (brushCollectionBox.Items.Count > 4) brushCollectionBox.Items.RemoveAt(4);
-                foreach (var collection in AnimeBrushPresets.Collections) brushCollectionBox.Items.Add(collection);
+                foreach (var collection in BuiltInBrushFamilies.Collections) brushCollectionBox.Items.Add(collection);
                 foreach (string name in BrushGroupNames) brushCollectionBox.Items.Add(new BrushGroupChoice(name));
                 object desired = group == null ? prior : new BrushGroupChoice(group);
                 int existing = desired == null ? -1 : brushCollectionBox.Items.IndexOf(desired);

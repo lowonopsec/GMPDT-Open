@@ -15,7 +15,7 @@ public sealed partial class MainWindow
     private static AbrBrushImport.Pack SaveAbrTips(string path, CustomBrushLibrary store)
     {
         var pack = AbrBrushImport.Read(path);
-        var names = store.Load().Concat(BrushPreset.Builtins).Concat(AnimeBrushPresets.All)
+        var names = store.Load().Concat(BrushPreset.Builtins).Concat(BuiltInBrushFamilies.All)
             .Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var batch = new List<BrushPreset>(pack.Tips.Count);
         foreach (var tip in pack.Tips)

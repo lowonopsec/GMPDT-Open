@@ -338,7 +338,7 @@ namespace PaintClone
             }
 
             var imageRect = ImageRect;
-            DrawCheckerboard(context, imageRect);
+            DrawCheckerboard(context, imageRect.Intersect(new Rect(Bounds.Size)), imageRect);
             RenderOnionBackground?.Invoke(context, imageRect);
             if (TryGetSurfaceBounds(imageRect, out var window))
             {
@@ -532,17 +532,25 @@ namespace PaintClone
             context.DrawGeometry(null, AntsDark[antPhase], geometry);
         }
 
+        internal static (int Left, int Top, int Right, int Bottom) CheckerTileBounds(Rect visible, Rect origin)
+        {
+            const double tile = 8;
+            return ((int)Math.Floor((visible.X - origin.X) / tile),
+                (int)Math.Floor((visible.Y - origin.Y) / tile),
+                (int)Math.Ceiling((visible.Right - origin.X) / tile),
+                (int)Math.Ceiling((visible.Bottom - origin.Y) / tile));
+        }
+
         private static void DrawCheckerboard(DrawingContext context, Rect rect, Rect? anchor = null)
         {
             const double tile = 8;
             var origin = anchor ?? rect;
-            int startX = (int)Math.Floor((rect.X - origin.X) / tile);
-            int startY = (int)Math.Floor((rect.Y - origin.Y) / tile);
-            int endX = (int)Math.Ceiling((rect.Right - origin.X) / tile);
-            int endY = (int)Math.Ceiling((rect.Bottom - origin.Y) / tile);
+            var (startX, startY, endX, endY) = CheckerTileBounds(rect, origin);
+            if (rect.Width <= 0 || rect.Height <= 0) return;
             using (context.PushClip(rect))
             {
-                if (Math.Ceiling(origin.Width / tile) * Math.Ceiling(origin.Height / tile) > 120_000)
+                // Cost is determined by visible tiles, not the offscreen document extent.
+                if ((long)(endX - startX) * (endY - startY) > 120_000)
                 {
                     context.FillRectangle(CheckerDark, rect);
                     return;

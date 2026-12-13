@@ -66,9 +66,12 @@
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="ToggleButton.brushOption">
-      <Setter Property="Width" Value="29" />
       <Setter Property="Height" Value="27" />
-      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="27" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="CornerRadius" Value="0" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -331,12 +334,17 @@
         <StackPanel x:Name="BrushOptions" Orientation="Horizontal" Spacing="2">
           <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
           <TextBlock x:Name="BrushWidthLabel" Text="Brush size" VerticalAlignment="Center" />
+          <Button x:Name="BrushSizeDecrease" Classes="workspaceAction" Width="22" Content="−" Click="OnDecreaseBrushSize"
+                  ToolTip.Tip="Decrease brush size ([)" AutomationProperties.Name="Decrease brush size" />
           <NumericUpDown x:Name="BrushSize" Width="60" Height="25" MinHeight="25" Padding="4,0" ShowButtonSpinner="False"
                          Minimum="0.25" Maximum="500" Value="4" Increment="1" FormatString="0.00"
                          ClipValueToMinMax="True" ValueChanged="OnSizeChanged" VerticalAlignment="Center"
                          TextAlignment="Center" VerticalContentAlignment="Center"
                          AutomationProperties.Name="Brush size" />
-          <ToggleButton x:Name="BrushAntialias" Classes="brushOption" IsChecked="True" Click="OnBrushAntialiasClick"
+          <Button x:Name="BrushSizeIncrease" Classes="workspaceAction" Width="22" Content="+" Click="OnIncreaseBrushSize"
+                  ToolTip.Tip="Increase brush size (])" AutomationProperties.Name="Increase brush size" />
+          <Separator Width="1" Height="18" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
+          <ToggleButton x:Name="BrushAntialias" Width="29" Padding="0" Classes="brushOption" IsChecked="True" Click="OnBrushAntialiasClick"
                         ToolTip.Tip="Antialiasing" AutomationProperties.Name="Antialiasing">
             <Grid Width="20" Height="20">
               <Path Data="M2,15 L6,15 L6,11 L10,11 L10,7 L14,7 L14,3 L18,3"
@@ -346,12 +354,8 @@
           </ToggleButton>
           <ToggleButton x:Name="BrushSmoothing" Classes="brushOption" IsChecked="True" Click="OnBrushSmoothingClick"
                         ToolTip.Tip="Smooth stroke (preset stabilization)" AutomationProperties.Name="Smooth stroke">
-            <TextBlock Text="Smooth" FontSize="10" />
+            <TextBlock Text="Smooth" FontSize="12" />
           </ToggleButton>
-          <Button x:Name="BrushSizeDecrease" Classes="workspaceAction" Width="22" Content="−" Click="OnDecreaseBrushSize"
-                  ToolTip.Tip="Decrease brush size ([)" AutomationProperties.Name="Decrease brush size" />
-          <Button x:Name="BrushSizeIncrease" Classes="workspaceAction" Width="22" Content="+" Click="OnIncreaseBrushSize"
-                  ToolTip.Tip="Increase brush size (])" AutomationProperties.Name="Increase brush size" />
           <ToggleButton x:Name="VectorInkBrush" Content="Editable ink" Classes="brushOption"
                         ToolTip.Tip="Draw centerlines you can resize or trim later" AutomationProperties.Name="Editable ink" />
           <ToggleButton x:Name="VectorInkWidthPicker" IsVisible="False" Content="Set ink width" Classes="brushOption"

@@ -145,11 +145,11 @@ namespace PaintClone
             var terms = query.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
             var assignments = ReadBrushCatalog().Assignments;
-            return BrushPreset.Builtins.Concat(AnimeBrushPresets.All).Concat(CustomBrushPresets)
+            return BrushPreset.Builtins.Concat(BuiltInBrushFamilies.All).Concat(CustomBrushPresets)
                 .Where(preset =>
                 {
-                    string purpose = AnimeBrushPresets.UseCaseFor(preset);
-                    string collection = AnimeBrushPresets.CollectionFor(preset);
+                    string purpose = BuiltInBrushFamilies.UseCaseFor(preset);
+                    string collection = BuiltInBrushFamilies.CollectionFor(preset);
                     string family = FamilyFor(preset, assignments);
                     return terms.All(term => preset.Name.Contains(term, comparison) ||
                         purpose?.Contains(term, comparison) == true || collection?.Contains(term, comparison) == true ||
@@ -165,7 +165,7 @@ namespace PaintClone
         {
             if (DigitalIllustrationPresets.Contains(preset)) return "Digital illustration";
             if (OtherBrushPresets.Contains(preset)) return "Other brushes";
-            if (AnimeBrushPresets.CollectionFor(preset) is { } collection) return collection;
+            if (BuiltInBrushFamilies.CollectionFor(preset) is { } collection) return collection;
             if (assignments.TryGetValue(preset.Name, out var group)) return $"Custom / {group}";
             return "Custom";
         }
@@ -273,8 +273,8 @@ namespace PaintClone
                 }
 
                 ClearBrushSearch();
-                brushCollectionBox.SelectedItem = AnimeBrushPresets.CollectionFor(preset) is { } family
-                    ? AnimeBrushPresets.Collections.Single(collection => collection.Name == family)
+                brushCollectionBox.SelectedItem = BuiltInBrushFamilies.CollectionFor(preset) is { } family
+                    ? BuiltInBrushFamilies.Collections.Single(collection => collection.Name == family)
                     : DigitalIllustrationPresets.Contains(preset) ? "Digital illustration"
                     : OtherBrushPresets.Contains(preset) ? "Other brushes" : "Custom";
             }
@@ -313,7 +313,7 @@ namespace PaintClone
             }
             var item = new ListBoxItem { Content = row, Tag = preset };
             AutomationProperties.SetName(item, preset.Name);
-            if (AnimeBrushPresets.UseCaseFor(preset) is { } use)
+            if (BuiltInBrushFamilies.UseCaseFor(preset) is { } use)
             {
                 ToolTip.SetTip(item, use);
                 AutomationProperties.SetHelpText(item, use);
@@ -339,7 +339,7 @@ namespace PaintClone
             bool smoothing = this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false;
             details.Text = $"{brushPreset.Name}\nTaper {brushPreset.Taper:P0}  ·  Opacity {brushPreset.Opacity:P0}" +
                 $"\nStabilization: {brushPreset.Stabilization:P0} ({(smoothing ? "Smooth stroke" : "raw")})";
-            var use = AnimeBrushPresets.UseCaseFor(brushPreset);
+            var use = BuiltInBrushFamilies.UseCaseFor(brushPreset);
             if (use != null)
             {
                 details.Text += "\n" + use;
