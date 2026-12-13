@@ -36,6 +36,7 @@ public sealed partial class MainWindow
     {
         CheckUpdatesAtStartup = UpdateStartupPreference.Load(UpdateStartupPreference.SettingsPath);
         Opened += OnUpdateUiOpened;
+        Opened += async (_, _) => await CheckProjectNoticeOnStartupAsync();
         Closed += (_, _) => updateUiLifetime.Cancel();
     }
 
