@@ -16,6 +16,7 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Orientation = Avalonia.Layout.Orientation;
 #if MAGICK_CODECS
 using ImageMagick;
 #else
