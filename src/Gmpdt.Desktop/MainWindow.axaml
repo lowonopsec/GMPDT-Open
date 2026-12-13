@@ -592,10 +592,9 @@
           <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Colors" />
           <ScrollViewer HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="8,7,6,6" Spacing="4">
-            <Grid ColumnDefinitions="106,*" Height="106" ColumnSpacing="10" Margin="0,0,2,4">
-              <Image x:Name="ColorWheel" Width="106" Height="106"
-                     PointerPressed="OnColorWheelPressed" PointerMoved="OnColorWheelMoved"
-                     ToolTip.Tip="Choose primary color" />
+            <Grid ColumnDefinitions="122,*" Height="122" ColumnSpacing="10" Margin="0,0,2,4">
+              <local:HsvColorPicker x:Name="ColorWheel" Width="122" Height="122"
+                                    AutomationProperties.Name="Primary color hue and shade picker" />
               <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
                 <Grid ColumnDefinitions="*,*,28" ColumnSpacing="5" Height="32">
                   <Border BorderBrush="{DynamicResource GmpdtThemeAccent}" BorderThickness="1" Padding="1">

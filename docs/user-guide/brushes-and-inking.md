@@ -7,6 +7,10 @@ sizes when available. Stabilization edits are session-only and do not overwrite
 a brush preset. **Studio → Workspace Layouts → Restore Defaults** returns to
 the regular pane.
 
+In **Colors**, use the outer ring to change hue without changing saturation or
+brightness. The square controls saturation left-to-right and brightness bottom-to-top.
+The two markers follow the primary color when you pick a palette swatch or type a hex value.
+
 
 Moving from another app? [Import converted bitmap brushes](converted-brushes.md).
 

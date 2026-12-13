@@ -86,6 +86,8 @@ public sealed partial class MainWindow
     {
         // With no overrides the editor's legacy routing is wholly unchanged.
         if (shortcutOverrides.Count == 0 || e.Handled || IsFontPickerLetterKey(e) || ShortcutFocusIsTextInput(e.Source)) return;
+        if (e.Source is HsvColorPicker && (e.KeyModifiers & ~KeyModifiers.Shift) == 0 &&
+            e.Key is (Key.Left or Key.Right or Key.Up or Key.Down or Key.PageUp or Key.PageDown)) return;
         var chord = new EditorChord(e.Key, e.KeyModifiers);
         if (remappedChords.TryGetValue(chord, out string id))
         {

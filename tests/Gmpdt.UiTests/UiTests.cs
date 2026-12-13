@@ -134,7 +134,7 @@ public class UiTests
         var tools = window.FindControl<ListBox>("ToolBox");
         var history = window.FindControl<ListBox>("HistoryList");
         var layers = window.FindControl<ListBox>("LayerList");
-        var colors = window.FindControl<Image>("ColorWheel");
+        var colors = window.FindControl<HsvColorPicker>("ColorWheel");
         Assert.True(Origin(tools).X < Origin(view).X && Origin(view).X < Origin(history).X);
         Assert.True(Origin(history).Y < Origin(layers).Y && Origin(layers).Y < Origin(colors).Y);
         Assert.True(Origin(window.FindControl<StackPanel>("ActionStrip")).Y < Origin(tools).Y);

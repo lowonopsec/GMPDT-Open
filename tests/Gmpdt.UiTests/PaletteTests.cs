@@ -121,6 +121,26 @@ public class PaletteTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void ShadePickerAndPaletteShareThePrimaryColor()
+    {
+        using var session = new Session(root);
+        var window = session.Window;
+        var picker = window.FindControl<HsvColorPicker>("ColorWheel");
+        var hex = window.FindControl<TextBox>("PrimaryHex");
+        Click(session.Swatches[7]);
+        Assert.Equal(Color.Parse("#5D5D5D"), picker.Color);
+        Assert.Equal("#5D5D5D", hex.Text);
+        var point = picker.TranslatePoint(new Point(picker.Bounds.Width * .33, picker.Bounds.Height * .33), window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotEqual(Color.Parse("#5D5D5D"), picker.Color);
+        Assert.Equal($"#{picker.Color.R:X2}{picker.Color.G:X2}{picker.Color.B:X2}", hex.Text);
+        var swatch = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindControl<Button>("PrimarySwatch").Background);
+        Assert.Equal(picker.Color, swatch.Color);
+    }
+
+    [AvaloniaFact]
     public void Chooser_Lists_Professional_And_Imported_Presets_In_Windows_Order()
     {
         using var s = new Session(root);

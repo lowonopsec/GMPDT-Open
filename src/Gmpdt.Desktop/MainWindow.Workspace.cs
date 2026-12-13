@@ -35,7 +35,6 @@ namespace PaintClone
         // Avalonia drawing images, cropped bitmaps and pens belong to their UI dispatcher.
         // Share the atlas and artwork across windows within a dispatcher, not across sessions.
         private static readonly ConditionalWeakTable<Dispatcher, Dictionary<string, IImage>> WorkspaceIcons = new();
-        private static readonly Lazy<Bitmap> SharedColorWheel = new(BuildColorWheel);
         private readonly Dictionary<string, IImage> workspaceIcons =
             WorkspaceIcons.GetValue(Dispatcher.UIThread, static _ => LoadWorkspaceIcons());
         private readonly ConditionalWeakTable<SD.Bitmap, Bitmap> layerThumbnails = new();
@@ -219,7 +218,14 @@ namespace PaintClone
             }
             SelectTool((int)PaintTool.Brush);
 
-            this.FindControl<Image>("ColorWheel").Source = SharedColorWheel.Value;
+            var picker = this.FindControl<HsvColorPicker>("ColorWheel");
+            picker.Color = Color.FromArgb(primary.A, primary.R, primary.G, primary.B);
+            picker.ColorChanged += (_, _) =>
+            {
+                var color = picker.Color;
+                primary = SColor.FromArgb(color.A, color.R, color.G, color.B);
+                UpdateSwatches();
+            };
             view.FitCompleted += SyncZoom;
             InitializePalettePanel();
             InitializeLayerColorLabels();
@@ -373,54 +379,6 @@ namespace PaintClone
             if (syncingZoom || doc == null) return;
             double target = 0.02 * Math.Pow(3200, e.NewValue);
             Zoom(target / view.Zoom);
-        }
-
-        private static Bitmap BuildColorWheel()
-        {
-            const int size = 106;
-            using var image = new SKBitmap(size, size);
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    var color = WheelColor(new Point(x + 0.5, y + 0.5), size);
-                    image.SetPixel(x, y, new SKColor(color.R, color.G, color.B, color.A));
-                }
-            }
-            using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-            using var stream = data.AsStream();
-            return new Bitmap(stream);
-        }
-
-        private static SColor WheelColor(Point point, double size)
-        {
-            double radius = size / 2;
-            double x = (point.X - radius) / radius, y = (point.Y - radius) / radius;
-            double distance = Math.Sqrt(x * x + y * y);
-            return distance > 1 ? SColor.Transparent
-                : SColor.FromArgb(Fx.FromHsl(Math.Atan2(y, x) * 180 / Math.PI, 1, 1 - distance / 2));
-        }
-
-        private void OnColorWheelPressed(object sender, PointerPressedEventArgs e)
-        {
-            if (e.GetCurrentPoint((Image)sender).Properties.IsLeftButtonPressed)
-                PickWheelColor((Image)sender, e);
-        }
-
-        private void OnColorWheelMoved(object sender, PointerEventArgs e)
-        {
-            if (e.GetCurrentPoint((Image)sender).Properties.IsLeftButtonPressed)
-                PickWheelColor((Image)sender, e);
-        }
-
-        private void PickWheelColor(Image wheel, PointerEventArgs e)
-        {
-            var color = WheelColor(e.GetPosition(wheel), wheel.Bounds.Width);
-            if (color.A == 0) return;
-            view.Focus();
-            primary = color;
-            UpdateSwatches();
-            e.Handled = true;
         }
 
         private void OnPrimaryHexKeyDown(object sender, KeyEventArgs e)

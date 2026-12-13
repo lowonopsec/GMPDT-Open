@@ -371,6 +371,8 @@ namespace PaintClone
 
         private void UpdateSwatches()
         {
+            if (this.FindControl<HsvColorPicker>("ColorWheel") is { } picker)
+                picker.Color = Color.FromArgb(primary.A, primary.R, primary.G, primary.B);
             this.FindControl<Button>("PrimarySwatch").Background = ToBrush(primary);
             this.FindControl<Button>("SecondarySwatch").Background = ToBrush(secondary);
             this.FindControl<TextBox>("PrimaryHex").Text = $"#{primary.R:X2}{primary.G:X2}{primary.B:X2}";
