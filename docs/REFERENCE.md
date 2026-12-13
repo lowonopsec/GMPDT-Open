@@ -1,5 +1,9 @@
 # GMPDT
 
+> **Legacy Windows Forms editor only.** This page documents the original
+> Windows-only build. For the current Windows and Linux app, start with the
+> [editor reference](EDITOR-REFERENCE.md) or [illustrated user guide](user-guide/README.md).
+
 **GMPDT — Graphical Manipulation, Paint and Drawing tool — is a Windows raster editor for layered illustration, procedural effects, glitch art, animation, and local script automation.**
 
 GMPDT combines a tabbed painting workspace with illustration-oriented tools, a large built-in effect catalog with a 28-entry Denpa suite, editable layer effects, OpenRaster project storage, a 52-entry glitch suite, and an opt-in MCP bridge that lets local clients inspect and edit the running application without simulating mouse input.

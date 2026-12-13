@@ -336,6 +336,7 @@ def main():
         for rel in ("LICENSE", "docs/MCP.md", "docs/LICENSING.md", "docs/AVALONIA-PACKAGING.md", "docs/THEME-NOTICES.md"):
             shutil.copy2(ROOT / rel, staging)
         shutil.copytree(args.notices, staging / "third-party-notices", symlinks=True)
+        shutil.copy2(ROOT / "licenses/GMPDT-legacy-MIT.txt", staging)
         shutil.copy2(ROOT / "Mcp/LICENSE", staging / "MCP-LICENSE.txt")
         shutil.copy2(ROOT / "PluginSdk/LICENSE", staging / "PLUGIN-SDK-LICENSE.txt")
         build_info = f"Commit: {sha}\nRuntime: {args.rid}\nConfiguration: framework-dependent unified distribution\n"

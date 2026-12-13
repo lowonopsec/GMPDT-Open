@@ -82,7 +82,7 @@ The local stdio JSON-RPC 2.0 bridge was present at the initial import. In the or
 
 ### Plugin SDK
 
-The .NET plugin SDK and starter were present at the initial import. Plugins add effects that appear in both the editor and MCP. The SDK and starter are MIT-licensed and distributed as independent projects; the editor remains GPL-3.0-or-later.
+The .NET plugin SDK and starter were present at the initial import. Plugins add effects that appear in both the editor and MCP. The SDK and starter initially shipped under MIT as independent projects; the current first-party distribution uses GPL-3.0-or-later. See [licensing](LICENSING.md) for what changed and the historical notice.
 
 ### Public release preparation
 

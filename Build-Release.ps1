@@ -52,6 +52,7 @@ try {
     $null = New-Item -ItemType Directory -Force $package
     Copy-Item -LiteralPath (Join-Path $editor 'GMPDT.exe'),(Join-Path $bridge 'GMPDT.Mcp.exe') -Destination $package
     Copy-Item -LiteralPath 'docs/PAINTCLONE-GUIDE.md','docs/PAINTCLONE-PLUGIN-SDK.md','docs/REFERENCE.md','docs/MCP.md','LICENSE' -Destination $package
+    Copy-Item -LiteralPath 'licenses/GMPDT-legacy-MIT.txt' -Destination $package
     Copy-Item -LiteralPath 'Mcp/LICENSE' -Destination (Join-Path $package 'MCP-LICENSE.txt')
     Copy-Item -LiteralPath 'PluginSdk/LICENSE' -Destination (Join-Path $package 'PLUGIN-SDK-LICENSE.txt')
     $notices = (New-Item -ItemType Directory -Force (Join-Path $package 'third-party')).FullName
@@ -61,11 +62,12 @@ try {
     Get-ChildItem -LiteralPath 'PluginStarter' -File | Copy-Item -Destination $starter
     Copy-Item -LiteralPath 'PluginSdk/bin/Release/net8.0/PaintClone.PluginSdk.dll','docs/PAINTCLONE-PLUGIN-SDK.md' -Destination $starter
     Copy-Item -LiteralPath 'PluginSdk/LICENSE' -Destination (Join-Path $starter 'SDK-LICENSE.txt')
+    Copy-Item -LiteralPath 'licenses/GMPDT-legacy-MIT.txt' -Destination $starter
     Compress-Archive -Path (Join-Path $starter '*') -DestinationPath (Join-Path $package 'GMPDT.PluginStarter.zip')
 
     Copy-Item -LiteralPath (Join-Path $package 'GMPDT.exe') -Destination $out -Force
     Copy-Item -LiteralPath 'LICENSE' -Destination $out -Force
-    $noticePaths = @('third-party','MCP-LICENSE.txt','PLUGIN-SDK-LICENSE.txt','LICENSE') |
+    $noticePaths = @('third-party','MCP-LICENSE.txt','PLUGIN-SDK-LICENSE.txt','GMPDT-legacy-MIT.txt','LICENSE') |
         ForEach-Object { Join-Path $package $_ }
     Compress-Archive -LiteralPath $noticePaths -DestinationPath (Join-Path $out 'GMPDT-notices.zip') -Force
     Compress-Archive -Path (Join-Path $package '*') -DestinationPath (Join-Path $out 'GMPDT-win-x64.zip') -Force

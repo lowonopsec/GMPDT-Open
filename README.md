@@ -1,7 +1,8 @@
 <h1 align="center">GMPDT</h1>
 
 <p align="center"><strong>Draw, layer, and glitch.</strong><br>
-A desktop raster editor for Windows and Linux.</p>
+An open-source raster editor for artists and designers on Windows and Linux.<br>
+Paint illustrations, edit photos, letter comics, and make glitch art.</p>
 
 <p align="center">
   <a href="https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-setup-win-x64.exe">Download for Windows</a> ·
@@ -27,7 +28,7 @@ A desktop raster editor for Windows and Linux.</p>
 | Brush Lab | Find Effects |
 | :--- | :--- |
 | <a href="docs/user-guide/images/brush-lab.png"><img src="docs/user-guide/images/brush-lab.png" width="400" alt="Brush Lab showing pressure-sensitive ink samples and a test pad"></a> | <a href="docs/user-guide/images/find-effects-glitch.png"><img src="docs/user-guide/images/find-effects-glitch.png" width="400" alt="Effects browser with glitch categories, matching effects, and a Preview button"></a> |
-| Shape a brush with pressure curves, textures, and layered strokes. Try it on a test pad before painting. [Brush guide](docs/user-guide/brushes-and-inking.md) | Search glitch, dithering, and other effects. Preview changes on the canvas before applying them. [Effect reference](docs/REFERENCE.md) |
+| Shape a brush with pressure curves, textures, and layered strokes. Try it on a test pad before painting. [Brush guide](docs/user-guide/brushes-and-inking.md) | Search glitch, dithering, and other effects. Preview changes on the canvas before applying them. [Effects guide](docs/user-guide/layers-and-effects.md#find-and-compare-effects) |
 
 | Frame animation | Settings and themes |
 | :--- | :--- |
@@ -39,7 +40,7 @@ A desktop raster editor for Windows and Linux.</p>
 | <a href="docs/user-guide/images/comic-cover-guides.png"><img src="docs/user-guide/images/comic-cover-guides.png" width="400" alt="Comic cover spread with trim, spine, and bleed guides"></a> | <a href="docs/user-guide/images/precision-workspace.png"><img src="docs/user-guide/images/precision-workspace.png" width="400" alt="16-bit document tab with layers, precision controls, and a sunset illustration"></a> |
 | Lay out panels and cover spreads with print guides, then prepare CMYK exports. [Print workflows](docs/ILLUSTRATION-WORKFLOWS.md) | Paint and adjust layered 16-bit images in a dedicated tab without reducing the stored samples to 8-bit. [High bit depth guide](docs/HIGH-BIT-DEPTH.md) |
 
-[Full feature reference](docs/REFERENCE.md) · [FireAlpaca workflow comparison](docs/FIREALPACA-PARITY.md)
+[Current editor reference](docs/EDITOR-REFERENCE.md) · [FireAlpaca workflow comparison](docs/FIREALPACA-PARITY.md)
 
 ## Editing workflows
 
@@ -83,7 +84,6 @@ cd GMPDT
 No separate .NET installation is needed. You still need a glibc-based Linux
 desktop with its usual graphics and font libraries. From a Wayland session,
 run `env GMPDT_BACKEND=wayland ./GMPDT` to opt into native Wayland.
-To start with local MCP enabled, run `./GMPDT --enable-mcp`.
 
 ### Windows (x64)
 
@@ -110,7 +110,7 @@ launch from the extracted folder with `env DOTNET_ROOT="$HOME/.dotnet" ./GMPDT`.
 Add `GMPDT_BACKEND=wayland` to the same command if you want native Wayland.
 
 See [packaging and formats](docs/AVALONIA-PACKAGING.md) and the
-[runtime-included layout and MCP setup](docs/OFFLINE-DISTRIBUTION.md).
+[runtime-included package layout](docs/OFFLINE-DISTRIBUTION.md).
 
 ### Updates
 
@@ -141,27 +141,6 @@ The original Windows-only WinForms editor is preserved as [legacy source](https:
 and [legacy downloads](https://github.com/lowonopsec/GMPDT-Open/releases/tag/build-6a6e8a2d6cba796b1b03de12ba4a1b535f9f2cde).
 Those are separate from the unified application and the original source remains in this repository.
 
-## Connect an MCP client
-
-1. Start GMPDT and enable **Settings → Automation → Enable local MCP control**.
-2. For the smaller downloads, use the full path of `mcp/GMPDT.Mcp.exe` (Windows) or `mcp/GMPDT.Mcp` (Linux). For runtime-included installs, use the [bundled .NET launcher and bridge path](docs/OFFLINE-DISTRIBUTION.md#runtime-included-downloads). Pass the editor's explicit PID with `--pid`.
-3. Call `get_state` before editing. Start with a scratch image and export to an explicit local path.
-
-For Qoder IDE, open **Settings → MCP → My Servers → Add**. This example uses the smaller Windows ZIP. If you installed the runtime-included edition, use its launcher and DLL paths from step 2 instead. Open a project and use Agent mode. [Qoder MCP documentation](https://docs.qoder.com/user-guide/chat/model-context-protocol)
-
-```json
-{
-  "mcpServers": {
-    "gmpdt": {
-      "command": "C:\\Tools\\GMPDT\\mcp\\GMPDT.Mcp.exe",
-      "args": ["--pid", "12345"]
-    }
-  }
-}
-```
-
-Replace `12345` with the editor's process ID. Try asking an agent to create a scratch canvas, draw a gradient on a new layer, show a preview, and export a PNG to a path you specify. Or ask it to list Denpa effects, apply one to a duplicate layer, and sample the result. [Connection details and tool reference](docs/MCP.md)
-
 ## Build and contribute
 
 With the .NET 10 SDK installed, from the repository root:
@@ -182,4 +161,12 @@ This public repository opened on December 6, 2026 as a reviewed source snapshot 
 
 ## License
 
-GMPDT's first-party editor source is **GPL-3.0-or-later**. The standalone MCP bridge, plugin SDK, and starter code are **MIT**. See [provenance and licensing](docs/LICENSING.md), the [GPL text](LICENSE), and the [MIT text](Mcp/LICENSE).
+GMPDT's first-party code, including the MCP bridge, plugin SDK, and starter,
+is distributed under **GPL-3.0-or-later**. Third-party components and artwork
+retain their own licenses. See the [GPL text](LICENSE) and
+[provenance and licensing](docs/LICENSING.md).
+
+## Optional local automation
+
+MCP is off by default and isn't needed to use the editor. For local setup,
+client configuration, and the tool reference, see the [MCP guide](docs/MCP.md).

@@ -2,6 +2,12 @@
 
 Use the starter to build C# filters and image generators for PaintClone. A package can contribute several effects. The editor builds the controls from their definitions and handles previews, selection clipping, alpha lock, and undo. Effects that opt in can also be used non-destructively on a layer or adjustment layer. MCP clients can discover and run the same effects without using the mouse.
 
+The current first-party SDK and starter are distributed under
+[GPL-3.0-or-later](../PluginSdk/LICENSE). If you copy starter code or
+distribute a plugin using the current SDK, review your distribution
+obligations. Previously distributed MIT copies retain that permission;
+see [licensing and provenance](LICENSING.md).
+
 ## Build and try the starter
 
 Extract `GMPDT.PluginStarter.zip` next to the editor or into a development folder. Install the .NET 10 SDK if it is missing. The starter targets .NET 8 for compatibility with existing SDK consumers. Open PowerShell in the extracted starter folder and run:
