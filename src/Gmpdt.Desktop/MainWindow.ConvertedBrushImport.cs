@@ -13,49 +13,35 @@ namespace PaintClone;
 public sealed partial class MainWindow
 {
     private const string BrushConverterPage = "https://github.com/VarunVF/brush_converter";
-    private bool convertedBrushHintSeen;
     private bool convertedBrushPickerOpen;
 
-    private void AddConvertedBrushActions(ContextMenu menu)
+    private void AddBrushImportActions(ContextMenu menu)
     {
-        string marker = StudioProfileStore.ResolveDirectory() is { } root
-            ? Path.Combine(root, "brush-converter-hint.txt") : null;
-        if (!convertedBrushHintSeen && !File.Exists(marker))
-        {
-            menu.Items.Add(new MenuItem
-            {
-                Header = "Moving from another drawing app? Bring your brushes.",
-                IsEnabled = false
-            });
-            menu.Opened += (_, _) =>
-            {
-                convertedBrushHintSeen = true;
-                if (marker == null) return;
-                try { UpdateStartupPreference.Save(marker, true); }
-                catch (Exception error) when (CustomBrushLibrary.IsBrushFileError(error)) { }
-            };
-        }
-        menu.Items.Add(CatalogAction("Import converted brushes…", PickConvertedBrushesAsync));
-        menu.Items.Add(CatalogAction("How to convert brushes…", ShowBrushConverterHelpAsync));
+        menu.Items.Add(CatalogAction("Import brushes…", ImportBrushPresetAsync));
+        menu.Items.Add(CatalogAction("Supported brush formats…", ShowBrushImportFormatsAsync));
         menu.Items.Add(new Separator());
     }
 
-    private async Task ShowBrushConverterHelpAsync()
+    private async Task ShowBrushImportFormatsAsync()
     {
-        var open = UpdateButton("Open converter project");
+        var converted = UpdateButton("Import converted JSON…");
+        var converter = UpdateButton("Open external converter");
         var close = UpdateButton("Close", cancel: true);
-        var dialog = UpdateDialog("Convert brushes",
-            UpdateText("Use VarunVF’s brush_converter separately. Choose your source app and Load As JSON; keep its exported PNGs next to that JSON. Then use Brush library → Import converted brushes."),
-            UpdateText("This brings over bitmap tips and basic settings, not every original brush behavior. For sampled Photoshop ABR tips, you can also use GMPDT’s regular Import button. The converter does not support ibisPaint."),
-            UpdateButtonRow(open, close));
+        var dialog = UpdateDialog("Supported brush formats",
+            UpdateText("Import directly: GIMP GBR v2, sampled Photoshop ABR, Procreate BRUSH/BRUSHSET with embedded tips, and Clip Studio SUT with an embedded raster tip. You can also import GMPDT presets and PNG, BMP, or GIF tip images."),
+            UpdateText("For formats GMPDT can’t read directly, you can use VarunVF’s separate brush_converter. Export JSON from that tool, keep its PNG files next to it, then choose Import converted JSON below."),
+            UpdateButtonRow(converted, converter, close));
+        bool importJson = false;
         close.Click += (_, _) => dialog.Close();
-        open.Click += async (_, _) =>
+        converted.Click += (_, _) => { importJson = true; dialog.Close(); };
+        converter.Click += async (_, _) =>
         {
             try { using var browser = Process.Start(new ProcessStartInfo(BrushConverterPage) { UseShellExecute = true }); }
             catch (Exception error) when (IsExpectedUpdateFailure(error))
             { await Dialogs.Info(dialog, "Open converter project", BrushConverterPage); }
         };
         await dialog.ShowDialog(this);
+        if (importJson && !windowClosed) await PickConvertedBrushesAsync();
     }
 
     private async Task PickConvertedBrushesAsync()

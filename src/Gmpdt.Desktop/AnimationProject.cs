@@ -85,7 +85,8 @@ public sealed partial class AnimationTimeline
         return document;
     }
 
-    internal static void SaveProject(string path, AnimationTimeline timeline, CancellationToken cancellationToken = default)
+    internal static void SaveProject(string path, AnimationTimeline timeline, CancellationToken cancellationToken = default,
+        bool overwrite = true)
     {
         ArgumentNullException.ThrowIfNull(timeline);
         if (timeline.Count == 0) throw new InvalidOperationException("Create at least one frame.");
@@ -122,7 +123,7 @@ public sealed partial class AnimationTimeline
             if (new FileInfo(temporary).Length > MaximumProjectBytes)
                 throw new InvalidOperationException("This animation exceeds the project file size limit.");
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporary, Path.GetFullPath(path), overwrite: true);
+            File.Move(temporary, Path.GetFullPath(path), overwrite);
             timeline.MarkSaved();
         }
         finally { File.Delete(temporary); }
@@ -205,11 +206,14 @@ public sealed partial class AnimationTimeline
         }
     }
 
+    internal long ProjectGeneration { get; private set; }
+
     internal void AdoptProject(AnimationTimeline project)
     {
         Clear();
         frames.AddRange(project.frames);
         project.frames.Clear();
+        ProjectGeneration++;
         MarkSaved();
     }
 

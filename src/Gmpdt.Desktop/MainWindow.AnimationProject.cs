@@ -106,6 +106,7 @@ internal sealed partial class AnimationTimelineWindow
     private async Task ExportApngAsync()
     {
         if (timeline.Count == 0) return;
+        long projectGeneration = timeline.ProjectGeneration;
         try
         {
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
@@ -117,8 +118,7 @@ internal sealed partial class AnimationTimelineWindow
             });
             if (file == null) return;
             string path = file.TryGetLocalPath() ?? throw new IOException("Choose a destination on this computer.");
-            owner.SyncEditedAnimationCel();
-            AnimationTimeline.ExportApng(path, timeline);
+            await owner.WritePickedAnimationAsync(this, timeline, projectGeneration, path, MainWindow.AnimationDestination.Apng);
         }
         catch (Exception error) { ShowError("Export APNG", error.Message); }
     }
@@ -305,9 +305,12 @@ public sealed partial class MainWindow
 
     internal async Task<bool> SaveAnimationProjectInteractiveAsync(Window dialogOwner)
     {
+        if (windowClosed) return false;
+        var timeline = AnimationFrames;
+        long projectGeneration = timeline.ProjectGeneration;
         try
         {
-            if (AnimationFrames.Count == 0)
+            if (timeline.Count == 0)
                 throw new InvalidOperationException("Create at least one frame before saving an animation project.");
             var file = await dialogOwner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
@@ -318,8 +321,52 @@ public sealed partial class MainWindow
             });
             if (file == null) return false;
             string path = file.TryGetLocalPath() ?? throw new IOException("Choose a destination on this computer.");
+            return await WritePickedAnimationAsync(dialogOwner, timeline, projectGeneration, path, AnimationDestination.Project);
+        }
+        catch (Exception error)
+        {
+            if (!windowClosed) await Dialogs.Info(dialogOwner, "Save animation project", error.Message);
+            return false;
+        }
+    }
+
+    internal enum AnimationDestination { Project, Gif, Apng }
+
+    internal async Task<bool> WritePickedAnimationAsync(Window dialogOwner, AnimationTimeline timeline,
+        long projectGeneration, string path, AnimationDestination destination)
+    {
+        bool IsCurrentProject() => !windowClosed && dialogOwner.IsVisible &&
+            ReferenceEquals(timeline, animationTimeline) && timeline.ProjectGeneration == projectGeneration;
+        if (!IsCurrentProject()) return false;
+
+        (string extension, string kind, string errorTitle) = destination switch
+        {
+            AnimationDestination.Project => (".gmpanim", "animation project", "Save animation project"),
+            AnimationDestination.Gif => (".gif", "GIF", "Export GIF"),
+            AnimationDestination.Apng => (".png", "animated PNG", "Export APNG"),
+            _ => throw new ArgumentOutOfRangeException(nameof(destination)),
+        };
+
+        try
+        {
+            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += extension;
+            bool overwrite = File.Exists(path);
+            if (overwrite && !await Dialogs.Confirm(dialogOwner, $"Replace existing {kind}?",
+                $"Replace {Path.GetFileName(path)}?")) return false;
+            if (!IsCurrentProject()) return false;
+
             SyncEditedAnimationCel();
-            AnimationTimeline.SaveProject(path, AnimationFrames);
+            switch (destination)
+            {
+                case AnimationDestination.Gif:
+                    AnimationTimeline.ExportGif(path, timeline, overwrite);
+                    return true;
+                case AnimationDestination.Apng:
+                    AnimationTimeline.ExportApng(path, timeline, overwrite);
+                    return true;
+            }
+
+            AnimationTimeline.SaveProject(path, timeline, overwrite: overwrite);
             foreach (var cel in animationCels.Values.Where(IsOpenAnimationCel))
             {
                 cel.Document.MarkSaved();
@@ -330,7 +377,7 @@ public sealed partial class MainWindow
         }
         catch (Exception error)
         {
-            await Dialogs.Info(dialogOwner, "Save animation project", error.Message);
+            if (!windowClosed && dialogOwner.IsVisible) await Dialogs.Info(dialogOwner, errorTitle, error.Message);
             return false;
         }
     }

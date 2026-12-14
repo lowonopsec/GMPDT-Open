@@ -31,7 +31,8 @@ public sealed class AbrBrushImportTests
     {
         byte[] Section(string tag, byte[] payload) => Join("8BIM"u8.ToArray(),
             Encoding.ASCII.GetBytes(tag), Int(payload.Length), Aligned(payload));
-        return Join(Short(v), Short(sub), Section("desc", new byte[3]), Section("samp", Join(images.Select((mask, i) =>
+        return Join(Short(v), Short(sub), Section("desc", new byte[3]),
+            Section("patt", new byte[] { 255, 0, 1, 0, 127 }), Section("samp", Join(images.Select((mask, i) =>
         {
             var id = Encoding.ASCII.GetBytes("test-id-" + i);
             var entry = Join(new[] { (byte)id.Length }, id, new byte[sub == 1 ? 10 : 264], mask);
@@ -69,6 +70,7 @@ public sealed class AbrBrushImportTests
     [Theory]
     [InlineData(6, 1)]
     [InlineData(6, 2)]
+    [InlineData(9, 2)]
     [InlineData(10, 1)]
     [InlineData(10, 2)]
     public void Modern_resources_and_padded_entries_decode_PackBits_and_both_16bit_ranges(int version, int sub)
@@ -82,6 +84,27 @@ public sealed class AbrBrushImportTests
         Assert.Equal(new byte[] { 20, 20, 20, 0, 128, 255, 0, 0, 0 }, pack.Tips[0].Tip);
         Assert.Equal(new byte[] { 0, 0, 0, 0, 128, 255, 0, 0, 0 }, pack.Tips[1].Tip);
         Assert.Equal(pack.Tips[1].Tip, pack.Tips[2].Tip);
+    }
+
+    [AvaloniaFact]
+    public void Photoshop92_uses_editor_import_and_renders_sample_without_rewriting_original()
+    {
+        var folder = Directory.CreateTempSubdirectory("gmpdt-abr92-");
+        var store = new CustomBrushLibrary(Path.Combine(folder.FullName, "brushes"));
+        var editor = new MainWindow { CustomBrushStore = store };
+        try
+        {
+            var source = Modern(9, 2, Bitmap(2, 2, 8, 0, 0, 127, 255, 250));
+            var path = Path.Combine(folder.FullName, "Ink.abr");
+            File.WriteAllBytes(path, source);
+            Assert.True(editor.TryImportBrushFile(path, out var error), error);
+            Assert.Equal(new byte[] { 0, 127, 255, 250 }, editor.CurrentBrush.Tip);
+            Assert.Equal(editor.CurrentBrush.Tip, Assert.Single(store.Load()).Tip);
+            using var preview = BrushPresetRaster.RenderPreview(editor.CurrentBrush);
+            Assert.Contains(Px.Get(preview), pixel => (pixel & 0xFFFFFF) < 0x808080);
+            Assert.Equal(source, File.ReadAllBytes(path));
+        }
+        finally { editor.Close(); folder.Delete(true); }
     }
 
     [Fact]
@@ -122,8 +145,84 @@ public sealed class AbrBrushImportTests
     public void Unsupported_or_out_of_bounds_inputs_explain_why_they_are_not_imported()
     {
         Assert.Throws<InvalidDataException>(() => AbrBrushImport.Decode(Modern(11, 1), "Test"));
+        Assert.Throws<InvalidDataException>(() => AbrBrushImport.Decode(Modern(9, 1, Bitmap(1, 1, 8, 0, 255)), "Test"));
         Assert.Throws<InvalidDataException>(() => AbrBrushImport.Decode(Legacy(1, Join(Short(1), Chunk(new byte[14]))), "Test"));
         Assert.Throws<InvalidDataException>(() => AbrBrushImport.Decode(Modern(6, 2, Bitmap(4097, 1, 8, 0)), "Test"));
         Assert.Throws<InvalidDataException>(() => AbrBrushImport.Decode(Modern(6, 2, Bitmap(2, 1, 8, 1, 0, 2, 253, 1)), "Test"));
+    }
+
+    private static byte[] Key(string key) => Join(Int(key.Length == 4 ? 0 : key.Length), Encoding.ASCII.GetBytes(key));
+    private static byte[] Field(string key, string tag, byte[] payload) => Join(Key(key), Encoding.ASCII.GetBytes(tag), payload);
+    private static byte[] Obj(string kind, params byte[][] fields) => Join(Int(0), Key(kind), Int(fields.Length), Join(fields));
+    private static byte[] TextField(string key, string text) =>
+        Field(key, "TEXT", Join(Int(text.Length + 1), Encoding.BigEndianUnicode.GetBytes(text + "\0")));
+    private static byte[] Spacing(double percent)
+    {
+        byte[] value = new byte[8];
+        BinaryPrimitives.WriteDoubleBigEndian(value, percent);
+        return Field("Spcn", "UntF", Join("#Prc"u8.ToArray(), value));
+    }
+    private static byte[] Tip(int index, double percent) =>
+        Field("Brsh", "Objc", Obj("sampledBrush", Spacing(percent), TextField("sampledData", $"test-id-{index}")));
+    private static byte[] Preset(string name, int index, double percent) =>
+        Join("Objc"u8.ToArray(), Obj("brushPreset", TextField("Nm  ", name), Tip(index, percent),
+            Field("dualBrush", "Objc", Obj("dualBrush", Field("useDualBrush", "bool", [1]),
+                Field("BlnM", "enum", Join(Key("BlnM"), Key("Ovrl"))), Spacing(100), Tip(2, 2)))));
+    private static byte[] Descriptors(params byte[][] presets) =>
+        Join(Int(16), Obj("null", Field("Brsh", "VlLs", Join(Int(presets.Length), Join(presets)))));
+    private static AbrBrushImport.Pack WithMetadata(byte[] metadata)
+    {
+        var mask = Bitmap(5, 5, 8, 0, [.. new byte[12], 255, .. new byte[12]]);
+        var sample = Modern(9, 2, mask, mask, mask);
+        // Remove Modern's dummy desc section; place the real descriptor after the samples.
+        return AbrBrushImport.Decode(Join(sample[..4], sample[20..], "8BIMdesc"u8.ToArray(), Int(metadata.Length),
+            Aligned(metadata)), "A");
+    }
+
+    [Fact]
+    public void Primary_spacing_uses_exact_ids_not_order_or_dual_and_changes_rendered_dabs()
+    {
+        var pack = WithMetadata(Descriptors(Preset("Wide", 1, 100), Preset("細", 0, 1)));
+        Assert.Equal("細", pack.Tips[0].Name);
+        Assert.Equal(1, pack.Tips[0].DefaultSpacing);
+        Assert.Equal(100, pack.Tips[1].DefaultSpacing);
+        Assert.Equal(0, pack.Tips[2].DefaultSpacing);
+        Assert.Equal(1, pack.AuxiliaryOnly);
+        Assert.Equal(2, pack.MatchedSpacing);
+        Assert.Equal(2, pack.Links.Count);
+        Assert.Equal("Ovrl", pack.Links[0].DualMode);
+        Assert.Equal(100d, pack.Links[0].DualSpacing);
+        Assert.Equal(2d, pack.Links[0].Secondary.Spacing);
+        Assert.Equal(2, pack.Links[0].Secondary.MaskIndex);
+        using var continuous = BrushPresetRaster.RenderPreview(pack.Tips[0]);
+        using var spaced = BrushPresetRaster.RenderPreview(pack.Tips[1]);
+        Assert.True(Px.Get(continuous).Count(c => c != -1) > Px.Get(spaced).Count(c => c != -1));
+    }
+
+    [Fact]
+    public void Conflicting_presets_are_preserved_without_guessing_a_spacing_or_name()
+    {
+        var pack = WithMetadata(Descriptors(Preset("A1", 1, 14), Preset("A2", 1, 16),
+            Preset("B1", 0, 6), Preset("B2", 0, 6), Preset("Unrelated", 23, 8)));
+        Assert.Equal(5, pack.Links.Count);
+        Assert.Equal(3, pack.Tips.Count);
+        Assert.Equal(0, pack.Tips[1].DefaultSpacing);
+        Assert.Equal("A tip 2", pack.Tips[1].Name);
+        Assert.Equal(6, pack.Tips[0].DefaultSpacing);
+        Assert.Null(pack.Links[4].Primary.MaskIndex);
+    }
+
+    [Fact]
+    public void Truncated_or_unknown_descriptor_falls_back_to_complete_unmodified_mask_set()
+    {
+        byte[] valid = Descriptors(Preset("No partial import", 0, 51), Preset("Other", 1, 14));
+        foreach (var invalid in new[] { valid[..^1], Join(valid, [1]), Descriptors(Join("Objc"u8.ToArray(),
+                     Obj("brushPreset", Field("data", "????", [])))) })
+        {
+            var pack = WithMetadata(invalid);
+            Assert.Empty(pack.Links);
+            Assert.Equal(3, pack.Tips.Count);
+            Assert.All(pack.Tips, tip => Assert.Equal(0, tip.DefaultSpacing));
+        }
     }
 }

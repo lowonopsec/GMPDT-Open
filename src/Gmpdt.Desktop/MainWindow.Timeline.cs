@@ -154,6 +154,9 @@ namespace PaintClone
         /// complete encode, so cancellation never leaves a truncated destination.
         /// </summary>
         public static void ExportGif(string path, AnimationTimeline timeline, CancellationToken cancellationToken = default)
+            => ExportGif(path, timeline, overwrite: true, cancellationToken);
+
+        internal static void ExportGif(string path, AnimationTimeline timeline, bool overwrite, CancellationToken cancellationToken = default)
         {
             if (timeline == null) throw new ArgumentNullException(nameof(timeline));
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Choose a GIF destination.", nameof(path));
@@ -168,7 +171,7 @@ namespace PaintClone
             {
                 GifTimeline.Save(temp, new CancellableFrames(timeline, cancellationToken));
                 cancellationToken.ThrowIfCancellationRequested();
-                File.Move(temp, full, true);
+                File.Move(temp, full, overwrite);
             }
             finally
             {
@@ -743,9 +746,10 @@ namespace PaintClone
         private async void ExportGif()
         {
             if (timeline.Count == 0) return;
+            long projectGeneration = timeline.ProjectGeneration;
             try
             {
-                var file = await owner.StorageProvider.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
+                var file = await StorageProvider.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
                 {
                     Title = "Export GIF",
                     SuggestedFileName = "Animation",
@@ -755,8 +759,7 @@ namespace PaintClone
                 if (file == null) return;
                 string path = file.TryGetLocalPath();
                 if (string.IsNullOrEmpty(path)) return;
-                owner.SyncEditedAnimationCel();
-                AnimationTimeline.ExportGif(path, timeline);
+                await owner.WritePickedAnimationAsync(this, timeline, projectGeneration, path, MainWindow.AnimationDestination.Gif);
             }
             catch (Exception error)
             {

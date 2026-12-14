@@ -99,7 +99,7 @@ namespace PaintClone
             return new EditorThemePalette(colors);
         }
 
-        internal void Write(string path)
+        internal void Write(string path, bool overwrite = true)
         {
             string fullPath = Path.GetFullPath(path);
             var entries = Roles.ToDictionary(role => JsonNamingPolicy.CamelCase.ConvertName(role.ToString()),
@@ -110,7 +110,7 @@ namespace PaintClone
                 using (var stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write))
                     JsonSerializer.Serialize(stream, new { version = 1, colors = entries },
                         new JsonSerializerOptions { WriteIndented = true });
-                File.Move(staging, fullPath, overwrite: true);
+                File.Move(staging, fullPath, overwrite);
             }
             finally
             {

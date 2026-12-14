@@ -244,10 +244,10 @@ namespace PaintClone
             return more;
         }
 
-        private ContextMenu CreateBrushCatalogMenu()
+        internal ContextMenu CreateBrushCatalogMenu()
         {
             var menu = new ContextMenu();
-            AddConvertedBrushActions(menu);
+            AddBrushImportActions(menu);
             var selected = (this.FindControl<ListBox>("BrushPaneList")?.SelectedItem as ListBoxItem)?.Tag as BrushPreset;
             var custom = selected != null && CustomBrushPresets.Any(item => ReferenceEquals(item, selected));
 
@@ -299,8 +299,8 @@ namespace PaintClone
             menu.Items.Add(sizes);
 
             menu.Items.Add(new Separator());
-            menu.Items.Add(CatalogAction("Export brush pack…", () => PickBrushPack(save: true)));
-            menu.Items.Add(CatalogAction("Import brush pack…", () => PickBrushPack(save: false)));
+            menu.Items.Add(CatalogAction("Export GMPDT brush pack…", () => PickBrushPack(save: true)));
+            menu.Items.Add(CatalogAction("Import GMPDT brush pack…", () => PickBrushPack(save: false)));
             return menu;
         }
 

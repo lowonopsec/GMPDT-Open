@@ -11,8 +11,11 @@ A visual quick start for the unified Windows and Linux app.
    **with .NET included**, extract it into a fresh folder, and run the top-level
    `./GMPDT` launcher. Neither option needs a separate .NET installation.
 2. Download [Afterimage, the layered practice file](examples/afterimage-starter.ora),
-   then choose **File → Open**. Use **File → Save As** to make an editable copy.
-   Use **File → Export** when you want a rendered image instead.
+   then choose **File → Open**. Use **File → Save As** and pick **GMPDT Project
+   (.gmpdt)** to keep editable layers, undo history, and recorded timelapse.
+   Choose **OpenRaster (.ora)** to exchange layers with another editor. To
+   share just the finished picture, use **File → Export** and choose PNG or
+   JPEG instead of sending your project.
 
 For updates, use **Settings → Updates**. **Help → Check for Updates…** opens that page on builds with Settings.
 See [update settings and manual downloads](../../README.md#updates). Use

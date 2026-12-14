@@ -10,9 +10,14 @@ namespace PaintClone;
 
 // Original, read-only sampled-tip decoder. ABR descriptors describe Photoshop-specific
 // brushes, not necessarily one preset per mask. Never present these masks as whole presets.
-internal static class AbrBrushImport
+internal static partial class AbrBrushImport
 {
-    internal sealed record Pack(List<BrushPreset> Tips, int SkippedLegacyRecords);
+    internal sealed record Pack(List<BrushPreset> Tips, int SkippedLegacyRecords)
+    {
+        internal IReadOnlyList<PresetLink> Links { get; init; } = Array.Empty<PresetLink>();
+        internal int MatchedSpacing { get; init; }
+        internal int AuxiliaryOnly { get; init; }
+    }
     internal const int MaxFileBytes = 64 * 1024 * 1024;
     private const int MaxSampleSide = 4096, MaxDecodedPixels = 32 * 1024 * 1024;
     private static readonly UnicodeEncoding BigEndianText = new(true, false, true);
@@ -61,16 +66,23 @@ internal static class AbrBrushImport
             }
             pack = pack with { SkippedLegacyRecords = skipped };
         }
-        else if (version is 6 or 10 && variant is 1 or 2)
+        else if (version is 6 or 10 && variant is 1 or 2 || version == 9 && variant == 2)
         {
-            int sections = 0;
+            int sections = 0, descriptorCount = 0;
+            ReadOnlySpan<byte> descriptor = default;
+            var ids = new List<string>();
             while (data.Remaining != 0)
             {
                 if (++sections > 4096 || !data.Take(4).SequenceEqual("8BIM"u8))
                     throw new InvalidDataException("Invalid ABR resource section.");
-                bool samples = data.Take(4).SequenceEqual("samp"u8);
+                var kind = data.Take(4);
                 var body = data.Block();
-                if (samples)
+                if (kind.SequenceEqual("desc"u8))
+                {
+                    descriptor = body;
+                    descriptorCount++;
+                }
+                else if (kind.SequenceEqual("samp"u8))
                 {
                     var section = new Slice(body);
                     while (section.Remaining != 0)
@@ -78,15 +90,17 @@ internal static class AbrBrushImport
                         var payload = section.Block();
                         var entry = new Slice(payload);
                         int idBytes = entry.U8();
-                        entry.Take(idBytes + (variant == 1 ? 10 : 264));
+                        ids.Add(Encoding.Latin1.GetString(entry.Take(idBytes)));
+                        entry.Take(variant == 1 ? 10 : 264);
                         ReadMask(ref entry, $"{basename} tip {pack.Tips.Count + 1}", 0, pack.Tips, ref budget);
                         section.Padding(payload.Length);
                     }
                 }
                 data.Padding(body.Length);
             }
+            if (descriptorCount == 1) pack = WithDescriptors(pack, ids, descriptor);
         }
-        else throw new InvalidDataException($"Unsupported ABR version {version}.{variant}. Use sampled tips from ABR 1, 2, 6.1/6.2 or 10.1/10.2.");
+        else throw new InvalidDataException($"Unsupported ABR version {version}.{variant}. Use sampled tips from ABR 1, 2, 6.1/6.2, 9.2 or 10.1/10.2.");
         if (pack.Tips.Count == 0)
             throw new InvalidDataException("This ABR contains no sampled bitmap tips. Computed and descriptor-only Photoshop brushes aren't imported.");
         return pack;

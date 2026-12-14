@@ -21,6 +21,20 @@ namespace PaintClone
             Patterns = new[] { "*.json" },
         };
 
+        internal static async Task<bool> ExportPickedEditorThemeAsync(Window owner, string path,
+            EditorThemePalette palette, Func<bool> canContinue)
+        {
+            if (!canContinue()) return false;
+            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".json";
+            bool overwrite = File.Exists(path);
+            if (overwrite && !await Dialogs.Confirm(owner, "Replace existing theme?",
+                $"Replace {Path.GetFileName(path)} with the exported theme?")) return false;
+            if (!canContinue()) return false;
+
+            palette.Write(path, overwrite);
+            return true;
+        }
+
         internal EditorThemePalette CurrentEditorTheme { get; private set; } = EditorThemePalette.Black;
         private bool editingEditorTheme;
 
@@ -257,13 +271,12 @@ namespace PaintClone
                 {
                     using var file = await dialog.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                     {
-                        Title = "Export Theme", SuggestedFileName = "GMPDT Theme.json", DefaultExtension = "json",
+                        Title = "Export Theme", ShowOverwritePrompt = false, SuggestedFileName = "GMPDT Theme.json", DefaultExtension = "json",
                         FileTypeChoices = new[] { EditorThemeFileType },
                     });
                     if (file == null || closed || windowClosed) return;
                     var path = file.TryGetLocalPath() ?? throw new IOException("Choose a location on this computer.");
-                    if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".json";
-                    toExport.Write(path);
+                    await ExportPickedEditorThemeAsync(dialog, path, toExport, () => !closed && !windowClosed);
                 }
                 catch (Exception error) when (EditorThemePreferences.IsFileError(error))
                 {

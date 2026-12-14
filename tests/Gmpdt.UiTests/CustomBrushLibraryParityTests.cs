@@ -70,6 +70,38 @@ public sealed class CustomBrushLibraryParityTests
         Dispatcher.UIThread.RunJobs();
     }
 
+    [Fact]
+    public void Saved_Preset_Preserves_A_1000_Pixel_Mask()
+    {
+        using var folder = new TempFolder();
+        var store = new CustomBrushLibrary(folder.Brushes);
+        var mask = new byte[1_000_000];
+        mask[1] = 64;
+        mask[^1] = 217;
+        store.Save(new BrushPreset("Large tip", TipWidth: 1000, TipHeight: 1000, Tip: mask));
+        var saved = Assert.Single(store.Load());
+        Assert.Equal(1000, saved.TipWidth);
+        Assert.Equal(1000, saved.TipHeight);
+        Assert.Equal(mask, saved.Tip);
+    }
+
+    [Fact]
+    public void Oversize_Serialized_Preset_Cannot_Replace_An_Existing_Brush()
+    {
+        using var folder = new TempFolder();
+        var store = new CustomBrushLibrary(folder.Brushes);
+        store.Save(new BrushPreset("Keep me", Grain: .25f));
+        var rgba = new byte[128 * 128 * 4];
+        var materials = Enumerable.Repeat(new BrushMaterial(128, 128, rgba), 8).ToArray();
+        var oversize = new BrushPreset("Keep me", TipWidth: 1024, TipHeight: 1024, Tip: new byte[1024 * 1024],
+            Materials: materials);
+
+        Assert.Throws<InvalidDataException>(() => store.Save(oversize));
+        var saved = Assert.Single(store.Load());
+        Assert.Equal(.25f, saved.Grain);
+        Assert.Null(saved.Tip);
+    }
+
     [AvaloniaFact]
     public void Importing_A_Local_Preset_Selects_It_Persists_It_And_Leaves_History_Alone()
     {

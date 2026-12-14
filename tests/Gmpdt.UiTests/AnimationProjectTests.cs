@@ -86,6 +86,90 @@ public sealed class AnimationProjectTests : IDisposable
         Assert.Equal("previous project", File.ReadAllText(destination));
     }
 
+    [AvaloniaTheory]
+    [InlineData("Project", ".gmpanim", "animation project")]
+    [InlineData("Gif", ".gif", "GIF")]
+    [InlineData("Apng", ".png", "animated PNG")]
+    public async System.Threading.Tasks.Task TimelineWritesCheckFinalNameAndRejectStaleConsent(
+        string type, string extension, string label)
+    {
+        var destination = Enum.Parse<MainWindow.AnimationDestination>(type);
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            using var bitmap = Px.Make(8, 8);
+            var timeline = window.AnimationFrames;
+            timeline.Add(bitmap, 130);
+            timeline.Add(bitmap, 250);
+            string path = FilePath("existing") + extension;
+            string stem = FilePath("existing");
+            byte[] previous = "keep existing bytes"u8.ToArray();
+            File.WriteAllBytes(path, previous);
+
+            Assert.ThrowsAny<IOException>(() =>
+            {
+                switch (destination)
+                {
+                    case MainWindow.AnimationDestination.Project:
+                        AnimationTimeline.SaveProject(path, timeline, overwrite: false);
+                        break;
+                    case MainWindow.AnimationDestination.Gif:
+                        AnimationTimeline.ExportGif(path, timeline, overwrite: false);
+                        break;
+                    case MainWindow.AnimationDestination.Apng:
+                        AnimationTimeline.ExportApng(path, timeline, overwrite: false);
+                        break;
+                }
+            });
+            Assert.Equal(previous, File.ReadAllBytes(path));
+            Assert.Equal(path, Assert.Single(Directory.EnumerateFileSystemEntries(temp.FullName)));
+
+            var cancelled = window.WritePickedAnimationAsync(window, timeline, timeline.ProjectGeneration, stem, destination);
+            var prompt = Assert.Single(window.OwnedWindows);
+            Assert.Equal($"Replace existing {label}?", prompt.Title);
+            Assert.Contains(prompt.GetLogicalDescendants().OfType<TextBlock>(),
+                text => text.Text?.Contains(Path.GetFileName(path)) == true);
+            Click(prompt, "Cancel");
+            Assert.False(await cancelled);
+            Assert.True(timeline.IsModified);
+            Assert.Equal(previous, File.ReadAllBytes(path));
+
+            var confirmed = window.WritePickedAnimationAsync(window, timeline, timeline.ProjectGeneration, stem, destination);
+            Click(Assert.Single(window.OwnedWindows), "OK");
+            Assert.True(await confirmed);
+            Assert.Equal(destination != MainWindow.AnimationDestination.Project, timeline.IsModified);
+            byte[] saved = File.ReadAllBytes(path);
+            Assert.False(previous.SequenceEqual(saved));
+            using var reopened = destination == MainWindow.AnimationDestination.Project
+                ? AnimationTimeline.LoadProject(path) : new AnimationTimeline();
+            if (destination == MainWindow.AnimationDestination.Gif) AnimationTimeline.ImportGif(path, reopened);
+            if (destination == MainWindow.AnimationDestination.Apng) AnimationTimeline.ImportApng(path, reopened);
+            Assert.Equal(2, reopened.Count);
+            Assert.Equal(130, reopened[0].Delay);
+
+            string newStem = FilePath("new");
+            Assert.True(await window.WritePickedAnimationAsync(window, timeline, timeline.ProjectGeneration, newStem, destination));
+            Assert.True(File.Exists(newStem + extension));
+            Assert.False(File.Exists(newStem));
+
+            var stale = window.WritePickedAnimationAsync(window, timeline, timeline.ProjectGeneration, stem, destination);
+            var stalePrompt = Assert.Single(window.OwnedWindows);
+            using var replacement = new AnimationTimeline();
+            replacement.Add(bitmap, 300);
+            timeline.AdoptProject(replacement);
+            Click(stalePrompt, "OK");
+            Assert.False(await stale);
+            Assert.Equal(saved, File.ReadAllBytes(path));
+        }
+        finally
+        {
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            window.AnimationFrames.MarkSaved();
+            window.Close();
+        }
+    }
+
     [AvaloniaFact]
     public async System.Threading.Tasks.Task SavingAfterDeletingLastFrameDoesNotConfirmClose()
     {

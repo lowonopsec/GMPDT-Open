@@ -140,6 +140,52 @@ public sealed class EditorThemeParityTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task Export_Confirms_Final_Theme_Name_And_Respects_Cancel()
+    {
+        using var scratch = new Scratch();
+        string stem = scratch.File("my-theme");
+        string path = stem + ".json";
+        const string previous = "Existing user file";
+        File.WriteAllText(path, previous);
+        var palette = EditorThemePalette.Presets[0].Palette;
+        var window = new Window();
+        window.Show();
+        try
+        {
+            foreach (bool accept in new[] { false, true })
+            {
+                var export = MainWindow.ExportPickedEditorThemeAsync(window, stem, palette, () => true);
+                var prompt = Assert.Single(window.OwnedWindows);
+                Assert.Equal("Replace existing theme?", prompt.Title);
+                Assert.Contains(prompt.GetLogicalDescendants().OfType<TextBlock>(),
+                    text => text.Text?.Contains("my-theme.json", StringComparison.Ordinal) == true);
+                Assert.Equal(previous, File.ReadAllText(path));
+                Click(prompt, accept ? "OK" : "Cancel");
+                Assert.Equal(accept, await export);
+                if (!accept) Assert.Equal(previous, File.ReadAllText(path));
+            }
+
+            Assert.True(EditorThemePalette.Read(path).SameColors(palette));
+            Assert.False(File.Exists(stem));
+            Assert.True(await MainWindow.ExportPickedEditorThemeAsync(window, scratch.File("new-theme"), palette, () => true));
+            Assert.Empty(window.OwnedWindows);
+            Assert.True(EditorThemePalette.Read(scratch.File("new-theme.json")).SameColors(palette));
+        }
+        finally { window.Close(); }
+    }
+
+    [Fact]
+    public void Create_Only_Theme_Write_Leaves_An_Existing_File_Intact()
+    {
+        using var scratch = new Scratch();
+        string path = scratch.File("existing.json");
+        File.WriteAllText(path, "Existing user file");
+        Assert.Throws<IOException>(() => EditorThemePalette.Black.Write(path, overwrite: false));
+        Assert.Equal("Existing user file", File.ReadAllText(path));
+        Assert.Equal(path, Assert.Single(Directory.GetFiles(scratch.Path)));
+    }
+
     private static T Find<T>(Window window, string name) where T : Control =>
         Assert.Single(window.GetLogicalDescendants().OfType<T>(), x => AutomationProperties.GetName(x) == name);
 

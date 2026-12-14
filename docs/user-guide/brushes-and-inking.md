@@ -420,11 +420,29 @@ With snapping enabled, begin a brush or eraser stroke within eight screen pixels
 
 To preserve the setup, use **View → Drawing Guides → Guide Presets… → Save Current Guides** and name it. In that dialog, **Apply** restores the full saved scene; **Apply Camera Only** brings the saved camera into your current scene without replacing its objects. The standalone **3D Perspective Box** remains available. Scenes are wireframe drawing guides, not rendered 3D art; use a guide preset to save one separately from the canvas file.
 
+## Import GIMP GBR brushes
+
+In the **Brushes** pane, choose **Import** and select a local `.gbr` file, or drop the file onto the editor. The preview shows a stroke drawn by GMPDT. Choose **Import** to add the brush to **Custom** and select it, or **Cancel** to leave your library unchanged. GMPDT does not edit the source file or replace an existing brush with the same name.
+
+This reads [GIMP GBR version 2](https://developer.gimp.org/core/standards/gbr/) grayscale tips and RGBA stamps directly, with no Python or separate converter. Large tips are reduced to the editor’s limits, and spacing is mapped to GMPDT’s brush scale. GIMP animated `.gih` brushes, procedural `.vbr` brushes, and other GBR versions are not included.
+
+## Import Procreate brushes and sets
+
+Choose **Brushes → Import**, or drop a local `.brush` or `.brushset` file onto the editor. GMPDT shows a sample stroke before you add the tips to **Custom**. For a set, choose a tip in the preview list and check how many are ready or skipped. The original file stays untouched.
+
+GMPDT imports embedded shapes and compatible basic settings, including shape inversion, opacity, and supported spacing. Tips larger than 1024 px per side are reduced for bounded memory and preset storage. Brushes that rely on a built-in Procreate shape without an embedded image are listed as skipped. Grain, pressure curves, wet mixing, and blending do not transfer. No conversion app or Python installation is needed.
+
+## Import Clip Studio Paint brush tips
+
+Choose **Brushes → Import**, or drop a local SUT file on the editor. GMPDT reads one supported embedded raster tip from the sub tool, shows a sample stroke, and copies the brush into **Custom** only after you confirm.
+
+This is a sampled-tip import, not a Clip Studio brush engine conversion. A brush that depends on a material outside the file or contains no supported raster tip cannot be imported here. Textures, pressure curves, and multiple-tip dynamics do not transfer. No Python or external converter is needed; the system SQLite library must be available.
+
 ## Import Photoshop ABR tips
 
 In the **Brushes** pane, choose **Import** and pick a local `.abr`. Open **Custom** to find the imported tips; GMPDT selects the first. A duplicate name gets an **(import)** suffix. The original ABR and your existing brushes stay unchanged.
 
-This imports the **sampled tip shapes**, not the Photoshop brush engine. ABR versions 1 and 2, plus 6 and 10 (subversions 1 and 2), support raw and PackBits-compressed 8- or 16-bit grayscale masks. Names and spacing are retained for legacy records when present. Modern samples use the filename and tip number. Computed brushes, descriptor-only brush presets, textures, and Photoshop dynamics are not transferred. Set pressure, flow, taper and other behavior with the brush pane's **Edit** button (Brush Lab) after selecting a tip.
+This imports the **sampled tip shapes**, not the Photoshop brush engine. ABR versions 1, 2, 6.1, 6.2, 9.2, 10.1, and 10.2 support raw and PackBits-compressed 8- or 16-bit grayscale masks. Names and spacing are retained for legacy records when present. Modern samples use the filename and tip number. Computed brushes, descriptor-only brush presets, textures, and Photoshop dynamics are not transferred. Set pressure, flow, taper and other behavior with the brush pane's **Edit** button (Brush Lab) after selecting a tip.
 
 GMPDT preserves mask proportions and averages larger tips onto its 256-pixel native grid. Each import is limited to 128 sampled tips, 64 MiB on disk, 4096 pixels per source side, and 32 megapixels across the set. A malformed or unsupported sampled tip rejects the batch rather than silently leaving a partial import.
 

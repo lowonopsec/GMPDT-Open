@@ -31,7 +31,8 @@ The timeline is for frames you deliberately create and time. A *cel* is the artw
    runs past the last frame is trimmed. Short audio ends in silence. This
    attaches a soundtrack to the exported video; it does not create an
    editable audio track in the project. Transparent pixels become black.
-   Keep APNG if you need transparency.
+   Keep APNG if you need transparency. Confirm the final filename before
+   replacing an existing export.
 
 ### Animate an effect between two keyframes
 
@@ -44,7 +45,20 @@ Moving, removing, painting into, replacing, or inserting a duplicate between ind
 
 ### Record a drawing process instead
 
-Turn on **Animation → Record Timelapse** before drawing. Work on the document, then choose **Animation → Export Timelapse…** to create a GIF of the recorded edits. You can set its playback speed and choose whether to include a project summary. It needs at least two captures and cannot recover edits made before recording. A timelapse is neither a recording of your whole desktop nor a replacement for a `.gmpanim` project.
+1. Turn on **Animation → Record Timelapse** before drawing. It records edits
+   to your artwork, not your screen. You can pause and resume without losing
+   footage already recorded.
+2. To finish another day, choose **File → Save As** and save a **GMPDT Project
+   (.gmpdt)**. Reopen it through **File → Open** to keep working or export an
+   existing recording. See [what a GMPDT project keeps](../NATIVE-PROJECT.md).
+3. Choose **Animation → Export Timelapse…** to make a GIF. Set playback speed
+   and choose whether to include a project summary. You need at least two
+   captures; edits made before recording are not included.
+
+On builds without an **Animation** menu, look under **Studio → Timelapse**.
+Use a `.gmpanim` project for a hand-timed animation instead. Before sharing a
+timelapse, preview it for sketches or earlier versions you meant to keep
+private. To share only the finished artwork, export a still image.
 
 ## Organize a comic and lay out a cover
 

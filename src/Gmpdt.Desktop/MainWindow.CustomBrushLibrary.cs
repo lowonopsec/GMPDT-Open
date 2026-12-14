@@ -126,9 +126,16 @@ namespace PaintClone
             try
             {
                 preset.Save(temp);
+                EnsurePresetFileSize(temp);
                 File.Move(temp, target, overwrite);
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
+
+        internal static void EnsurePresetFileSize(string path)
+        {
+            if (new FileInfo(path).Length > MaxPresetBytes)
+                throw new InvalidDataException("This brush is too large to save as a preset (2 MiB limit). Reduce the tip or texture size.");
         }
 
         /// <summary>True when two presets have the same metadata and identical tip pixels.</summary>
@@ -185,9 +192,9 @@ namespace PaintClone
 
             if (input.Tip != null)
             {
-                if (input.TipWidth is < 1 or > MaxTipSide || input.TipHeight is < 1 or > MaxTipSide)
+                if (input.TipWidth is < 1 or > BrushPreset.MaxMaskSide || input.TipHeight is < 1 or > BrushPreset.MaxMaskSide)
                 {
-                    error = $"Brush tips must be between 1 and {MaxTipSide} pixels per side.";
+                    error = $"Brush tips must be between 1 and {BrushPreset.MaxMaskSide} pixels per side.";
                     return false;
                 }
                 if ((long)input.TipWidth * input.TipHeight != input.Tip.Length)
@@ -413,6 +420,7 @@ namespace PaintClone
             try
             {
                 normalized.Save(temp);
+                CustomBrushLibrary.EnsurePresetFileSize(temp);
                 File.Move(temp, path, overwrite);
                 return true;
             }
@@ -441,7 +449,7 @@ namespace PaintClone
                 {
                     new FilePickerFileType("Brush preset or tip")
                     {
-                        Patterns = new[] { "*.json", "*.png", "*.bmp", "*.gif", "*.abr", "*.ABR" },
+                        Patterns = new[] { "*.json", "*.png", "*.bmp", "*.gif", "*.abr", "*.ABR", "*.gbr", "*.GBR", "*.brush", "*.BRUSH", "*.brushset", "*.BRUSHSET", "*.sut", "*.SUT" },
                     },
                     new FilePickerFileType("All files") { Patterns = new[] { "*" } },
                 },
@@ -458,6 +466,11 @@ namespace PaintClone
             if (IsAbrBrushFile(path))
             {
                 if (!windowClosed) await ImportPickedAbrFileAsync(path);
+                return;
+            }
+            if (IsNativeTipImportFile(path))
+            {
+                await ImportPickedNativeTipFileAsync(path);
                 return;
             }
             if (!windowClosed && !TryImportBrushFile(path, out string error))

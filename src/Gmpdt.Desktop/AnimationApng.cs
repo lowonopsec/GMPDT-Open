@@ -11,6 +11,9 @@ public sealed partial class AnimationTimeline
 {
     /// <summary>Exports complete RGBA frames with exact millisecond timing and infinite looping.</summary>
     public static void ExportApng(string path, AnimationTimeline timeline, CancellationToken cancellationToken = default)
+        => ExportApng(path, timeline, overwrite: true, cancellationToken);
+
+    internal static void ExportApng(string path, AnimationTimeline timeline, bool overwrite, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(timeline);
         if (timeline.Count == 0) throw new InvalidOperationException("Create at least one frame.");
@@ -75,7 +78,7 @@ public sealed partial class AnimationTimeline
                 WriteChunk(output, "IEND"u8, ReadOnlySpan<byte>.Empty);
             }
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporary, Path.GetFullPath(path), overwrite: true);
+            File.Move(temporary, Path.GetFullPath(path), overwrite);
         }
         finally { File.Delete(temporary); }
     }

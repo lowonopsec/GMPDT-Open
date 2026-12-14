@@ -139,7 +139,12 @@ internal sealed class AnimationVideoExportWindow : Window
                 Title = "Export animation video", SuggestedFileName = "Animation." + ext, DefaultExtension = ext,
                 FileTypeChoices = new[] { new FilePickerFileType(ext.ToUpperInvariant() + " video") { Patterns = new[] { "*." + ext } } }
             });
-            if (!dialogClosed && path != null) await ExportToAsync(path, format);
+            if (dialogClosed || path == null) return;
+            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += "." + ext;
+            bool overwrite = File.Exists(path);
+            if (overwrite && !await Dialogs.Confirm(this, "Replace existing video?",
+                $"Replace {Path.GetFileName(path)}?")) return;
+            if (!dialogClosed) await ExportToAsync(path, format, overwrite);
         }
         catch (Exception error) { if (!dialogClosed) status.Text = error.Message; }
         finally
@@ -150,9 +155,9 @@ internal sealed class AnimationVideoExportWindow : Window
     }
 
     internal string ExportStatus => status.Text;
-    internal Task<bool> ExportToAsync(string path) => ExportToAsync(path, SelectedFormat);
+    internal Task<bool> ExportToAsync(string path) => ExportToAsync(path, SelectedFormat, overwrite: true);
 
-    private async Task<bool> ExportToAsync(string path, AnimationVideoFormat format)
+    private async Task<bool> ExportToAsync(string path, AnimationVideoFormat format, bool overwrite)
     {
         if (dialogClosed || job != null) return false;
         string audio = string.IsNullOrWhiteSpace(Audio.Text) ? null : Audio.Text.Trim();
@@ -173,7 +178,7 @@ internal sealed class AnimationVideoExportWindow : Window
             executable = encoder;
             status.Text = "Encoding animation...";
             using var snapshot = capture();
-            await Task.Run(() => AnimationVideoExporter.EncodeAsync(path, snapshot, executable, audio, format, current.Token));
+            await Task.Run(() => AnimationVideoExporter.EncodeAsync(path, snapshot, executable, audio, format, current.Token, overwrite));
             status.Text = "Exported: " + path;
             return true;
         }

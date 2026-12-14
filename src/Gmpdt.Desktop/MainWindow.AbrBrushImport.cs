@@ -59,6 +59,10 @@ public sealed partial class MainWindow
             ActivateAbrTips(imported);
             string skipped = imported.SkippedLegacyRecords == 0 ? "" :
                 $" Skipped {imported.SkippedLegacyRecords} non-sampled record(s).";
+            if (imported.MatchedSpacing > 0)
+                skipped += $" Recovered spacing for {imported.MatchedSpacing} tip(s) from matching primary presets.";
+            if (imported.AuxiliaryOnly > 0)
+                skipped += $" {imported.AuxiliaryOnly} dual-only tip(s) are separate masks, not the original combined strokes.";
             await Dialogs.Info(this, "ABR tips imported",
                 $"Added {imported.Tips.Count} sampled tip(s) to Custom. Selected: {imported.Tips[0].Name}. " +
                 "Photoshop dynamics, textures, and descriptor-only presets are not transferred." + skipped);

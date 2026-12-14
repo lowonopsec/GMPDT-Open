@@ -795,11 +795,11 @@ namespace PaintClone
         }
 
         internal static bool IsInstallableDropFile(string path) =>
-            IsDroppedCodecPack(path) || IsDroppedBrushPack(path) || IsAbrBrushFile(path) || IsDroppedPaletteFile(path);
+            IsDroppedCodecPack(path) || IsDroppedBrushPack(path) || IsAbrBrushFile(path) || IsNativeTipImportFile(path) || IsDroppedPaletteFile(path);
 
         /// <summary>
         /// Keeps supported local images, projects, plugin folders (containing <c>plugin.json</c>),
-        /// codec packs, brush packs, ABR brushes, and palette files. Plain folders, missing files,
+        /// codec packs, brush packs, ABR, GBR, Procreate, and Clip Studio brushes, and palette files. Plain folders, missing files,
         /// URL-like strings and unsupported extensions are rejected.
         /// </summary>
         internal static string[] FilterDroppedLocalFiles(IEnumerable<string> paths) =>
@@ -1242,6 +1242,12 @@ namespace PaintClone
             if (IsAbrBrushFile(path))
             {
                 await ImportPickedAbrFileAsync(path);
+                return true;
+            }
+
+            if (IsNativeTipImportFile(path))
+            {
+                await ImportPickedNativeTipFileAsync(path);
                 return true;
             }
 

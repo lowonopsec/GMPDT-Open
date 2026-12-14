@@ -107,7 +107,7 @@ internal static partial class AnimationVideoExporter
 
     // Call on a worker with an owned snapshot. Do not use project data as executable names or options.
     internal static async Task EncodeAsync(string destination, AnimationTimeline snapshot, string executable,
-        string audio, AnimationVideoFormat format, CancellationToken token = default)
+        string audio, AnimationVideoFormat format, CancellationToken token = default, bool overwrite = true)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         token.ThrowIfCancellationRequested();
@@ -151,7 +151,7 @@ internal static partial class AnimationVideoExporter
             if (process.ExitCode != 0 || !File.Exists(staged) || new FileInfo(staged).Length == 0)
                 throw new IOException("FFmpeg could not encode the video. " +
                     (detail.Length > 0 ? detail : "Check that your FFmpeg build includes the selected encoders."));
-            File.Move(staged, full, overwrite: true);
+            File.Move(staged, full, overwrite);
         }
         finally
         {

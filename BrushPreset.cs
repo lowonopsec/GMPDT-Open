@@ -318,6 +318,9 @@ namespace PaintClone
         BrushAdvancedSettings Advanced = null, BrushMaterial[] Materials = null,
         BrushMaterialOrder MaterialOrder = BrushMaterialOrder.Sequential)
     {
+        // A 1024² grayscale mask occupies about 1.34 MiB as base64, within the 2 MiB preset budget.
+        public const int MaxMaskSide = 1024;
+
         // GMPDT numeric brush formulas. Legacy WinForms does not execute procedural presets.
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string ProceduralScript { get; init; }
@@ -405,7 +408,7 @@ namespace PaintClone
             var brush = JsonSerializer.Deserialize<BrushPreset>(File.ReadAllText(path))
                 ?? throw new InvalidDataException("Invalid brush preset.");
             if (string.IsNullOrWhiteSpace(brush.Name) || brush.Tip is { } tipData &&
-                (brush.TipWidth is < 1 or > 256 || brush.TipHeight is < 1 or > 256 ||
+                (brush.TipWidth is < 1 or > MaxMaskSide || brush.TipHeight is < 1 or > MaxMaskSide ||
                  tipData.Length != brush.TipWidth * brush.TipHeight))
                 throw new InvalidDataException("Invalid brush name or brush tip dimensions.");
             return brush with

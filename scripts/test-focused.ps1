@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 # a replacement for the exhaustive development and package checks in CI.
 $areas = [ordered]@{
     brushes = @(
-        'AbrBrushImportTests', 'AdvancedBrushEngineTests', 'AllLayerEraserTests', 'AnimeBrushCollectionTests', 'AreaPaintingToolsTests', 'BrushCatalogTests',
+        'AbrBrushImportTests', 'GbrBrushImportTests', 'GbrBrushDropTests', 'ProcreateBrushImportTests', 'ClipStudioBrushImportTests', 'ClipStudioBrushDropTests', 'ProcreateBrushDropTests', 'AdvancedBrushEngineTests', 'AllLayerEraserTests', 'AnimeBrushCollectionTests', 'AreaPaintingToolsTests', 'BrushCatalogTests',
         'BrushCurveSvgTests', 'BrushInputContractTests', 'BrushLabPenInputTests', 'BrushLabTests', 'BrushLibraryTests',
         'BrushPaneAutomationSelectionTests', 'BrushPersistenceTests', 'BrushProceduralTests',
         'BrushSizeLayoutTests', 'CloneStampParityTests', 'CustomBrushLibraryParityTests',
@@ -51,7 +51,7 @@ $areas = [ordered]@{
         'AnimationProjectTests', 'AnimationVideoExportTests', 'MotionIllustrationEffectTests', 'StudioMotionParityTests'
     )
     imports = @(
-        'AbrBrushImportTests', 'FileDropTests', 'FileIntakeTests', 'HighDepthPngTests', 'ImageClipboardTests', 'LayerFileActionsTests',
+        'AbrBrushImportTests', 'GbrBrushImportTests', 'GbrBrushDropTests', 'ProcreateBrushImportTests', 'ClipStudioBrushImportTests', 'ClipStudioBrushDropTests', 'ProcreateBrushDropTests', 'FileDropTests', 'FileIntakeTests', 'HighDepthPngTests', 'ImageClipboardTests', 'LayerFileActionsTests',
         'LayeredPsdTests', 'NativeProjectFileTests', 'NativeProjectHistoryTests',
         'OpenRasterReadValidationTests', 'PaletteTests', 'PortableCodecTests',
         'PrecisionFileIntakeTests', 'PrecisionFileRoutingTests', 'PrecisionPsd16Tests',

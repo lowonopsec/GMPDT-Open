@@ -133,6 +133,50 @@ public sealed class AnimationVideoExportTests : IDisposable
         finally { model.MarkSaved(); window.Close(); Dispatcher.UIThread.RunJobs(); }
     }
 
+    [AvaloniaFact]
+    public async Task VideoPickerConfirmsTheFinalFilenameBeforeEncoding()
+    {
+        var dialog = new AnimationVideoExportWindow(() => throw new InvalidOperationException("Unexpected encode."));
+        dialog.Show();
+        try
+        {
+            dialog.Format.SelectedIndex = 0;
+            string existing = FileAt("previous.mp4");
+            File.WriteAllText(existing, "keep this cut");
+            var choosing = dialog.ChooseDestinationAsync(_ => Task.FromResult(FileAt("previous")));
+            var prompt = Assert.Single(dialog.OwnedWindows);
+            Assert.Equal("Replace existing video?", prompt.Title);
+            Assert.Contains(prompt.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text?.Contains("previous.mp4") == true);
+            var cancel = Assert.Single(prompt.GetLogicalDescendants().OfType<Button>(), b => Equals(b.Content, "Cancel"));
+            cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await choosing;
+            Assert.Equal("keep this cut", File.ReadAllText(existing));
+            Assert.False(File.Exists(FileAt("previous")));
+        }
+        finally { if (dialog.IsVisible) dialog.Close(); }
+    }
+
+    [Fact]
+    public async Task VideoCreateOnlyNeverReplacesAnExistingFile()
+    {
+        var token = TestContext.Current.CancellationToken;
+        string encoder = await AnimationVideoExporter.FindEncoderAsync(AnimationVideoFormat.Mp4, false, null, token);
+        Assert.SkipWhen(encoder == null, "Optional FFmpeg with libx264 is not installed.");
+        using var timeline = new AnimationTimeline();
+        using var bitmap = Px.Make(16, 16);
+        timeline.Add(bitmap, 100);
+        timeline.Add(bitmap, 100);
+        string fresh = FileAt("fresh.mp4");
+        await AnimationVideoExporter.EncodeAsync(fresh, timeline, encoder, null, AnimationVideoFormat.Mp4, token, overwrite: false);
+        Assert.True(new FileInfo(fresh).Length > 0);
+        string existing = FileAt("previous.mp4");
+        File.WriteAllText(existing, "keep this cut");
+        await Assert.ThrowsAnyAsync<IOException>(() => AnimationVideoExporter.EncodeAsync(existing,
+            timeline, encoder, null, AnimationVideoFormat.Mp4, token, overwrite: false));
+        Assert.Equal("keep this cut", File.ReadAllText(existing));
+        Assert.Empty(Directory.GetFiles(tmp.FullName, ".gmpdt-video-*"));
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
