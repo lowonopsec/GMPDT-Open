@@ -10,6 +10,8 @@ namespace PaintClone
 {
     public sealed partial class MainWindow
     {
+        private sealed record AutomationGradientSettings(int Mode, int First, int Second, GradientRamp Ramp, int Opacity);
+
         private sealed class PendingGradient(Document document, SD.PointF start, bool reverse)
         {
             public Document Document { get; } = document;
@@ -22,6 +24,7 @@ namespace PaintClone
             public IPointer Pointer { get; set; }
             public PointerUpdateKind ReleaseButton { get; set; }
             public GradientPreview Preview { get; set; }
+            public AutomationGradientSettings Automation { get; init; }
         }
 
         private PendingGradient gradient;
@@ -87,8 +90,8 @@ namespace PaintClone
                 current.Preview = new GradientPreview(doc, bounds, size);
             }
 
-            var (first, second, ramp) = GradientColors(current);
-            using var frame = current.Preview.Render(current.Start, current.End, GradientModeIndex, first, second, ramp);
+            var (mode, first, second, ramp, _) = RenderSettings(current);
+            using var frame = current.Preview.Render(current.Start, current.End, mode, first, second, ramp);
             view.SetEditFrame(frame, current.Preview.Bounds);
         }
 
@@ -110,14 +113,21 @@ namespace PaintClone
                     tool == PaintTool.MoveSelectedPixels);
         }
 
+        private AutomationGradientSettings RenderSettings(PendingGradient pending)
+        {
+            if (pending.Automation is { } settings) return settings;
+            var (first, second, ramp) = GradientColors(pending);
+            return new(GradientModeIndex, first, second, ramp, GradientOpacityPercent);
+        }
+
         private void FinishGradient()
         {
             var current = gradient;
             if (current == null) return;
-            var (first, second, ramp) = GradientColors(current);
+            var (mode, first, second, ramp, opacity) = RenderSettings(current);
             CancelGradient();
-            if (GradientOpacityPercent > 0 && doc == current.Document && doc.Active == current.Layer)
-                GradientRaster.Commit(doc, current.Start, current.End, GradientModeIndex, first, second, ramp);
+            if (opacity > 0 && doc == current.Document && doc.Active == current.Layer)
+                GradientRaster.Commit(doc, current.Start, current.End, mode, first, second, ramp);
         }
 
         private void CancelGradient()

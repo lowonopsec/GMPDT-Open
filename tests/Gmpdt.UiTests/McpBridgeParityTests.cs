@@ -284,6 +284,15 @@ public class McpBridgeParityTests
         Assert.Equal("#00000000", undone.GetProperty("color").GetString());
 
         var baseline = await ToolValueAsync(bridge, "get_state", new { });
+        await ToolValueAsync(bridge, "transform_selection",
+            new { x = 20, y = 20, width = 8, height = 8, mode = "copy_pixels", degrees = 32.5 });
+        await ToolValueAsync(bridge, "set_placement", new { x = 21, y = 20, width = 8, height = 8 });
+        var rotated = (await ToolValueAsync(bridge, "get_state", new { })).GetProperty("pendingEdit");
+        Assert.Equal(32.5, rotated.GetProperty("degrees").GetDouble(), 8);
+        await ToolValueAsync(bridge, "cancel_edit", new { });
+        Assert.Equal(baseline.GetProperty("historyIndex").GetInt32(),
+            (await ToolValueAsync(bridge, "get_state", new { })).GetProperty("historyIndex").GetInt32());
+
         await ToolValueAsync(bridge, "draw_text", new { x = 2, y = 4, text = "Draft", size = 12, finish = false });
         await ToolValueAsync(bridge, "update_text", new { text = "Not committed", x = 5 });
         var staged = await ToolValueAsync(bridge, "get_state", new { });
@@ -336,6 +345,43 @@ public class McpBridgeParityTests
         Assert.Equal("#FFFFFF00", inverted.GetProperty("color").GetString());
         var advanced = await ToolValueAsync(bridge, "set_adjustment", new { effect = id, create = true });
         Assert.Equal(1, advanced.GetProperty("index").GetInt32());
+    }
+
+    [AvaloniaFact]
+    public async Task Editable_Multistop_Gradient_Routes_Through_Production_Bridge()
+    {
+        await using var bridge = await McpBridgeTestFixture.StartAsync(RequireBridge());
+        await InitializeAsync(bridge, CurrentProtocol);
+        await WaitForEditorAsync(bridge);
+        await ToolValueAsync(bridge, "new_image", new { width = 49, height = 8, transparent = true });
+        var stops = new[]
+        {
+            new { percent = 0, color = "#FF0000" }, new { percent = 50, color = "#00FF00" },
+            new { percent = 100, color = "#0000FF" },
+        };
+        var draft = new
+        {
+            start = new { x = 0.5, y = 0.5 }, end = new { x = 48.5, y = 0.5 },
+            mode = 5, stops, spread = "mirror", reverse = true, opacity = 100, finish = false,
+        };
+        async Task<string> Color(int x) => (await ToolValueAsync(bridge, "sample_pixel",
+            new { x, y = 0, merged = false })).GetProperty("color").GetString();
+        Assert.True((await ToolValueAsync(bridge, "draw_gradient", draft)).GetProperty("pending").GetBoolean());
+        Assert.Equal("#00000000", await Color(24));
+        await ToolValueAsync(bridge, "cancel_edit", new { });
+        Assert.Equal("#00000000", await Color(24));
+        await ToolValueAsync(bridge, "draw_gradient", draft);
+        var invalid = await bridge.RequestAsync("tools/call", new { name = "draw_gradient", arguments = new
+        {
+            draft.start, draft.end, stops = new[] { stops[0], stops[1], stops[1], stops[2] },
+        } });
+        Assert.True(invalid.GetProperty("result").GetProperty("isError").GetBoolean());
+        await ToolValueAsync(bridge, "finish_edit", new { });
+        Assert.Equal("#FF0000FF", await Color(0));
+        Assert.Equal("#FF00FF00", await Color(24));
+        Assert.Equal("#FFFF0000", await Color(48));
+        await ToolValueAsync(bridge, "history", new { action = "undo" });
+        Assert.Equal("#00000000", await Color(24));
     }
 
     [AvaloniaFact]

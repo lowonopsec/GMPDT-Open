@@ -46,12 +46,12 @@ namespace PaintClone
         internal object AutomationPendingEditState()
         {
             if (placement is { } currentPlacement)
-                return PendingEdit(currentPlacement.Name, currentPlacement.Bounds);
+                return RotatableEdit(currentPlacement.Name, currentPlacement.Bounds, currentPlacement.Angle);
             if (textDraft is { } text)
                 return PendingEdit("Text", text.Layout?.Bounds ??
                     new SD.RectangleF(text.Origin, SD.SizeF.Empty));
             if (selectionTransform is { } transform)
-                return PendingEdit(transform.Name, transform.Bounds);
+                return RotatableEdit(transform.Name, transform.Bounds, transform.Angle);
             if (shapeDraft is { } shape)
                 return PendingEdit(ToolNames[(int)shape.Tool], shape.Bounds);
             if (gradient is { } gradientDraft)
@@ -69,6 +69,23 @@ namespace PaintClone
             name, x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height,
         };
 
+        private static object RotatableEdit(string name, SD.RectangleF bounds, double angle) => new
+        {
+            name, x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height,
+            degrees = angle * (180d / Math.PI),
+        };
+
+        // Absolute clockwise rotation about the center of the unrotated bounds.
+        // Keep an existing angle when a client only moves or resizes a pending edit.
+        private static double? ReadDraftRotation(JsonElement args)
+        {
+            if (!args.TryGetProperty("degrees", out var value)) return null;
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out double degrees) ||
+                !double.IsFinite(degrees) || degrees is < -360 or > 360)
+                throw new ArgumentException("Use a rotation from -360 to 360 degrees.");
+            return FloatingRotation.Angle(0, 0, degrees * (Math.PI / 180d), snap: false);
+        }
+
         // ------------------------------------------------------------------ place_image
 
         private object AutomationPlaceImage(JsonElement args)
@@ -81,6 +98,7 @@ namespace PaintClone
             if (target is not ("new_layer" or "active_layer"))
                 throw new ArgumentException("Invalid placement target.");
             var location = PositionOf(args);
+            double angle = ReadDraftRotation(args) ?? 0;
             bool expand = Boolean(args, "expand", false);
             bool finish = Boolean(args, "finish", false);
             bool newLayer = target == "new_layer";
@@ -101,16 +119,16 @@ namespace PaintClone
                 throw new InvalidOperationException("The image could not be loaded.");
 
             // MCP receives an explicit expansion decision and does not open a confirmation dialog.
-            StageAutomationPlacement(document, bitmap, name, newLayer, expand, location);
+            StageAutomationPlacement(document, bitmap, name, newLayer, expand, location, angle);
 
             if (finish) FinishPlacement();
             return new { pending = HasCanvasDraft };
         }
 
         private void StageAutomationPlacement(Document document, SD.Bitmap bitmap, string name,
-            bool newLayer, bool expand, SD.PointF position)
+            bool newLayer, bool expand, SD.PointF position, double angle)
         {
-            var current = new PendingPlacement(document, bitmap, name, newLayer, expand, position);
+            var current = new PendingPlacement(document, bitmap, name, newLayer, expand, position) { Angle = angle };
             int sampling = this.FindControl<ComboBox>("PlacementSampling")?.SelectedIndex ?? 0;
             current.Sampling = ImageResampling.At(Math.Clamp(sampling, 0, ImageResampling.Names.Length - 1));
             placement = current;
@@ -135,6 +153,7 @@ namespace PaintClone
                 throw new InvalidOperationException("There is no pending rectangular placement.");
 
             var bounds = ReadBounds(args);
+            double? angle = ReadDraftRotation(args);
             bool hasResampling = args.TryGetProperty("resampling", out _);
 
             if (placement is { } currentPlacement)
@@ -142,6 +161,7 @@ namespace PaintClone
                 if (hasResampling)
                     currentPlacement.Sampling = ImageResampling.At(
                         ImageResampling.IndexOf(String(args, "resampling", "")));
+                currentPlacement.Angle = angle ?? currentPlacement.Angle;
                 currentPlacement.Bounds = bounds;
                 RefreshPlacementPreview();
                 return new { pending = true };
@@ -151,11 +171,14 @@ namespace PaintClone
             {
                 if (hasResampling)
                     throw new InvalidOperationException("This placement does not support resampling.");
+                transform.Angle = angle ?? transform.Angle;
                 transform.Bounds = bounds;
                 RefreshSelectionTransformPreview();
                 return new { pending = true };
             }
 
+            if (angle.HasValue)
+                throw new InvalidOperationException("Rotation is only available for image and selection placements.");
             var shape = shapeDraft;
             if (shape.IsLine)
                 throw new InvalidOperationException("There is no pending rectangular placement.");
@@ -250,13 +273,14 @@ namespace PaintClone
                 throw new InvalidOperationException("Create a selection first.");
 
             var bounds = ReadBounds(args);
+            double angle = ReadDraftRotation(args) ?? 0;
             string mode = String(args, "mode", "move_pixels");
             if (mode is not ("move_pixels" or "copy_pixels" or "outline"))
                 throw new ArgumentException("Unknown transformation mode.");
             bool finish = Boolean(args, "finish", false);
 
             var current = new PendingSelectionTransform(document,
-                pixels: mode != "outline", copy: mode == "copy_pixels") { Bounds = bounds };
+                pixels: mode != "outline", copy: mode == "copy_pixels") { Bounds = bounds, Angle = angle };
             selectionTransform = current;
             try
             {

@@ -19,12 +19,44 @@ namespace Gmpdt.UiTests;
 /// MainWindow.TryExecuteAutomationDraft: place_image/set_placement, draw_text/update_text,
 /// finish_edit/cancel_edit and transform_selection. The bridge transport and root dispatcher
 /// wiring are owned elsewhere; these tests call the routed handler directly.
-/// Tested gaps: no draw_shape/draw_gradient draft automation, no edit_text_layer or
-/// edit_vector_layer reopen, no warp/QR, and oversized place_image is staged without the
-/// interactive size dialog while honoring the explicit expand flag.
+/// Oversized place_image is staged without the interactive size dialog while
+/// honoring the explicit expand flag.
 /// </summary>
 public sealed class AutomationDraftParityTests
 {
+    [AvaloniaFact]
+    public void AutomationGradientDraftCanBeReplacedCancelledAndCommittedOnce()
+    {
+        using var session = new Session();
+        session.Call("new_image", new { width = 49, height = 8, transparent = true });
+        var doc = session.Doc;
+        int initial = doc.HI;
+        var stops = new[]
+        {
+            new { percent = 0, color = "#FF0000" }, new { percent = 50, color = "#00FF00" },
+            new { percent = 100, color = "#0000FF" },
+        };
+        var start = new { x = 0.5, y = 0.5 };
+        var end = new { x = 48.5, y = 0.5 };
+        object Draft(bool reverse) => new { start, end, mode = 5, stops, spread = "mirror", reverse, finish = false };
+        session.Call("draw_gradient", Draft(false));
+        session.Call("draw_gradient", Draft(true));
+        Assert.Equal(initial, doc.HI);
+        Assert.Equal(0, doc.Active.Bmp.GetPixel(24, 0).ToArgb());
+        session.Call("cancel_edit", new { });
+        Assert.Equal(initial, doc.HI);
+        session.Call("draw_gradient", Draft(true));
+        Assert.Throws<ArgumentException>(() => session.Call("draw_gradient",
+            new { start, end, stops = new[] { stops[0], stops[1], stops[1], stops[2] } }));
+        session.Call("finish_edit", new { });
+        Assert.Equal(initial + 1, doc.HI);
+        Assert.Equal(SD.Color.Blue.ToArgb(), doc.Active.Bmp.GetPixel(0, 0).ToArgb());
+        Assert.Equal(SD.Color.Lime.ToArgb(), doc.Active.Bmp.GetPixel(24, 0).ToArgb());
+        Assert.Equal(SD.Color.Red.ToArgb(), doc.Active.Bmp.GetPixel(48, 0).ToArgb());
+        session.Call("history", new { action = "undo" });
+        Assert.Equal(0, doc.Active.Bmp.GetPixel(24, 0).ToArgb());
+    }
+
     private const int Ink = unchecked((int)0xff86d224);
 
     private sealed class Session : IDisposable
@@ -293,6 +325,88 @@ public sealed class AutomationDraftParityTests
         Assert.Equal(before, Px.Get(doc.Active.Bmp));
         Assert.Equal(0, doc.Mask[175 * doc.W + 205]);
         Assert.Equal(255, doc.Mask[215 * doc.W + 295]);
+    }
+
+    private static double PendingDegrees(Session s) =>
+        Session.State(s.Call("get_state", new { })).GetProperty("pendingEdit").GetProperty("degrees").GetDouble();
+
+    [AvaloniaFact]
+    public void RotatedPlacement_PreservesAngleOnResize_AndCommitsOnceWithRotatedMask()
+    {
+        var root = Directory.CreateTempSubdirectory("gmpdt-place-rotation-");
+        try
+        {
+            string fixture = WriteFixture(root.FullName, 8, 4, Ink);
+            using var s = new Session();
+            var doc = s.Doc;
+            int history = doc.HI;
+            s.Call("place_image", new { path = fixture, x = 10, y = 12, degrees = -25.5 });
+            Assert.Equal(-25.5, PendingDegrees(s), 8);
+            s.Call("set_placement", new { x = 10, y = 12, width = 8, height = 4, degrees = 90 });
+            s.Call("set_placement", new { x = 20, y = 30, width = 8, height = 4 });
+            Assert.Equal(90, PendingDegrees(s), 8);
+            Assert.Equal(history, doc.HI);
+            Assert.Single(doc.Layers);
+            s.Call("finish_edit", new { });
+            Assert.Equal(history + 1, doc.HI);
+            Assert.Equal("Place Rotated three", doc.Hist[doc.HI].Name);
+            Assert.Equal(Ink, doc.Active.Bmp.GetPixel(23, 28).ToArgb());
+            Assert.Equal(0, doc.Active.Bmp.GetPixel(20, 30).A);
+            Assert.Equal(255, doc.Mask[28 * doc.W + 23]);
+            Assert.Equal(0, doc.Mask[30 * doc.W + 20]);
+            s.Call("history", new { action = "undo" });
+            Assert.Single(doc.Layers);
+            Assert.Equal(history, doc.HI);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public void SelectionRotation_RejectsInvalidChanges_AndCancelsWithoutMutating()
+    {
+        using var s = new Session();
+        SetupSelection(s);
+        var doc = s.Doc;
+        var before = Px.Get(doc.Active.Bmp);
+        var mask = doc.Mask;
+        int history = doc.HI;
+        Assert.Throws<ArgumentException>(() => s.Call("transform_selection",
+            new { x = 180, y = 150, width = 60, height = 60, degrees = "45" }));
+        Assert.False(s.Window.HasSelectionTransform);
+        s.Call("transform_selection", new { x = 180, y = 150, width = 60, height = 60, degrees = 315.5 });
+        Assert.Equal(-44.5, PendingDegrees(s), 8);
+        Assert.Throws<ArgumentException>(() => s.Call("set_placement",
+            new { x = 12, y = 3, width = 40, height = 55, degrees = 361 }));
+        Assert.Equal(-44.5, PendingDegrees(s), 8);
+        Assert.Equal(180, Session.State(s.Window.AutomationPendingEditState()).GetProperty("x").GetSingle());
+        s.Call("set_placement", new { x = 180, y = 150, width = 60, height = 60, degrees = 0 });
+        Assert.Equal(0, PendingDegrees(s));
+        s.Call("cancel_edit", new { });
+        Assert.Equal(history, doc.HI);
+        Assert.Same(mask, doc.Mask);
+        Assert.Equal(before, Px.Get(doc.Active.Bmp));
+    }
+
+    [AvaloniaFact]
+    public void SelectionRotation_FinishKeepsRotatedPixelsAndMaskAsOneUndo()
+    {
+        using var s = new Session();
+        SetupSelection(s);
+        var doc = s.Doc;
+        int history = doc.HI;
+        var before = Px.Get(doc.Active.Bmp);
+        var mask = (byte[])doc.Mask.Clone();
+        s.Call("transform_selection", new { x = 180, y = 150, width = 60, height = 60, degrees = 45, finish = true });
+        Assert.False(s.Window.HasSelectionTransform);
+        Assert.Equal(history + 1, doc.HI);
+        Assert.Equal("Rotate Selected Pixels", doc.Hist[doc.HI].Name);
+        Assert.Equal(0, doc.Active.Bmp.GetPixel(182, 152).A);
+        Assert.Equal(0, doc.Mask[152 * doc.W + 182]);
+        Assert.Equal(Ink, doc.Active.Bmp.GetPixel(210, 143).ToArgb());
+        Assert.Equal(255, doc.Mask[143 * doc.W + 210]);
+        s.Call("history", new { action = "undo" });
+        Assert.Equal(before, Px.Get(doc.Active.Bmp));
+        Assert.Equal(mask, doc.Mask);
     }
 
     // ------------------------------------------------------------------ failures and routing

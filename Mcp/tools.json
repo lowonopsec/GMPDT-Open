@@ -281,6 +281,12 @@
         },
         "finish": {
           "type": "boolean"
+        },
+        "degrees": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360,
+          "description": "Absolute clockwise rotation around the center of the unrotated bounds."
         }
       },
       "required": [
@@ -322,7 +328,17 @@
         },
         "resampling": {
           "type": "string",
-          "enum": ["Bicubic", "Bilinear", "Nearest neighbor"]
+          "enum": [
+            "Bicubic",
+            "Bilinear",
+            "Nearest neighbor"
+          ]
+        },
+        "degrees": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360,
+          "description": "Absolute clockwise rotation around the center of the unrotated bounds."
         }
       },
       "required": [
@@ -592,7 +608,7 @@
   },
   {
     "name": "draw_gradient",
-    "description": "Apply a GPU-accelerated gradient. Modes 0 linear, 1 reflected, 2 diamond, 3 radial.",
+    "description": "Draw a two-color or multi-stop gradient. Set finish=false to stage a draft for finish_edit or cancel_edit.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -639,7 +655,8 @@
         "mode": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 3
+          "maximum": 5,
+          "description": "0 linear, 1 reflected, 2 diamond, 3 radial, 4 angular, 5 square."
         },
         "first": {
           "type": "string",
@@ -648,6 +665,51 @@
         "second": {
           "type": "string",
           "pattern": "^#?[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+        },
+        "stops": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "description": "Strictly increasing whole percentages, including 0 and 100. Do not combine with first or second.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "percent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#?[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+              }
+            },
+            "required": [
+              "percent",
+              "color"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "spread": {
+          "type": "string",
+          "enum": [
+            "clamp",
+            "repeat",
+            "mirror"
+          ]
+        },
+        "opacity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "reverse": {
+          "type": "boolean"
+        },
+        "finish": {
+          "type": "boolean",
+          "default": true
         }
       },
       "required": [
@@ -910,6 +972,12 @@
         },
         "finish": {
           "type": "boolean"
+        },
+        "degrees": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360,
+          "description": "Absolute clockwise rotation around the center of the unrotated bounds."
         }
       },
       "required": [

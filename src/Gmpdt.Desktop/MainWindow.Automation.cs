@@ -42,7 +42,7 @@ namespace PaintClone
             if (TryExecuteAutomationLibraries(command, args, out var libraryResult)) return libraryResult;
             if (TryExecuteAutomationWorkflow(command, args, out var workflowResult)) return workflowResult;
             if (TryExecuteAutomationLayerStudio(command, args, out var studioResult)) return studioResult;
-            if (HasCanvasDraft && command is not ("get_preview" or "sample_pixel" or "finish_edit" or
+            if (HasCanvasDraft && !(command == "draw_gradient" && gradient?.Automation != null && gradient.Pointer == null) && command is not ("get_preview" or "sample_pixel" or "finish_edit" or
                 "cancel_edit" or "set_placement" or "update_text" or "close_tab" or "select_tab" or
                 "new_image" or "open_image"))
                 throw new InvalidOperationException("Finish or cancel the pending canvas edit first.");
@@ -269,10 +269,57 @@ namespace PaintClone
 
         private object AutomationGradient(JsonElement args)
         {
-            GradientRaster.Commit(doc, PositionOf(args.GetProperty("start")), PositionOf(args.GetProperty("end")),
-                Integer(args, "mode", 0, 3, GradientModeIndex is >= 0 and <= 3 ? GradientModeIndex : 0),
-                ColorValue(args, "first", primary.ToArgb()), ColorValue(args, "second", secondary.ToArgb()));
-            return new { ok = true };
+            var start = PositionOf(args.GetProperty("start"));
+            var end = PositionOf(args.GetProperty("end"));
+            int mode = Integer(args, "mode", 0, 5, GradientModeIndex is >= 0 and <= 3 ? GradientModeIndex : 0);
+            int first = ColorValue(args, "first", primary.ToArgb());
+            int second = ColorValue(args, "second", secondary.ToArgb());
+            int opacity = Integer(args, "opacity", 0, 100, 100);
+            bool reverse = Boolean(args, "reverse", false);
+            bool finish = Boolean(args, "finish", true);
+            var spread = String(args, "spread", "clamp") switch
+            {
+                "clamp" => GradientRamp.Spread.Clamp,
+                "repeat" => GradientRamp.Spread.Repeat,
+                "mirror" => GradientRamp.Spread.Mirror,
+                _ => throw new ArgumentException("Use clamp, repeat, or mirror for spread."),
+            };
+            GradientRamp ramp = null;
+            if (args.TryGetProperty("stops", out var values))
+            {
+                if (args.TryGetProperty("first", out _) || args.TryGetProperty("second", out _))
+                    throw new ArgumentException("Use either stops or first and second.");
+                if (values.ValueKind != JsonValueKind.Array || values.GetArrayLength() is < 2 or > 16)
+                    throw new ArgumentException("Provide 2 to 16 stops from 0 to 100 percent.");
+                var stops = values.EnumerateArray().Select(stop =>
+                {
+                    if (!stop.TryGetProperty("color", out _)) throw new ArgumentException("Missing stop color.");
+                    return new GradientRamp.Stop(Integer(stop, "percent", 0, 100), ColorValue(stop, "color", 0));
+                }).ToArray();
+                ramp = new GradientRamp(stops, spread, reverse, opacity);
+            }
+            else if (spread != GradientRamp.Spread.Clamp || opacity != 100)
+                ramp = new GradientRamp(new[] { new GradientRamp.Stop(0, first), new GradientRamp.Stop(100, second) },
+                    spread, reverse, opacity);
+            else if (reverse) (first, second) = (second, first);
+
+            // Validate completely before replacing any existing MCP gradient draft.
+            if (gradient != null) CancelGradient();
+            if (finish)
+            {
+                if (opacity > 0) GradientRaster.Commit(doc, start, end, mode, first, second, ramp);
+            }
+            else
+            {
+                gradient = new PendingGradient(doc, start, false)
+                {
+                    End = end,
+                    Automation = new(mode, first, second, ramp, opacity),
+                };
+                RefreshGradientPreview();
+                SyncCanvasEditActions();
+            }
+            return new { ok = true, pending = !finish };
         }
 
         private object AutomationApplyEffect(JsonElement args)

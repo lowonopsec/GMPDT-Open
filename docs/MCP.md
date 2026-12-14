@@ -56,6 +56,17 @@ For scoped CLI registration use `qoder mcp add gmpdt -- "C:\Tools\GMPDT\GMPDT.Mc
 - **Programmatic artwork** · Start with `new_image`, use `add_layer` and `paint_stroke`, then `save_as` with a fully qualified local path to a file you own. Use the .ora extension to preserve layers.
 - **Plugin development** · Compile the [starter plugin](PAINTCLONE-PLUGIN-SDK.md), approve it in the editor, then verify with `list_plugins` and `list_effects`. Rescan from the plugin manager or through `detect_plugins`. Enable executable plugins only from the editor.
 
+For gradient stops, supply strictly increasing integer percentages starting at 0
+and ending at 100, each with a `color` in `#RRGGBB` or `#AARRGGBB`. Choose
+`spread` (`clamp`, `repeat`, `mirror`), `reverse`, or `opacity` (0–100).
+Use either `stops` or the legacy `first` and `second` colors. To revise a
+staged MCP gradient, call `draw_gradient` again with its full settings.
+`finish_edit` commits the draft once; `cancel_edit` leaves committed pixels unchanged.
+
+For rotation, `degrees` is an absolute clockwise angle around the center of the
+unrotated bounds, from -360 to 360. In `set_placement`, omit it to preserve the
+current angle, or pass 0 to reset it.
+
 ## Protocol, errors and trust
 
 - UTF-8 and one JSON-RPC message per line on stdin and stdout. The bridge advertises MCP versions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05, preferring the requested advertised version. Use `initialize`, `notifications/initialized`, and then `tools/list`.
@@ -80,14 +91,14 @@ For scoped CLI registration use `qoder mcp add gmpdt -- "C:\Tools\GMPDT\GMPDT.Mc
 | `add_layer` | — | Create a transparent layer above the active layer. |
 | `select_layer` | index | Select a layer by zero-based index from the bottom of the stack. |
 | `set_layer` | — | Set active layer name, opacity, visibility, or blend mode. |
-| `place_image` | path | Stage a local image on the active layer or a new layer. finish defaults to false. |
-| `set_placement` | x, y, width, height | Move and resize a pending image, shape, or selection using image-pixel bounds. Image placements support optional resampling. |
+| `place_image` | path | Stage a local image on the active layer or a new layer. Supports `degrees`; `finish` defaults to false. |
+| `set_placement` | x, y, width, height | Move and resize a pending image, shape, or selection using image-pixel bounds. Image and selection drafts support optional `degrees`; image placements support optional resampling. |
 | `finish_edit` | — | Commit the pending canvas edit in one undo entry. |
 | `cancel_edit` | — | Discard the pending canvas edit without changing committed pixels. |
 | `draw_text` | x, y, text | Draw text at an image position; set finish=false to leave it active on the canvas. |
 | `draw_shape` | shape, x, y, width, height | Draw an editable geometric shape; use fill 0 for outline, 1 for fill, or 2 for both. finish defaults to true. |
 | `paint_stroke` | points | Paint an undoable path through the supplied points using the brush engine. |
-| `draw_gradient` | start, end | Apply a GPU-accelerated gradient. Modes 0 linear, 1 reflected, 2 diamond, 3 radial. |
+| `draw_gradient` | start, end | Draw a gradient with two colors or 2–16 stops. Modes 0 linear, 1 reflected, 2 diamond, 3 radial, 4 angular, 5 square. Pass `finish=false` to stage an editable draft. |
 | `list_plugins` | — | List discovered PaintClone plugins, load or render errors, supported SDK version, and registered effect IDs. |
 | `list_effects` | — | List stable effect IDs, descriptions, live-layer support, parameter names, choices, ranges, and defaults. |
 | `apply_effect` | effect | Apply an effect to the active layer. Use the ID from list_effects. Provide named parameters or a complete ordered values array. |
@@ -96,7 +107,7 @@ For scoped CLI registration use `qoder mcp add gmpdt -- "C:\Tools\GMPDT\GMPDT.Mc
 | `update_text` | — | Edit the contents or position of an active text draft. |
 | `select_rectangle` | x, y, width, height | Replace the current selection with a rectangular selection. |
 | `clear_selection` | — | Remove the current selection. |
-| `transform_selection` | x, y, width, height | Stage a move, copy, or resize of selected pixels or the selection outline. |
+| `transform_selection` | x, y, width, height | Stage a move, copy, or resize of selected pixels or the selection outline. Supports `degrees` for both pixels and the selection outline. |
 | `resize_canvas` | width, height | Resize the canvas anchored at its top-left corner, without scaling pixels. |
 | `get_palette` | — | List swatch names, palette positions, and colors. |
 | `list_palettes` | — | List the default, professional, full-size, and imported palettes available in the Colors panel. |
