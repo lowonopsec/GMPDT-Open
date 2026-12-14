@@ -53,7 +53,14 @@ try {
     $null = Rpc 'ping'
     if ((Rpc 'unsupported/method').error.code -ne -32601) { throw 'Expected method error.' }
     $tools = (Rpc 'tools/list').result.tools
-    if ($tools.Count -ne 53 -or ($tools.name | Sort-Object -Unique).Count -ne 53) { throw 'Expected 53 unique tools.' }
+    $manifestPath = Join-Path $PSScriptRoot '../Mcp/tools.json'
+    $expectedTools = @((Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json) | ForEach-Object { $_.name })
+    $actualTools = @($tools | ForEach-Object { $_.name })
+    if ($expectedTools.Count -eq 0 -or ($actualTools | Sort-Object -Unique).Count -ne $actualTools.Count -or
+        $actualTools.Count -ne $expectedTools.Count -or
+        (Compare-Object -ReferenceObject $expectedTools -DifferenceObject $actualTools -CaseSensitive)) {
+        throw 'MCP tools/list does not match the canonical tool manifest.'
+    }
     if ((Rpc 'tools/call' @{name='new_image';arguments=@{width=0;height=32}}).error.code -ne -32602) {
         throw 'Invalid dimensions passed schema validation.'
     }
