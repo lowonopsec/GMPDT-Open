@@ -215,6 +215,7 @@ public sealed partial class MainWindow
             }),
             SettingsDescription("Change or reset shortcuts for editor commands and tools."),
             SettingsAction("Keyboard Shortcuts…", () => ShowEditorShortcutsAsync(owner)),
+            BuildCompactEditorChromeSetting(owner),
             BuildSmoothZoomSetting(owner));
     }
 

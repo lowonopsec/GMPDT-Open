@@ -13,7 +13,7 @@ public sealed partial class MainWindow
     {
         if (!string.IsNullOrWhiteSpace(neighborPreference))
             smoothZoomPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(neighborPreference)), "smooth-zoom.txt");
-        view.SmoothZoom = SmoothZoomPreference.Load(smoothZoomPath);
+        view.SmoothZoom = EditorOptInPreference.Load(smoothZoomPath);
         view.AnimatedZoomChanged += SyncZoom;
     }
 
@@ -26,7 +26,7 @@ public sealed partial class MainWindow
             bool enabled = check.IsChecked == true;
             try
             {
-                SmoothZoomPreference.Save(smoothZoomPath, enabled);
+                EditorOptInPreference.Save(smoothZoomPath, enabled);
                 view.SmoothZoom = enabled;
             }
             catch (Exception error) when (EditorThemePreferences.IsFileError(error))
@@ -39,7 +39,7 @@ public sealed partial class MainWindow
     }
 }
 
-internal static class SmoothZoomPreference
+internal static class EditorOptInPreference
 {
     internal static bool Load(string path)
     {

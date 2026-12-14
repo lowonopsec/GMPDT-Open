@@ -59,11 +59,11 @@ public sealed class SmoothZoomTests
         var path = Path.Combine(dir.FullName, "smooth-zoom.txt");
         try
         {
-            Assert.False(SmoothZoomPreference.Load(path));
-            SmoothZoomPreference.Save(path, true);
-            Assert.True(SmoothZoomPreference.Load(path));
-            SmoothZoomPreference.Save(path, false);
-            Assert.False(SmoothZoomPreference.Load(path));
+            Assert.False(EditorOptInPreference.Load(path));
+            EditorOptInPreference.Save(path, true);
+            Assert.True(EditorOptInPreference.Load(path));
+            EditorOptInPreference.Save(path, false);
+            Assert.False(EditorOptInPreference.Load(path));
         }
         finally { File.Delete(path); dir.Delete(); }
     }

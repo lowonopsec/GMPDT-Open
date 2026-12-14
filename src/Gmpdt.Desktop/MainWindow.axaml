@@ -29,6 +29,30 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
+    <!-- Only the two main chrome rows get denser. Menus, tool controls and
+         panel buttons elsewhere retain their usual metrics. -->
+    <Style Selector="Menu#EditorMenu">
+      <Setter Property="Padding" Value="6,2" />
+    </Style>
+    <Style Selector="Menu#EditorMenu.compactChrome">
+      <Setter Property="Height" Value="23" />
+      <Setter Property="Padding" Value="4,0" />
+    </Style>
+    <Style Selector="Menu#EditorMenu.compactChrome > MenuItem">
+      <Setter Property="Height" Value="23" />
+      <Setter Property="MinHeight" Value="23" />
+      <Setter Property="Padding" Value="9,0" />
+    </Style>
+    <Style Selector="Border#EditorActionBar">
+      <Setter Property="Height" Value="33" />
+    </Style>
+    <Style Selector="Border#EditorActionBar.compactChrome">
+      <Setter Property="Height" Value="31" />
+    </Style>
+    <Style Selector="Border#EditorActionBar.compactChrome Button.workspaceAction">
+      <Setter Property="Width" Value="29" />
+      <Setter Property="Height" Value="27" />
+    </Style>
     <Style Selector="Button.workspaceAction:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource GmpdtThemeRaised}" />
     </Style>
@@ -127,7 +151,7 @@
     </Style>
   </Window.Styles>
   <DockPanel>
-    <Menu x:Name="EditorMenu" DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeWindow}" Padding="6,2">
+    <Menu x:Name="EditorMenu" DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeWindow}">
       <MenuItem Header="_File">
         <MenuItem Header="_New…" InputGesture="Ctrl+N" Click="OnNew" />
         <MenuItem Header="_Open…" InputGesture="Ctrl+O" Click="OnOpen" />
@@ -264,7 +288,7 @@
       </MenuItem>
     </Menu>
 
-    <Border DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeSurface}" Height="33" Padding="5,0"
+    <Border x:Name="EditorActionBar" DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeSurface}" Padding="5,0"
             BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="0,0,0,1">
       <StackPanel x:Name="ActionStrip" Orientation="Horizontal" VerticalAlignment="Center">
         <Button Classes="workspaceAction" Tag="New" Click="OnNew" />

@@ -42,7 +42,8 @@ arrow keys to pick a result, then press **Enter**.
 Open **Settings** from the top bar. Pick a category on the left, then adjust
 its options on the right:
 
-- **User Interface:** choose a **Theme preset** and click **Apply Theme**, customize colors, or edit keyboard shortcuts.
+- **User Interface:** choose a **Theme preset** and click **Apply Theme**, customize colors, or edit keyboard shortcuts. Turn on **Compact menu and toolbar** for tighter spacing across the top two rows
+  without changing the rest of the workspace.
 - **Pen & Tablet:** control how pen pressure changes brush size and opacity.
 - **Graphics:** open graphics diagnostics for the interface and effects.
 - **Updates:** check for an update, view the last result, or turn startup checks off.

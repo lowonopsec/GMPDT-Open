@@ -99,6 +99,7 @@ namespace PaintClone
             view = this.FindControl<DocumentView>("View");
             InitializeCanvasSurround(canvasSurroundPreferencePath);
             InitializeSmoothZoom(canvasSurroundPreferencePath);
+            InitializeCompactEditorChrome(canvasSurroundPreferencePath);
             InitializeSoloLayerView();
             InitializeDraftLayers();
             view.RenderRulerGuide = DrawRulerGuide;
