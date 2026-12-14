@@ -41,9 +41,8 @@ original arrangement.
 - Under **Studio → Arrange Panels**, swap Tools and Inspector, reorder **History**,
   **Layers**, and **Colors**, or float a panel into its own window. Closing a
   floating panel docks the actual panel again, without changing the document.
-- Use **Studio → Restore Default Layout → Save Layout** to save a named setup.
-  Apply it from the same submenu, or choose **Manage Layouts** to rename or
-  delete it. **Restore Defaults** returns to the original arrangement.
+- Choose **Studio → Workspace Layouts → Manage Layouts…** to rename or delete
+  a saved setup.
 - For a Layers-only sidebar, choose **Studio → Arrange Panels → History →
   Show Panel** to uncheck it; do the same for Colors. Hidden panes don't leave
   gaps. If you hide all three, the sidebar and its divider disappear. A hidden
@@ -78,18 +77,22 @@ original arrangement.
 
 ## Recover work without replacing the original
 
-1. Choose **Settings → Recovery → Auto-save Recovery Copies** if you want periodic
-   local copies. Use **File → Recovery → Save Recovery Copy Now** to create one on demand.
-2. If a session was interrupted, choose **File → Recovery → Browse Recovery Copies** and open the
-   desired copy. The recovered image opens in its own unsaved tab; the source
-   file path is not inherited.
-3. Inspect the restored image, then use **File → Save As** to name a new working
-   file. Recovery only captures committed revisions and keeps a limited number
-   of copies. It does not preserve pending previews, undo history, selection
-   state, or existing timelapse frames.
+1. **After an interruption:** choose **File → Recovery → Browse Recovery Copies…**.
+   Select a copy by name and timestamp, then click **Open Recovered Copy**.
+   It opens as a new unsaved tab, without the original file path.
+2. **Save the recovered work:** inspect the restored layers and use **File →
+   Save As** to give the copy a new name. Use **GMPDT Project (.gmpdt)** for your
+   working file. Recovery restores committed artwork, not pending previews,
+   selections, previous undo steps, or recorded timelapse frames.
+3. **Set up future recovery:** opt in under **Settings → Recovery →
+   Auto-save Recovery Copies**. For an immediate copy of a regular raster tab,
+   choose **File → Recovery → Save Recovery Copy Now**, even with auto-save off.
 
-See [recovery limits and retention](../RECOVERY.md). Keep normal saves even with
-recovery enabled.
+If the list is empty, there may be no snapshot for that document: recovery is
+opt-in, copies expire, and very large documents can exceed its storage limits.
+**16-bit tabs are not covered.** Use **File → Save** to keep a `.gmp16` project.
+See [recovery limits and retention](../RECOVERY.md). Recovery does not replace
+normal saves.
 
 ## Connect a local assistant
 
@@ -126,7 +129,7 @@ covered separately in the [plug-in SDK guide](../PAINTCLONE-PLUGIN-SDK.md).
 | Symptom | Check |
 | --- | --- |
 | The menu from this guide isn't there | Verify that you are using the [latest unified release](https://github.com/lowonopsec/GMPDT-Open/releases/latest), not the archived WinForms editor. |
-| The Windows executable closes immediately | Extract the entire ZIP, then check that the x64 .NET 10 Runtime is available. |
+| The Windows executable closes immediately | Run the installer or extract the entire archive labeled **with .NET included** before starting GMPDT. See [launch troubleshooting](../LAUNCH-AND-UPDATES.md). |
 | Linux says it cannot open a display | Launch from a terminal in the graphical session, not a plain remote shell. Try the opt-in native Wayland launcher only from a Wayland session. |
 | Tablet strokes all look the same | Check **Settings → Pen & Tablet**, the per-brush override, and the backend. On Linux try the default X11/XWayland launcher first. Brush Lab's test pad can check how a preset responds without relying on physical pen events. |
 | A layer change doesn't show up | Confirm which tab and layer are active. Check visibility, opacity, mask, clipping, selection and Solo Active Layer. |

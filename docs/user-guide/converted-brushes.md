@@ -17,8 +17,8 @@ Advanced effects, spacing, and rotation may not match the source engine.
 GMPDT can also import [GIMP GBR brushes](brushes-and-inking.md#import-gimp-gbr-brushes),
 [Procreate brush tips with embedded shapes](brushes-and-inking.md#import-procreate-brushes-and-sets),
 [Clip Studio Paint SUT tips](brushes-and-inking.md#import-clip-studio-paint-brush-tips),
-and supported sampled Photoshop ABR tips directly from the brush panel's
-normal **Import** button. The converter does not support
+and [sampled Photoshop ABR tips](brushes-and-inking.md#import-photoshop-abr-tips)
+directly from the brush panel's normal **Import** button. The converter does not support
 ibisPaint. This path imports brushes into GMPDT, not the reverse.
 
 Import works locally, without sending your brushes to a service. PNGs must

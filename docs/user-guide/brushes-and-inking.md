@@ -442,7 +442,11 @@ This is a sampled-tip import, not a Clip Studio brush engine conversion. A brush
 
 In the **Brushes** pane, choose **Import** and pick a local `.abr`. Open **Custom** to find the imported tips; GMPDT selects the first. A duplicate name gets an **(import)** suffix. The original ABR and your existing brushes stay unchanged.
 
-This imports the **sampled tip shapes**, not the Photoshop brush engine. ABR versions 1, 2, 6.1, 6.2, 9.2, 10.1, and 10.2 support raw and PackBits-compressed 8- or 16-bit grayscale masks. Names and spacing are retained for legacy records when present. Modern samples use the filename and tip number. Computed brushes, descriptor-only brush presets, textures, and Photoshop dynamics are not transferred. Set pressure, flow, taper and other behavior with the brush pane's **Edit** button (Brush Lab) after selecting a tip.
+This imports the **sampled tip shapes**, not the Photoshop brush engine. ABR versions 1, 2, 6.1, 6.2, 9.2, 10.1, and 10.2 support raw and PackBits-compressed 8- or 16-bit grayscale masks. Names and spacing are retained for legacy records when present. For a modern ABR, a tip used by exactly one primary preset can take that preset's name. Otherwise, look for the filename and tip number. GMPDT recovers source spacing only when the matching primary presets agree. The stroke can still differ because GMPDT uses its own renderer and minimum distance between stamps.
+
+A brush labeled **(dual tip)** was found only as a secondary tip in the source presets. It paints as a standalone mask in GMPDT, not as the combined Photoshop stroke. Try a named primary tip first. To adjust a tip that feels too sparse or heavy, select it in **Custom**, open **Edit** (Brush Lab), and compare a few spacing and opacity settings on the test pad before saving.
+
+Computed brushes and descriptor-only presets do not import. Photoshop textures and dynamics do not transfer.
 
 GMPDT preserves mask proportions and averages larger tips onto its 256-pixel native grid. Each import is limited to 128 sampled tips, 64 MiB on disk, 4096 pixels per source side, and 32 megapixels across the set. A malformed or unsupported sampled tip rejects the batch rather than silently leaving a partial import.
 

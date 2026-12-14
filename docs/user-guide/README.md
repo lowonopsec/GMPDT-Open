@@ -48,7 +48,7 @@ its options on the right:
 - **Graphics:** open graphics diagnostics for the interface and effects.
 - **Updates:** check for an update, view the last result, or turn startup checks off.
 - **Recovery:** opt in to recovery copies for regular raster tabs. Use **File →
-  Recovery** to save or browse copies. For 16-bit tabs, use **File → Save** to
+  Recovery** to save or browse copies. See [how to recover work without replacing the original](workspace-and-automation.md#recover-work-without-replacing-the-original). For 16-bit tabs, use **File → Save** to
   keep a `.gmp16` project instead.
 - **Plugins:** manage installed effect plugins.
 - **Automation:** enable local MCP control for the current session only.
