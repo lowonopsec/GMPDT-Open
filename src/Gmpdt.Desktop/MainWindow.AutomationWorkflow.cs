@@ -19,6 +19,7 @@ namespace PaintClone
         internal bool TryExecuteAutomationWorkflow(string command, JsonElement args, out object result)
         {
             result = null;
+            if (TryExecuteAutomationComics(command, args, out result)) return true;
             switch (command)
             {
                 case "get_editor":

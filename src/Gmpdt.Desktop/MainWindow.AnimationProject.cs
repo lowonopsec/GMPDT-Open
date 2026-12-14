@@ -28,7 +28,7 @@ internal sealed partial class AnimationTimelineWindow
             MakeMenu("Import ▾", ("GIF…", ImportGif), ("APNG…", () => _ = ImportApngAsync())),
             MakeMenu("Export ▾", ("GIF…", ExportGif), ("APNG…", () => _ = ExportApngAsync()),
                 ("Video…", () => _ = ShowVideoExportAsync()))));
-        var onion = new CheckBox
+        var onion = onionToggle = new CheckBox
         {
             Content = "Onion skin",
             IsChecked = false,
@@ -367,12 +367,7 @@ public sealed partial class MainWindow
             }
 
             AnimationTimeline.SaveProject(path, timeline, overwrite: overwrite);
-            foreach (var cel in animationCels.Values.Where(IsOpenAnimationCel))
-            {
-                cel.Document.MarkSaved();
-                RefreshDocumentTab(documents.First(tab => tab.Document == cel.Document));
-            }
-            UpdateTitle();
+            MarkAnimationCelsSaved();
             return true;
         }
         catch (Exception error)
@@ -380,6 +375,16 @@ public sealed partial class MainWindow
             if (!windowClosed && dialogOwner.IsVisible) await Dialogs.Info(dialogOwner, errorTitle, error.Message);
             return false;
         }
+    }
+
+    private void MarkAnimationCelsSaved()
+    {
+        foreach (var cel in animationCels.Values.Where(IsOpenAnimationCel))
+        {
+            cel.Document.MarkSaved();
+            RefreshDocumentTab(documents.First(tab => tab.Document == cel.Document));
+        }
+        UpdateTitle();
     }
 
     internal async Task<bool> ConfirmAnimationTimelineCloseAsync(Window dialogOwner = null)

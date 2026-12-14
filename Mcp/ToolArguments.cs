@@ -60,6 +60,7 @@ internal static class ToolArguments
             "integer" => value.TryGetFiniteNumber(out var number) && Math.Truncate(number) == number,
             "number" => value.TryGetFiniteNumber(out _),
             "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+            "null" => value.ValueKind == JsonValueKind.Null,
             _ => false,
         });
 

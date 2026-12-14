@@ -120,7 +120,8 @@ public class McpBridgeParityTests
         JsonElement tools = listed.GetProperty("result").GetProperty("tools");
         string[] names = tools.EnumerateArray().Select(tool => tool.GetProperty("name").GetString()).ToArray();
 
-        Assert.Equal(53, names.Length);
+        Assert.Equal(64, names.Length);
+        Assert.Contains("add_screentone", names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
 
         string[] core =
@@ -133,8 +134,8 @@ public class McpBridgeParityTests
         JsonElement newImage = tools.EnumerateArray().Single(tool => tool.GetProperty("name").GetString() == "new_image");
         string[] required = newImage.GetProperty("inputSchema").GetProperty("required")
             .EnumerateArray().Select(value => value.GetString()).ToArray();
-        Assert.Contains("width", required);
-        Assert.Contains("height", required);
+        Assert.DoesNotContain("width", required);
+        Assert.DoesNotContain("height", required);
 
         JsonElement points = tools.EnumerateArray().Single(tool => tool.GetProperty("name").GetString() == "paint_stroke")
             .GetProperty("inputSchema").GetProperty("properties").GetProperty("points");

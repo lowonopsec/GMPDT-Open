@@ -23,6 +23,12 @@ internal static class ComicProject
     private sealed record Manifest(int Version, Page[] Pages);
 
     internal static void Save(string path, IReadOnlyList<Document> pages)
+        => SaveCore(path, pages, overwrite: true);
+
+    internal static void SaveNew(string path, IReadOnlyList<Document> pages)
+        => SaveCore(path, pages, overwrite: false);
+
+    private static void SaveCore(string path, IReadOnlyList<Document> pages, bool overwrite)
     {
         ArgumentNullException.ThrowIfNull(pages);
         var manifest = new Manifest(1, pages.Select(p => new Page(p.Name, p.W, p.H, p.Layers.Count, ComicPressLayout.Find(p))).ToArray());
@@ -51,7 +57,7 @@ internal static class ComicProject
                     input.CopyTo(output);
                 }
             }
-            File.Move(temporary, destination, overwrite: true);
+            File.Move(temporary, destination, overwrite);
         }
         finally
         {

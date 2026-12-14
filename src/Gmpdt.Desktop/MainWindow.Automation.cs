@@ -46,14 +46,13 @@ namespace PaintClone
                 "cancel_edit" or "set_placement" or "update_text" or "close_tab" or "select_tab" or
                 "new_image" or "open_image"))
                 throw new InvalidOperationException("Finish or cancel the pending canvas edit first.");
+            if (TryExecuteAutomationBrushMaterials(command, args, out var brushMaterialsResult)) return brushMaterialsResult;
+            if (TryExecuteAutomationBrushLab(command, args, out var brushLabResult)) return brushLabResult;
+            if (command == "comic_project") return AutomationComicProject(args);
+            if (command == "animation") return AutomationAnimation(args);
             if (command == "new_image")
             {
-                var created = new Document(Integer(args, "width", 1, 20000), Integer(args, "height", 1, 20000),
-                    !Boolean(args, "transparent", false));
-                created.Name = String(args, "name", "Untitled");
-                FinishPendingOperation();
-                AddDocument(created);
-                return new { name = created.Name, width = created.W, height = created.H };
+                return CreateAutomationImage(args);
             }
             if (command == "open_image")
             {
@@ -83,6 +82,7 @@ namespace PaintClone
                     if ((tab.Document.Dirty || (tab == activeTab && HasCanvasDraft)) && !Boolean(args, "discard", false))
                         throw new InvalidOperationException("Save the tab first or pass discard=true.");
                     if (tab == activeTab) CancelCanvasDraft();
+                    if (!Boolean(args, "discard", false)) CloseAnimationFrameDocument(tab.Document);
                     RemoveDocument(tab);
                 }
                 return new { ok = true };
@@ -91,6 +91,8 @@ namespace PaintClone
             if (doc == null) throw new InvalidOperationException("Open or create an image first.");
             if (command == "get_preview") return AutomationPreview(Integer(args, "maxSize", 32, 1600, 900));
 
+            if (TryExecuteAutomationComicsOutput(command, args, out var comicsOutput)) return comicsOutput;
+            if (command == "export_comic_print") return AutomationExportComicPrint(args);
             if (TryExecuteAutomationDraft(command, args, out var draftResult)) return draftResult;
 
             switch (command)
@@ -250,7 +252,21 @@ namespace PaintClone
             if (pointsElement.ValueKind != JsonValueKind.Array ||
                 pointsElement.GetArrayLength() is < 1 or > 10000)
                 throw new ArgumentException("Provide between 1 and 10,000 points.");
-            var points = pointsElement.EnumerateArray().Select(PositionOf).ToArray();
+            // Pressure is optional for backwards compatibility: older callers that
+            // send only x/y continue to produce their existing full-pressure stroke.
+            // If any sample supplies pressure, use the same user/preset pressure
+            // configuration as the native pen path and let omitted samples be 1.0.
+            var samples = pointsElement.EnumerateArray().Select(point =>
+            {
+                if (point.ValueKind != JsonValueKind.Object)
+                    throw new ArgumentException("Each point must be an object with x and y coordinates.");
+                float pressure = point.TryGetProperty("pressure", out var value)
+                    ? ReadPressure(value)
+                    : 1f;
+                return (Point: PositionOf(point), Pressure: pressure,
+                    HasPressure: point.TryGetProperty("pressure", out _));
+            }).ToArray();
+            bool hasPressure = samples.Any(sample => sample.HasPressure);
             float size = Number(args, "size", 0.25f, 500, (float)brushSize);
             int hardness = Integer(args, "hardness", 0, 100, (int)Math.Round(brushHardness));
             int spacing = Integer(args, "spacing", 1, 400, Math.Max(1, brushPreset.DefaultSpacing));
@@ -260,11 +276,20 @@ namespace PaintClone
             var options = new BrushPresetRaster.AutomationOptions(spacing, doc.Mask, erase, doc.Active.Settings.AlphaLock);
             var raster = new BrushPresetRaster(doc.Active.Bmp, doc.W, doc.H,
                 erase ? BrushPreset.Builtins[0] : brushPreset, color, secondary, size, hardness, 1, antialias,
-                automation: options);
-            foreach (var point in points) raster.Add(point);
+                automation: options, pressure: hasPressure ? penPressureSettings : default,
+                usePresetPressure: hasPressure);
+            foreach (var sample in samples) raster.Add(sample.Point, sample.Pressure);
             raster.Finish();
             if (raster.Modified) doc.Commit("Brush stroke", preserveLayerAlpha: false);
             return new { changed = raster.Modified };
+        }
+
+        private static float ReadPressure(JsonElement value)
+        {
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetSingle(out float pressure) ||
+                !float.IsFinite(pressure) || pressure < 0 || pressure > 1)
+                throw new ArgumentOutOfRangeException("pressure", "Point pressure must be a finite number from 0 to 1.");
+            return pressure;
         }
 
         private object AutomationGradient(JsonElement args)

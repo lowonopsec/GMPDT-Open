@@ -69,7 +69,7 @@
   },
   {
     "name": "new_image",
-    "description": "Create a new tab with a white or transparent canvas.",
+    "description": "Create a canvas by dimensions or editor preset, with optional custom color, DPI, and orientation.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -88,12 +88,45 @@
         },
         "transparent": {
           "type": "boolean"
+        },
+        "preset": {
+          "type": "string",
+          "enum": [
+            "Album cover / square (3K)",
+            "Illustration 3:4",
+            "Vertical 9:16",
+            "Wide header",
+            "Webcomic strip",
+            "A4",
+            "A5",
+            "Manga B4 (JIS)",
+            "Manga B5 (JIS)",
+            "Japanese postcard",
+            "US Letter",
+            "HD widescreen",
+            "HD portrait",
+            "Square loop",
+            "Pixel sprite"
+          ]
+        },
+        "orientation": {
+          "type": "string",
+          "enum": [
+            "portrait",
+            "landscape"
+          ]
+        },
+        "background": {
+          "type": "string",
+          "pattern": "^#?[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+        },
+        "dpi": {
+          "type": "integer",
+          "minimum": 72,
+          "maximum": 1200
         }
       },
-      "required": [
-        "width",
-        "height"
-      ],
+      "required": [],
       "additionalProperties": false
     },
     "annotations": {
@@ -558,6 +591,12 @@
                 "type": "number",
                 "minimum": -20000,
                 "maximum": 20000
+              },
+              "pressure": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Optional pen pressure. Omission uses full pressure."
               }
             },
             "required": [
@@ -1704,6 +1743,863 @@
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "add_screentone",
+    "description": "Add an undoable dot screentone layer using the current selection.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string",
+          "pattern": "^#?[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+        },
+        "spacing": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 128,
+          "default": 12
+        },
+        "dotSizePercent": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 100,
+          "default": 40
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "comic_page",
+    "description": "Create a comic page from an editor preset with an initial editable panel grid.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "template": {
+          "type": "string",
+          "enum": [
+            "a5_300dpi",
+            "us_comic_300dpi",
+            "web_portrait"
+          ],
+          "default": "a5_300dpi"
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "default": 3
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "default": 2
+        },
+        "margin": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 400,
+          "default": 55
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "comic_panel_layout",
+    "description": "Preview, commit, or cancel a panel division on the active page. Commit only on the same document.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "preview",
+            "commit",
+            "cancel"
+          ]
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "side_by_side",
+            "top_to_bottom"
+          ],
+          "default": "side_by_side"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 12,
+          "default": 2
+        },
+        "gutter": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 250,
+          "default": 12
+        },
+        "border": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "default": 4
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "manuscript_guides",
+    "description": "Toggle screen-only manuscript guides or pass enabled for an explicit setting.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_brush_settings",
+    "description": "Inspect the active or named brush preset and its editable settings.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "update_brush_settings",
+    "description": "Save changed settings to a custom brush, or create a custom copy of a factory brush.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "settings": {
+          "type": "object",
+          "properties": {
+            "grain": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "scatter": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 3
+            },
+            "rotation": {
+              "type": "number",
+              "minimum": -360,
+              "maximum": 360
+            },
+            "rotationJitter": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 360
+            },
+            "textureScale": {
+              "type": "number",
+              "minimum": 0.2,
+              "maximum": 20
+            },
+            "wetMix": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "taper": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "stabilization": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.95
+            },
+            "defaultSize": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 500
+            },
+            "defaultHardness": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 100
+            },
+            "defaultSpacing": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 400
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "followStroke": {
+              "type": "boolean"
+            },
+            "dualColor": {
+              "type": "boolean"
+            },
+            "advanced": {
+              "type": "object",
+              "properties": {
+                "minimumWidth": {
+                  "type": "number",
+                  "minimum": 0.01,
+                  "maximum": 1
+                },
+                "minimumOpacity": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "flow": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "endTaper": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "endTaperLength": {
+                  "type": "number",
+                  "minimum": 0.25,
+                  "maximum": 12
+                },
+                "speedWidth": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                },
+                "speedOpacity": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                },
+                "speedSpacing": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                },
+                "scatterSize": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 2
+                },
+                "scatterSizeJitter": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "outline": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 0.95
+                },
+                "hueJitter": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 180
+                },
+                "ribbonRepeatScale": {
+                  "type": "number",
+                  "minimum": 0.25,
+                  "maximum": 4
+                },
+                "ribbonHue": {
+                  "type": "number",
+                  "minimum": -180,
+                  "maximum": 180
+                },
+                "ribbonHueVariation": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 180
+                },
+                "pressureSize": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "pressureOpacity": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "pressureCurve": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0.25,
+                  "maximum": 4
+                },
+                "nonOverlappingStipple": {
+                  "type": "boolean"
+                },
+                "repeatRibbon": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false,
+              "minProperties": 1
+            }
+          },
+          "additionalProperties": false,
+          "minProperties": 1
+        }
+      },
+      "required": [
+        "settings"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "animation",
+    "description": "Manage the layered animation timeline (not timelapse). status lists zero-based frames. capture appends the canvas; blank appends a transparent cel and opens it (optional delayMs, default 100). edit opens a cel for ordinary drawing commands. replace uses the canvas, duplicate inserts after index, move inserts at to, duration sets delayMs. Save before replacing or deleting a modified cel or opening another project. save/open .gmpanim; import appends GIF/APNG; export .gif/.apng/.png. Use absolute local paths; never overwrites. onion configures ghosts; play/pause control preview. animate_effect appends editable keyframes from the current canvas or frame index: use a built-in effect id from list_effects, start/end, frameCount, optional delayMs, easing and parameterIndex (-1 = strength 0\u2013100 by default, otherwise numeric parameter index).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "status",
+            "capture",
+            "blank",
+            "edit",
+            "replace",
+            "duplicate",
+            "move",
+            "duration",
+            "delete",
+            "save",
+            "open",
+            "import",
+            "export",
+            "onion",
+            "play",
+            "pause",
+            "animate_effect"
+          ]
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 239
+        },
+        "to": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 239
+        },
+        "delayMs": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 60000
+        },
+        "path": {
+          "type": "string"
+        },
+        "opacityPercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "previous": {
+          "type": "boolean"
+        },
+        "next": {
+          "type": "boolean"
+        },
+        "firstFrame": {
+          "type": "boolean"
+        },
+        "removeWhite": {
+          "type": "boolean"
+        },
+        "previousTint": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "nextTint": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "firstTint": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "effect": {
+          "type": "string"
+        },
+        "parameterIndex": {
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 512
+        },
+        "frameCount": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 240
+        },
+        "easing": {
+          "type": "string",
+          "enum": [
+            "linear",
+            "smoothstep"
+          ]
+        },
+        "start": {
+          "type": "number",
+          "minimum": -1000000000000000.0,
+          "maximum": 1000000000000000.0
+        },
+        "end": {
+          "type": "number",
+          "minimum": -1000000000000000.0,
+          "maximum": 1000000000000000.0
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "status"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "capture"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "blank"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "edit"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "index"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "replace"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "index"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "duplicate"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "index"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "move"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "index",
+            "to"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "duration"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "index",
+            "delayMs"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "delete"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "index"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "save"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "path"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "open"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "path"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "import"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "path"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "export"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "path"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "onion"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "enabled"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "play"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "pause"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "animate_effect"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "effect",
+            "start",
+            "end",
+            "frameCount"
+          ]
+        }
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "load_brush_pack",
+    "description": "Import a local GMPDT data-only brush pack as new presets. Preserves existing names on collisions.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "copy_brush_materials",
+    "description": "Copy validated tip, material layers, or paper texture from an installed preset into a new custom copy of the current brush.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sourceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "components": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "enum": [
+              "tip",
+              "materials",
+              "paper"
+            ]
+          }
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "sourceName"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "comic_project",
+    "description": "List open comic pages, arrange open image tabs in reading order, save a new native .gmpcomic snapshot, or open a project by adding its pages as tabs. Existing output files are never overwritten and existing tabs are never removed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "organize",
+            "save",
+            "open"
+          ]
+        },
+        "tabs": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 128,
+          "description": "Open-tab indexes in reading order; required for organize and save."
+        },
+        "path": {
+          "type": "string",
+          "description": "Local .gmpcomic path; required for open and save. Save refuses an existing path."
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "export_comic_print",
+    "description": "Export a DPI-tagged PNG of the active comic page with trim, canvas bleed, or safe bounds.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string",
+          "enum": [
+            "canvas",
+            "trim",
+            "safe"
+          ],
+          "default": "trim"
+        },
+        "dpi": {
+          "type": "integer",
+          "minimum": 36,
+          "maximum": 2400
+        },
+        "overwrite": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
       "openWorldHint": false
     }
   }

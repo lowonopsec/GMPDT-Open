@@ -90,6 +90,24 @@ namespace PaintClone
                     result = new { name = brushPreset.Name, hasTip = brushPreset.Tip != null };
                     return true;
                 }
+                case "load_brush_pack":
+                {
+                    string path = LocalPath(args);
+                    // Route through the editor's bounded, data-only pack validator. ImportPack
+                    // always creates uniquely named copies on collisions; it never replaces a
+                    // user's existing presets. Do not accept arbitrary archives or execute code.
+                    var previous = CustomBrushPresets.Select(brush => brush.Name)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    int count;
+                    try { count = ImportBrushPack(path); }
+                    catch (Exception error) when (CustomBrushLibrary.IsBrushFileError(error))
+                    { throw new ArgumentException(error.Message); }
+                    var imported = CustomBrushPresets.Where(brush => !previous.Contains(brush.Name))
+                        .OrderBy(brush => brush.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+                    if (imported.Length > 0) SelectCustomBrushPreset(imported[0]);
+                    result = new { count, activeName = brushPreset?.Name, importedNames = imported.Select(brush => brush.Name).ToArray() };
+                    return true;
+                }
                 case "list_brushes":
                 {
                     var custom = CustomBrushPresets;

@@ -224,6 +224,40 @@ public sealed class AutomationLibraryParityTests
     }
 
     [AvaloniaFact]
+    public void Load_Brush_Pack_Uses_Validated_Importer_And_Never_Replaces_Name_Collisions()
+    {
+        using var temp = new TempFolder();
+        using var session = new Session(temp.Palettes, temp.Brushes);
+        var window = session.Window;
+
+        // Produce a real, versioned data-only GMPDT brush pack through the same exporter as
+        // the UI. The target already has a preset with the same name, so import must copy it.
+        var source = new CustomBrushLibrary(Path.Combine(temp.Root, "source"));
+        source.Save(new BrushPreset("Round", DefaultSize: 17, DefaultHardness: 63));
+        source.Save(new BrushPreset("Pack Pencil", DefaultSize: 4, DefaultHardness: 88));
+        string pack = temp.At("test.gmpdtbrushes");
+        BrushCatalog.ExportPack(source, pack);
+        window.CustomBrushStore.Save(new BrushPreset("Round", DefaultSize: 5, DefaultHardness: 100));
+        window.ReloadCustomBrushLibrary();
+
+        var loaded = Library(window, "load_brush_pack", new { path = pack });
+        Assert.Equal(2, loaded.GetProperty("count").GetInt32());
+        Assert.Equal(2, loaded.GetProperty("importedNames").GetArrayLength());
+        Assert.Contains("Round (import)", loaded.GetProperty("importedNames").EnumerateArray().Select(item => item.GetString()));
+        Assert.Contains("Pack Pencil", loaded.GetProperty("importedNames").EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal("Pack Pencil", window.CurrentBrush.Name);
+        Assert.Equal(5f, window.CustomBrushPresets.Single(item => item.Name == "Round").DefaultSize);
+        Assert.Equal(17f, window.CustomBrushPresets.Single(item => item.Name == "Round (import)").DefaultSize);
+
+        string invalid = temp.At("invalid.gmpdtbrushes");
+        File.WriteAllText(invalid, "{} ");
+        int before = window.CustomBrushPresets.Count;
+        Assert.Throws<ArgumentException>(() =>
+            window.TryExecuteAutomationLibraries("load_brush_pack", Args(new { path = invalid }), out _));
+        Assert.Equal(before, window.CustomBrushPresets.Count);
+    }
+
+    [AvaloniaFact]
     public void Use_Swatch_Drives_Committed_Pixels_And_Undo_Restores_Them()
     {
         using var temp = new TempFolder();

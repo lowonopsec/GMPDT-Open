@@ -13,7 +13,7 @@ dotnet build Mcp/PaintClone.Mcp.csproj -c Release
 dotnet Mcp/bin/Release/net10.0/GMPDT.Mcp.dll --pid 12345 call get_state # replace 12345 with the editor PID
 ```
 
-The bridge publishes the canonical 53-tool schema, and Avalonia routes all 53 commands.
+The bridge publishes the canonical tool schema, and Avalonia routes the commands listed below.
 `detect_plugins` uses the same trusted refresh as the desktop plugin manager; it does not install or
 authorize packages. Routing is not a guarantee of option-level parity with WinForms. See [the port's implemented subset](LINUX-PORT.md#known-limitations) and
 [parity ledger](WINFORMS-PARITY.md). In particular, `get_preview` renders the **committed** composite;
@@ -84,7 +84,7 @@ current angle, or pass 0 to reset it.
 | `get_state` | — | Read tabs, active tool, layers, pending canvas edit, and undo history. |
 | `get_preview` | — | Render the committed composite to a PNG image for visual inspection. |
 | `sample_pixel` | x, y | Read a committed pixel as #AARRGGBB. Coordinates are image pixels. |
-| `new_image` | width, height | Create a new tab with a white or transparent canvas. |
+| `new_image` | dimensions or preset | Open an editor preset or explicit canvas size, with optional background, DPI, and orientation. |
 | `open_image` | path | Open a local image, OpenRaster, or supported layered 8-bit RGB PSD file in a new tab. |
 | `select_tab` | index | Activate a tab using its zero-based index. |
 | `close_tab` | index | Close a tab without prompting. Dirty or pending work requires discard=true. |
@@ -134,3 +134,14 @@ current angle, or pass 0 to reset it.
 | `edit_image` | action | Resize the image with a choice of resampling, crop to a selection, flip, rotate, or flatten. |
 | `edit_layers` | action | Operate on the active layer. Changes are undoable. |
 | `timelapse` | action | Inspect, record, pause, or export the active document timelapse as an animated GIF. |
+| `add_screentone` | — | Add a dot screentone layer, clipped to the current selection. Optionally set `color`, `spacing`, and `dotSizePercent`. |
+| `comic_page` | — | Create an A5, US comic, or web portrait page with an editable panel grid. |
+| `comic_panel_layout` | action | Preview, commit, or cancel a panel split on the same document. Commit adds one undo step. |
+| `manuscript_guides` | — | Set or toggle the screen-only manuscript guides. |
+| `get_brush_settings` | — | Inspect editable settings for the active or named preset. |
+| `update_brush_settings` | settings | Save a settings patch. Factory brushes become custom copies; custom brushes update in place. |
+| `load_brush_pack` | path | Import a local GMPDT brush pack as new custom presets without replacing existing ones. |
+| `animation` | action | Inspect and edit the timeline, manage editable projects, animate built-in effects, or export GIF/APNG. See the schema for per-action arguments. |
+| `copy_brush_materials` | sourceName | Copy selected material components from an installed brush to a new custom preset. |
+| `comic_project` | action | List or organize pages, save a new native comic project, or open pages without closing existing tabs. |
+| `export_comic_print` | path | Export a DPI-tagged PNG of the trim, full canvas, or safe area; overwrite is off by default. |
