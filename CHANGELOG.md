@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.0
+
+- Generate a Line Boil loop from the active canvas or a timeline frame.
+- Shift-click an effect to apply its defaults while keeping the menu open. Compact menu and toolbar is available in Settings.
+- Local MCP expands to 66 tools, with rotation, multi-stop gradient drafts, Brush Lab controls, comics, and animation.
+- MCP can export MP4/WebM with local FFmpeg and animate plug-ins already approved and enabled in the editor.
+- The user guide explains brush import fidelity and recovery without overwriting the original.
+
 ## 2.1.3
 
 - Improve fit-to-window zoom and brush responsiveness on very large canvases with a reduced-resolution render cache. Smaller views keep the existing rendering path.
