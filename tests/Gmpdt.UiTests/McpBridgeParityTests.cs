@@ -120,7 +120,7 @@ public class McpBridgeParityTests
         JsonElement tools = listed.GetProperty("result").GetProperty("tools");
         string[] names = tools.EnumerateArray().Select(tool => tool.GetProperty("name").GetString()).ToArray();
 
-        Assert.Equal(64, names.Length);
+        Assert.Equal(66, names.Length);
         Assert.Contains("add_screentone", names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
 

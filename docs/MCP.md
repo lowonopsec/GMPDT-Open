@@ -67,6 +67,23 @@ For rotation, `degrees` is an absolute clockwise angle around the center of the
 unrotated bounds, from -360 to 360. In `set_placement`, omit it to preserve the
 current angle, or pass 0 to reset it.
 
+### Timeline add-ons and Brush Lab assets
+
+- **Plug-in effects:** `animate_effect` accepts a plug-in effect ID from
+  `list_effects` only with `plugin: true`. The plug-in must already be approved
+  and enabled in the editor. The call never installs or approves a plug-in.
+- **Line Boil:** `animation` with `action: "line_boil"` appends a loop from the
+  active canvas or an explicit timeline `index`. Adjust `count`, `fps`, `amount`,
+  `wavelength`, `seed`, or `outline`; the desktop frame and pixel caps also apply.
+- **MP4/WebM:** `action: "export_video"` takes a local `path` and optional
+  `audioPath`. It uses FFmpeg from PATH, does not accept an executable path,
+  and refuses overwrites unless approved in the call. Poll `video_status` or
+  request `video_cancel` with the returned `jobId`.
+- **Brush Lab:** `brush_lab_assets` inspects or edits tip, material stack, and
+  paper texture. It protects factory presets by saving custom copies. Request a
+  separate copy with `saveAs`; an export does not overwrite by default.
+  `preview_brush` returns the desktop brush swatch or a disposable pressure-aware test pad without editing artwork.
+
 ## Protocol, errors and trust
 
 - UTF-8 and one JSON-RPC message per line on stdin and stdout. The bridge advertises MCP versions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05, preferring the requested advertised version. Use `initialize`, `notifications/initialized`, and then `tools/list`.
@@ -145,3 +162,5 @@ current angle, or pass 0 to reset it.
 | `copy_brush_materials` | sourceName | Copy selected material components from an installed brush to a new custom preset. |
 | `comic_project` | action | List or organize pages, save a new native comic project, or open pages without closing existing tabs. |
 | `export_comic_print` | path | Export a DPI-tagged PNG of the trim, full canvas, or safe area; overwrite is off by default. |
+| `brush_lab_assets` | action | Inspect, import, edit or export the active or named brush’s assets. |
+| `preview_brush` | — | Return the desktop preview swatch for the active or named brush. |

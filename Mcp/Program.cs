@@ -134,7 +134,7 @@ static class Program
                 return ToolResult(id, result.GetProperty("error").GetString()!, true);
 
             var value = result.GetProperty("value");
-            if (name == "get_preview")
+            if (name is "get_preview" or "preview_brush")
                 return Reply(id, new
                 {
                     content = new[]

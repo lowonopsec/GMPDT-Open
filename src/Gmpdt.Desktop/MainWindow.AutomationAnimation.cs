@@ -51,6 +51,7 @@ public sealed partial class MainWindow
         switch (action)
         {
             case "status": return AnimationReport(-1, null);
+            case "export_video": return BeginAutomationVideoExport(args);
             case "pause":
                 animationTimelineWindow?.PausePreview();
                 return AnimationReport(selected, null);
@@ -70,6 +71,7 @@ public sealed partial class MainWindow
                 selected = Integer(args, "index", 0, timeline.Count - 1);
                 break;
             case "animate_effect": return AppendAutomationTween(args);
+            case "line_boil": return AppendAutomationLineBoil(args);
             case "capture": case "blank": case "play": break;
             default: throw new ArgumentException("Unknown animation action.");
         }
@@ -154,12 +156,21 @@ public sealed partial class MainWindow
             "smoothstep" => EffectTweenEasing.SmoothStep,
             _ => throw new ArgumentException("Use linear or smoothstep easing.")
         };
-        // Plugin=false is intentional. ValidateSaved verifies the resolved effect
-        // is a built-in before anything can render or mutate a cel.
-        var settings = new EffectTweenSettings(String(args, "effect"), args.GetProperty("start").GetDouble(),
+        // The caller's explicit plugin flag is the only MCP path to a plugin effect.
+        string effectKey = String(args, "effect");
+        bool allowPlugin = Boolean(args, "plugin", false);
+        // PluginHost exposes only packages already enabled against the reviewed digest.
+        // This command never refreshes, discovers, installs, or approves plugins. Require
+        // a per-call opt-in so MCP cannot execute plugin code accidentally by name alone.
+        var effect = Fx.FindEffect(effectKey);
+        if (effect?.PluginEffectId != null && !allowPlugin)
+            throw new InvalidOperationException("This is a plug-in effect. Pass plugin=true to run this already-enabled, approved effect.");
+        if (allowPlugin && effect?.PluginEffectId == null)
+            throw new ArgumentException("plugin=true requires an effect key from the enabled plug-in catalog.");
+        var settings = new EffectTweenSettings(effectKey, args.GetProperty("start").GetDouble(),
             args.GetProperty("end").GetDouble(), easing, Integer(args, "frameCount", 2, AnimationTimeline.MaxFrames),
             Integer(args, "delayMs", AnimationTimeline.MinimumDelay, AnimationTimeline.MaximumDelay, AnimationTimeline.DefaultDelay),
-            Integer(args, "parameterIndex", -1, 512, EffectTweenSettings.Strength));
+            Integer(args, "parameterIndex", -1, 512, EffectTweenSettings.Strength), Plugin: allowPlugin);
         settings.ValidateSaved();
         int width = sourceIndex < 0 ? doc.W : AnimationFrames[sourceIndex].Image.Width;
         int height = sourceIndex < 0 ? doc.H : AnimationFrames[sourceIndex].Image.Height;

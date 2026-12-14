@@ -32,6 +32,14 @@ namespace PaintClone
             if (args.ValueKind != JsonValueKind.Object) throw new ArgumentException("Arguments must be an object.");
             if (command == "get_state") return AutomationState();
             if (command == "list_effects") return AutomationEffects(args);
+            // Read or cancel an existing export even if the user started an unrelated draft.
+            if (command == "animation" && args.TryGetProperty("action", out var videoAction) &&
+                videoAction.ValueKind == JsonValueKind.String)
+            {
+                string requested = videoAction.GetString().ToLowerInvariant();
+                if (requested is "video_status" or "video_cancel")
+                    return AutomationVideoControl(args, requested == "video_cancel");
+            }
             if (tabDialogOpen) throw new InvalidOperationException("Finish the open close confirmation first.");
             if (ActivePrecisionPane != null && command is not ("new_image" or "open_image" or "select_tab"))
                 throw new NotSupportedException("The active document uses 16-bit precision. These automation commands only edit ordinary 8-bit tabs.");
@@ -47,6 +55,7 @@ namespace PaintClone
                 "new_image" or "open_image"))
                 throw new InvalidOperationException("Finish or cancel the pending canvas edit first.");
             if (TryExecuteAutomationBrushMaterials(command, args, out var brushMaterialsResult)) return brushMaterialsResult;
+            if (TryExecuteAutomationBrushAssets(command, args, out var brushAssetResult)) return brushAssetResult;
             if (TryExecuteAutomationBrushLab(command, args, out var brushLabResult)) return brushLabResult;
             if (command == "comic_project") return AutomationComicProject(args);
             if (command == "animation") return AutomationAnimation(args);
