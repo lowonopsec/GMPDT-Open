@@ -378,6 +378,7 @@ namespace PaintClone
                 MakeButton("Edit selected frame", EditSelectedFrame),
                 MakeButton("Capture canvas", CaptureFrame),
                 MakeButton("Animate effect…", () => _ = AnimateEffectAsync()),
+                MakeButton("Line boil…", () => _ = OpenLineBoilAsync()),
                 MakeMenu("Manage ▾",
                     ("Replace frame", ReplaceFrame), ("Remove frame", RemoveFrame), ("Duplicate frame", DuplicateFrame),
                     ("Move earlier", () => MoveFrame(-1)), ("Move later", () => MoveFrame(1)))));

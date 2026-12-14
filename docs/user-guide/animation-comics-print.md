@@ -43,6 +43,18 @@ The timeline is for frames you deliberately create and time. A *cel* is the artw
 
 Moving, removing, painting into, replacing, or inserting a duplicate between individual effect frames turns that clip into ordinary frames. To preserve the editable keyframes, change them in the effect dialog instead. One parameter is animated at a time; other settings stay at their defaults. Plug-in clips keep their rendered frames when the plug-in is unavailable, but require the enabled plug-in to regenerate. Animation projects with editable effect clips require a build that supports the newer project version. GIF and APNG files contain rendered frames only.
 
+### Give a still drawing a hand-drawn loop
+
+1. Open **Animation Timeline → Line boil…**. It uses the selected frame, or the active
+   canvas composite if no frame is selected. Start with an empty timeline for a loop
+   with no extra still frame.
+2. Try **3 frames at 8 FPS**. Increase **Wobble** for more movement, lower **Spacing**
+   for tighter ripples, or change **Seed** for a different variation. Leave **Favor
+   outlines** enabled to keep flat areas still. Toggle **Play loop preview** to pause.
+3. Click **Add frames**. GMPDT appends ordinary animation frames without editing
+   the original. Save the timeline as **.gmpanim** or export **APNG** to preserve
+   soft transparent edges.
+
 ### Record a drawing process instead
 
 1. Turn on **Animation → Record Timelapse** before drawing. It records edits
