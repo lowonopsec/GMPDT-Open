@@ -285,6 +285,11 @@ already enabled plug-ins. The original effects and adjustment menus still work.
 
 To work with a native 16-bit document, use the [precision tab's own controls](../HIGH-BIT-DEPTH.md).
 
+Hold **Shift** while clicking a built-in effect in the **Effects** or
+**Adjustments** menu to apply its default settings without opening a dialog.
+The menu stays open so you can apply another effect. Each successful effect
+is a separate undo step. Commands that open their own tools still open normally.
+
 ## Reuse a nondestructive effect recipe
 
 1. On an ordinary raster document, choose the layer you want to change, then

@@ -236,6 +236,19 @@ namespace PaintClone
         {
             var item = new MenuItem { Header = effect.Name, Icon = OriginalMenuIcon(EditorIcons.ForEffect(effect.Name)) };
             item.Click += async (_, _) => await ApplyEffect(effect);
+            if (effect.Run != null && effect.Special == null)
+            {
+                ToolTip.SetTip(item, "Shift+click to apply defaults and keep the menu open.");
+                // Intercept the input before Avalonia's menu handler dispatches Click
+                // and closes the menu. Normal clicks still use the default behavior.
+                item.AddHandler(PointerReleasedEvent, async (_, e) =>
+                {
+                    if (e.InitialPressMouseButton != MouseButton.Left ||
+                        e.KeyModifiers != KeyModifiers.Shift || activeTab == null) return;
+                    e.Handled = true;
+                    await QueueQuickEffectAsync(effect);
+                }, RoutingStrategies.Tunnel);
+            }
             return item;
         }
 

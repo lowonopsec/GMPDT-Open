@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -169,6 +170,62 @@ public class EffectRepeatParityTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(history, document.HI);
         Assert.True(baseline.SequenceEqual(Px.Get(document.Active.Bmp)));
+    }
+
+    [AvaloniaFact]
+    public void Shift_Click_Uses_Defaults_In_Click_Order_And_Leaves_The_Menu_Open()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var document = session.View.Document;
+        FillHorizontalGradient(document);
+        int history = document.HI;
+        int[] before = Px.Get(document.Active.Bmp);
+
+        var effects = window.FindControl<MenuItem>("EffectsMenu")!;
+        ClickMenuItem(effects);
+        var photo = effects.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Photo"));
+        ClickMenuItem(photo);
+        var vignette = FindEffectItem(photo, "Vignette");
+        var sharpen = FindEffectItem(photo, "Sharpen");
+
+        ClickMenuItem(vignette, RawInputModifiers.Shift);
+        Assert.True(effects.IsSubMenuOpen);
+        Assert.True(photo.IsSubMenuOpen);
+        ClickMenuItem(sharpen, RawInputModifiers.Shift);
+        PumpUntil(window, () => document.HI == history + 2);
+
+        Assert.True(effects.IsSubMenuOpen);
+        Assert.True(photo.IsSubMenuOpen);
+        Assert.Empty(window.OwnedWindows);
+        Assert.Equal("Vignette", document.Hist[history + 1].Name);
+        Assert.Equal("Sharpen", document.Hist[history + 2].Name);
+
+        var first = Fx.Effects.Single(effect => effect.Name == "Vignette");
+        var second = Fx.Effects.Single(effect => effect.Name == "Sharpen");
+        var afterFirst = first.Run(before, document.W, document.H, new double[] { 70, 100 });
+        var afterSecond = second.Run(afterFirst, document.W, document.H, new double[] { 5 });
+        Assert.True(afterSecond.SequenceEqual(Px.Get(document.Active.Bmp)));
+
+        ClickMenuItem(vignette);
+        PumpUntil(window, () => window.OwnedWindows.Any(dialog => dialog.Title == "Vignette"));
+        Assert.False(effects.IsSubMenuOpen);
+        Assert.Equal(history + 2, document.HI);
+        window.OwnedWindows.Single(dialog => dialog.Title == "Vignette").Close();
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(history + 1, document.HI);
+        Assert.True(afterFirst.SequenceEqual(Px.Get(document.Active.Bmp)));
+    }
+
+    private static void ClickMenuItem(MenuItem item, RawInputModifiers modifiers = RawInputModifiers.None)
+    {
+        Dispatcher.UIThread.RunJobs();
+        var root = TopLevel.GetTopLevel(item)!;
+        var pos = item.TranslatePoint(new Avalonia.Point(item.Bounds.Width / 2, item.Bounds.Height / 2), root)!.Value;
+        root.MouseMove(pos, modifiers);
+        root.MouseDown(pos, MouseButton.Left, modifiers);
+        root.MouseUp(pos, MouseButton.Left, modifiers);
     }
 
     private static void ApplyVignetteChanged(Session session, int amount)

@@ -23,6 +23,42 @@ namespace PaintClone
         // reach RememberCommittedEffect.
         private Effect lastEffect;
         private double[] lastEffectValues;
+        private const int MaxPendingQuickEffects = 16;
+        private readonly Queue<Effect> pendingQuickEffects = new();
+        private bool applyingQuickEffects;
+
+        private async Task QueueQuickEffectAsync(Effect effect)
+        {
+            if (pendingQuickEffects.Count >= MaxPendingQuickEffects) return;
+            pendingQuickEffects.Enqueue(effect);
+            if (applyingQuickEffects) return;
+
+            applyingQuickEffects = true;
+            try
+            {
+                var tab = activeTab;
+                if (tab == null || !await PrepareEffectCommandAsync(tab) || activeTab != tab) return;
+                var document = tab.Document;
+                var layer = document.Active;
+                int layerIndex = document.Cur, width = document.W, height = document.H;
+                var snapshot = document.Hist[document.HI];
+                var mask = document.Mask;
+                // Each click uses pixels committed by the preceding click. Stop the
+                // batch if the user edits or switches the target during a render.
+                while (pendingQuickEffects.TryDequeue(out var next))
+                {
+                    if (!EffectTargetIsCurrent(tab, document, layer, layerIndex, width, height, snapshot) ||
+                        !ReferenceEquals(mask, document.Mask)) break;
+                    if (!await ApplyEffectImmediately(tab, next, requireSameMask: true)) break;
+                    snapshot = document.Hist[document.HI];
+                }
+            }
+            finally
+            {
+                pendingQuickEffects.Clear();
+                applyingQuickEffects = false;
+            }
+        }
 
         /// <summary>Raised whenever the repeat target changes so the owning menu can resync.</summary>
         internal event Action RepeatEffectStateChanged;
@@ -141,7 +177,7 @@ namespace PaintClone
         /// null the palette-resolved defaults are used. The immutable source snapshot, render
         /// target and alpha-lock checks are shared with the live-preview path.
         /// </summary>
-        private async Task ApplyEffectImmediately(EditorTab tab, Effect effect, double[] values = null)
+        private async Task<bool> ApplyEffectImmediately(EditorTab tab, Effect effect, double[] values = null, bool requireSameMask = false)
         {
             var document = tab.Document;
             var layer = document.Active;
@@ -158,16 +194,19 @@ namespace PaintClone
             {
                 var result = await Task.Run(() => RenderEffectPixels(effect, source, width, height,
                     acceptedValues, mask, alphaLock, CancellationToken.None));
-                if (!EffectTargetIsCurrent(tab, document, layer, layerIndex, width, height, snapshot))
-                    return;
+                if (!EffectTargetIsCurrent(tab, document, layer, layerIndex, width, height, snapshot) ||
+                    (requireSameMask && !ReferenceEquals(mask, document.Mask)))
+                    return false;
                 Px.Set(layer.Bmp, result);
                 document.Commit(effect.Name, preserveLayerAlpha: false);
                 RememberCommittedEffect(effect, acceptedValues);
                 if (activeTab != tab) RefreshDocumentTab(tab);
+                return true;
             }
             catch (Exception error)
             {
                 if (!windowClosed) await Dialogs.Info(this, "Effect Failed", error.Message);
+                return false;
             }
             finally
             {
