@@ -183,7 +183,7 @@ namespace PaintClone
             foreach (var button in this.GetLogicalDescendants().OfType<Button>().Where(b => b.Tag is string))
             {
                 var name = (string)button.Tag;
-                button.Content = new Image { Source = workspaceIcons[name], Width = 20, Height = 20 };
+                button.Content = new SkinGlyph { Source = workspaceIcons[name], Width = 20, Height = 20 };
                 AutomationProperties.SetName(button, name);
                 ToolTip.SetTip(button, name == "Swap" ? "Swap primary and secondary colors" : name);
             }
@@ -195,7 +195,7 @@ namespace PaintClone
                 var item = new ListBoxItem
                 {
                     Tag = index,
-                    Content = new Image { Source = workspaceIcons[name], Width = 20, Height = 20 },
+                    Content = new SkinGlyph { Source = workspaceIcons[name], Width = 20, Height = 20 },
                 };
                 AutomationProperties.SetName(item, name);
                 const string shortcuts = "BEPFISSSSMMGOOOOZH";
@@ -361,6 +361,7 @@ namespace PaintClone
 
         private void SyncZoom()
         {
+            RefreshBrushSizePreview();
             var slider = this.FindControl<Slider>("ZoomSlider");
             slider.IsEnabled = doc != null;
             if (doc == null)

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -466,6 +467,66 @@ public class LayerPropertiesTests
         Assert.Equal(1f, doc.Active.Opacity);
         window.KeyPressQwerty(PhysicalKey.Y, RawInputModifiers.Control);
         Assert.Equal(preview, doc.Active.Opacity);
+    }
+
+    [AvaloniaFact]
+    public async Task PanelBlendWheel_SelectsImmediatelyAndCommitsOnlyTheFinalMode()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var doc = session.Document;
+        PrepareDocument(doc);
+        doc.Timelapse.Recording = true;
+        doc.Timelapse.Capture(doc);
+        doc.MarkSaved();
+        int frames = doc.Timelapse.Count;
+        int before = doc.HI;
+        var frozen = doc.Hist[before].Ls[doc.Cur].Img;
+        var picker = window.FindControl<ComboBox>("BlendBox")!;
+        using (Capture(window)) { }
+        var center = picker.TranslatePoint(new Point(picker.Bounds.Width / 2, picker.Bounds.Height / 2), window)!.Value;
+        for (int i = 0; i < 10; i++) window.MouseWheel(center, new Vector(0, -1));
+
+        Assert.Equal(10, picker.SelectedIndex);
+        Assert.Equal(BlendMode.Normal, doc.Active.Blend);
+        Assert.Equal(before, doc.HI);
+        Assert.False(doc.Dirty);
+        Assert.Equal(frames, doc.Timelapse.Count);
+        var until = Stopwatch.StartNew();
+        while (doc.Active.Blend != (BlendMode)10 && until.ElapsedMilliseconds < 3000)
+            await Task.Delay(25, TestContext.Current.CancellationToken);
+        Assert.Equal((BlendMode)10, doc.Active.Blend);
+        Assert.Equal(before + 1, doc.HI);
+        Assert.Equal("Blend Mode", doc.Hist[doc.HI].Name);
+        Assert.Equal(frames + 1, doc.Timelapse.Count);
+        Assert.Same(frozen, doc.Hist[doc.HI].Ls[doc.Cur].Img);
+
+        window.MouseWheel(center, new Vector(0, -1));
+        window.MouseWheel(center, new Vector(0, 1));
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(before, doc.HI);
+        Assert.Equal(BlendMode.Normal, doc.Active.Blend);
+    }
+
+    [AvaloniaFact]
+    public void Undo_Flushes_A_Pending_Panel_Blend_Then_Undoes_It()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var doc = session.Document;
+        PrepareDocument(doc);
+        int before = doc.HI;
+        var picker = window.FindControl<ComboBox>("BlendBox")!;
+        using (Capture(window)) { }
+        var center = picker.TranslatePoint(new Point(picker.Bounds.Width / 2, picker.Bounds.Height / 2), window)!.Value;
+        window.MouseWheel(center, new Vector(0, -1));
+        Assert.Equal(1, picker.SelectedIndex);
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(before, doc.HI);
+        Assert.Equal(BlendMode.Normal, doc.Active.Blend);
+        Assert.Equal(0, picker.SelectedIndex);
+        Assert.True(doc.HI < doc.Hist.Count - 1);
     }
 
     [AvaloniaFact]

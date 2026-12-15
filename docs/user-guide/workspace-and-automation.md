@@ -87,9 +87,14 @@ original arrangement.
 3. **Set up future recovery:** opt in under **Settings → Recovery →
    Auto-save Recovery Copies**. For an immediate copy of a regular raster tab,
    choose **File → Recovery → Save Recovery Copy Now**, even with auto-save off.
+   Look for **Saved a local recovery copy** in the status bar. If GMPDT says the
+   copy could not be saved or refreshed, use **File → Save** instead.
 
 If the list is empty, there may be no snapshot for that document: recovery is
 opt-in, copies expire, and very large documents can exceed its storage limits.
+If a recovered tab is missing recent changes, an incremental update may have
+failed. Inspect the recovered layers and keep the original until you’ve saved
+a separate copy.
 **16-bit tabs are not covered.** Use **File → Save** to keep a `.gmp16` project.
 See [recovery limits and retention](../RECOVERY.md). Recovery does not replace
 normal saves.

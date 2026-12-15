@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 # a replacement for the exhaustive development and package checks in CI.
 $areas = [ordered]@{
     brushes = @(
-        'AbrBrushImportTests', 'GbrBrushImportTests', 'GbrBrushDropTests', 'ProcreateBrushImportTests', 'ClipStudioBrushImportTests', 'ClipStudioBrushDropTests', 'ProcreateBrushDropTests', 'AdvancedBrushEngineTests', 'AllLayerEraserTests', 'AnimeBrushCollectionTests', 'AreaPaintingToolsTests', 'BrushCatalogTests',
+        'AbrBrushImportTests', 'GbrBrushImportTests', 'GbrBrushDropTests', 'ProcreateBrushImportTests', 'ClipStudioBrushImportTests', 'ClipStudioBrushDropTests', 'ProcreateBrushDropTests', 'AdvancedBrushEngineTests', 'SoftAirbrushTests', 'AllLayerEraserTests', 'AnimeBrushCollectionTests', 'AreaPaintingToolsTests', 'BrushCatalogTests',
         'BrushCurveSvgTests', 'BrushInputContractTests', 'BrushLabPenInputTests', 'BrushLabTests', 'BrushLibraryTests',
         'BrushPaneAutomationSelectionTests', 'BrushPersistenceTests', 'BrushProceduralTests',
         'BrushSizeLayoutTests', 'CloneStampParityTests', 'CustomBrushLibraryParityTests',
@@ -65,7 +65,7 @@ $areas = [ordered]@{
         'TextFontImportSafetyTests', 'TextToolParityTests', 'VerticalColumnOrderTests'
     )
     settings = @(
-        'CommandMenuIconTests', 'CustomShortcutTests', 'EditorThemeParityTests', 'GraphicsDiagnosticReportTests', 'GraphicsGpuProbeTests',
+        'CommandMenuIconTests', 'CustomShortcutTests', 'EditorThemeParityTests', 'AdvancedThemeTests', 'AdvancedThemeUiTests', 'SkinIconContrastTests', 'SkinResetTests', 'SkinnedDialogAndPopupTests', 'SkinnedMenuAndSettingsTests', 'GraphicsDiagnosticReportTests', 'GraphicsGpuProbeTests',
         'SettingsHubTests', 'StudioLayoutTests', 'StudioProfilesTests', 'UiRendererPreferenceTests',
         'UpdateDeferredNoticeTests', 'UpdateFeedTests', 'UpdateRestartCloseTests', 'UpdateStagingTests',
         'UpdateUiTests', 'UpdaterPreflightPolicyTests', 'WorkspaceDockingTests'

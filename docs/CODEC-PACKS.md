@@ -23,8 +23,19 @@ GIF, WebP across all builds; TIFF and a few more where enabled).
    use the same settings panel’s **Remove** button; the codec is
    unloaded immediately (already-open images are unaffected).
 
-Old manifest-only `.gmpdtcodecs` files (plain JSON selecting codecs that
-older builds compiled in) are rejected by current GMPDT.
+### If GMPDT won't install the file
+
+- **The filename ends in `.gmpdtcodecs`, but GMPDT says it is not a ZIP
+  package.** Older packs used plain JSON with `schemaVersion: 1`. The file
+  extension stayed the same, but current GMPDT requires the packaged
+  version with its codec files included. Download a current package
+  instead. Renaming, extracting, or re-zipping the old download won't
+  convert it. Install the new package as downloaded.
+- **The pack is installed, but a format is missing.** The list of formats
+  you can open is not necessarily the list you can export. Check the
+  pack's format notes and platform support, then look in **File → Open**
+  or **File → Export…** as appropriate. Use a separate filename for
+  exported copies.
 
 ## Packages shipped by this project
 

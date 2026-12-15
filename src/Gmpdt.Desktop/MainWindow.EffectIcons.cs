@@ -11,7 +11,7 @@ namespace PaintClone
     {
         private static readonly Dictionary<SD.Bitmap, Bitmap> MenuIconImages = new();
 
-        private static Image OriginalMenuIcon(SD.Bitmap original)
+        private static SkinGlyph OriginalMenuIcon(SD.Bitmap original)
         {
             if (!MenuIconImages.TryGetValue(original, out var image))
             {
@@ -20,7 +20,9 @@ namespace PaintClone
                 encoded.Position = 0;
                 image = MenuIconImages[original] = new Bitmap(encoded);
             }
-            return new Image { Source = image, Width = 20, Height = 20, IsHitTestVisible = false };
+            var icon = new SkinGlyph { Source = image, Width = 20, Height = 20, IsHitTestVisible = false };
+            icon.Classes.Add("commandGlyph");
+            return icon;
         }
     }
 }

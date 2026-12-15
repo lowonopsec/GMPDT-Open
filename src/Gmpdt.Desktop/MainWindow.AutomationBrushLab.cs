@@ -109,7 +109,7 @@ namespace PaintClone
         {
             pressureSize = value.PressureSize, pressureOpacity = value.PressureOpacity,
             pressureCurve = value.PressureCurve, minimumWidth = value.MinimumWidth,
-            minimumOpacity = value.MinimumOpacity, flow = value.Flow,
+            minimumOpacity = value.MinimumOpacity, flow = value.Flow, airbrush = value.Airbrush,
             endTaper = value.EndTaper, endTaperLength = value.EndTaperLength,
             speedWidth = value.SpeedWidth, speedOpacity = value.SpeedOpacity,
             speedSpacing = value.SpeedSpacing, scatterSize = value.ScatterSize,

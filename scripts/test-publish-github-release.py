@@ -42,6 +42,7 @@ class SingleReleaseTests(unittest.TestCase):
         self.tag_sha = None
         self.draft = None
         self.fail_upload = False
+        self.asset_fault = None
         self.uploaded = {}
         self.previous = PREVIOUS_SHA
         self.previous_tag = PREVIOUS_TAG
@@ -82,7 +83,18 @@ class SingleReleaseTests(unittest.TestCase):
                 if self.draft is None:
                     status, err = 1, "release not found"
                 else:
-                    out = json.dumps({"isDraft": self.draft})
+                    records = [{"name": name, "size": len(data), "state": "uploaded",
+                                "digest": "sha256:" + publisher.hashlib.sha256(data).hexdigest()}
+                               for name, data in self.uploaded.items()]
+                    if records and self.asset_fault == "missing":
+                        records.pop()
+                    elif records and self.asset_fault == "wrong size":
+                        records[0]["size"] += 1
+                    elif records and self.asset_fault == "unfinished":
+                        records[0]["state"] = "starter"
+                    elif records and self.asset_fault == "wrong checksum":
+                        records[0]["digest"] = "sha256:" + "0" * 64
+                    out = json.dumps({"isDraft": self.draft, "assets": records})
             case ["gh", "release", "create"]:
                 self.assertIn("--draft", cmd)
                 self.assertIn("--verify-tag", cmd)
@@ -156,6 +168,18 @@ class SingleReleaseTests(unittest.TestCase):
             publisher.publish(self.args)
         self.assertTrue(self.draft)
         self.assertFalse(any(c[:3] == ["gh", "release", "edit"] for c in self.commands))
+
+    def test_unconfirmed_download_keeps_release_as_draft(self):
+        for fault in ("missing", "wrong size", "unfinished", "wrong checksum"):
+            with self.subTest(fault=fault):
+                self.asset_fault = fault
+                self.commands.clear()
+                self.uploaded.clear()
+                self.draft = self.tag_sha = None
+                with patch.object(publisher, "run", self.fake), self.assertRaisesRegex(SystemExit, "could not verify uploaded asset"):
+                    publisher.publish(self.args)
+                self.assertTrue(self.draft)
+                self.assertFalse(any(c[:3] == ["gh", "release", "edit"] for c in self.commands))
 
     def test_retry_resumes_the_one_existing_draft(self):
         self.tag_sha, self.draft = SHA, True

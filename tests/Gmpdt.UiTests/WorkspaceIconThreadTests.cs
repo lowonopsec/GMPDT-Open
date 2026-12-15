@@ -36,7 +36,7 @@ public sealed class WorkspaceIconThreadTests
                 {
                     var item = Assert.Single(tools.Items.OfType<ListBoxItem>(),
                         i => AutomationProperties.GetName(i) == name);
-                    return Assert.IsType<DrawingImage>(Assert.IsType<Image>(item.Content).Source).Size;
+                    return Assert.IsType<DrawingImage>(Assert.IsType<SkinGlyph>(item.Content).Source).Size;
                 }).ToArray();
                 return (Environment.CurrentManagedThreadId, sizes);
             }

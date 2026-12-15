@@ -18,6 +18,7 @@ import unittest
 sys.dont_write_bytecode = True
 P = runpy.run_path(str(Path(__file__).with_name("package-offline.py")))
 BOOT = P["BOOT"]
+from smoke_linux_app_menu import smoke_linux_app_menu
 
 
 class OfflineDistributionTests(unittest.TestCase):
@@ -64,6 +65,45 @@ class OfflineDistributionTests(unittest.TestCase):
         self.assertIn('#include "WindowsImageAssociations.iss"', setup)
         self.assertIn('Flags: shellexec nowait postinstall skipifsilent unchecked', setup)
         self.assertIn('registeredAppUser=GMPDT-{#Edition}', setup)
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and os.geteuid() != 0, "Linux user menu")
+    def test_linux_menu_registers_both_layouts_and_removes_only_the_shortcut(self):
+        script = Path(__file__).with_name("GMPDT-linux-menu.sh").resolve()
+        with tempfile.TemporaryDirectory(prefix="gmpdt app menu ") as scratch:
+            root = Path(scratch)
+            data = root / "data"
+            env = {**os.environ, "XDG_DATA_HOME": str(data)}
+            entry = data / "applications/io.github.lowonopsec.GMPDT.desktop"
+            icon = data / "icons/hicolor/64x64/apps/io.github.lowonopsec.GMPDT.png"
+            for layout in ("portable", "bundled"):
+                app = root / (layout + " GMPDT")
+                app.mkdir()
+                dll_dir = app if layout == "portable" else app / "app"
+                dll_dir.mkdir(exist_ok=True)
+                dll = dll_dir / "GMPDT.Linux.dll"
+                dll.touch()
+                launch = app / "GMPDT"
+                launch.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                launch.chmod(0o755)
+                subprocess.run(["bash", script], cwd=app, env=env, check=True, capture_output=True)
+                self.assertIn(f'Exec="{launch.resolve()}"', entry.read_text(encoding="utf-8"))
+                self.assertEqual(b"\x89PNG\r\n\x1a\n", icon.read_bytes()[:8])
+                desktop_file_validate = shutil.which("desktop-file-validate")
+                if desktop_file_validate:
+                    subprocess.run([desktop_file_validate, entry], check=True)
+                rejected = subprocess.run(["bash", script, root], env=env, capture_output=True)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn(f'Exec="{launch.resolve()}"', entry.read_text(encoding="utf-8"))
+                subprocess.run(["bash", script, "--uninstall"], env=env, check=True, capture_output=True)
+                self.assertFalse(entry.exists())
+                self.assertFalse(icon.exists())
+                self.assertTrue(launch.exists())
+                self.assertTrue(dll.exists())
+                packaged_script = app / script.name
+                with self.assertRaisesRegex(RuntimeError, "missing its app-menu installer"):
+                    smoke_linux_app_menu(app)
+                shutil.copyfile(script, packaged_script)
+                smoke_linux_app_menu(app)
 
     def test_actual_outer_launcher_forwards_arguments_and_private_runtime(self):
         with tempfile.TemporaryDirectory(prefix="gmpdt offline launcher ") as scratch:

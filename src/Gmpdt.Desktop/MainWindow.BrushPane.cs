@@ -5,6 +5,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -32,6 +33,33 @@ namespace PaintClone
         private TextBlock brushListEmpty;
         private bool syncingBrushList;
 
+        private static readonly Geometry ShowBrushDrawerChevron = Geometry.Parse("M2.5,2.5 L6.5,7 L2.5,11.5");
+        private static readonly Geometry HideBrushDrawerChevron = Geometry.Parse("M6.5,2.5 L2.5,7 L6.5,11.5");
+        private bool brushDrawerCollapsed;
+
+        private void OnBrushDrawerToggle(object sender, RoutedEventArgs e)
+        {
+            if (tool != PaintTool.Brush || sender is not ToggleButton toggle) return;
+            brushDrawerCollapsed = toggle.IsChecked != true;
+            SyncBrushDrawerVisibility();
+        }
+
+        private void SyncBrushDrawerVisibility()
+        {
+            bool raster = ActivePrecisionPane == null;
+            bool paintbrush = raster && tool == PaintTool.Brush;
+            if (this.FindControl<Control>("BrushPane") is { } pane)
+                pane.IsVisible = (raster && tool == PaintTool.Recolor) || (paintbrush && !brushDrawerCollapsed);
+            if (this.FindControl<ToggleButton>("BrushDrawerToggle") is { } toggle)
+            {
+                toggle.IsVisible = paintbrush;
+                toggle.IsChecked = !brushDrawerCollapsed;
+                if (toggle.Content is Avalonia.Controls.Shapes.Path chevron)
+                    chevron.Data = brushDrawerCollapsed ? ShowBrushDrawerChevron : HideBrushDrawerChevron;
+                ToolTip.SetTip(toggle, brushDrawerCollapsed ? "Show Brushes drawer" : "Hide Brushes drawer");
+            }
+        }
+
         private void InitializeBrushPane()
         {
             var list = this.FindControl<ListBox>("BrushPaneList");
@@ -50,6 +78,24 @@ namespace PaintClone
             RefreshBrushCatalog();
         }
 
+        private static void StyleBrushCollection(ComboBox combo, EditorThemePalette palette)
+        {
+            if (combo == null) return;
+            if (palette.Skin == null)
+            {
+                combo.Background = Brushes.Black;
+                combo.BorderBrush = new SolidColorBrush(Color.Parse("#9A9A9A"));
+                combo.BorderThickness = new Thickness(1);
+            }
+            else
+            {
+                // The foreground and state surfaces must come from the same skin resources.
+                combo.ClearValue(BackgroundProperty);
+                combo.ClearValue(BorderBrushProperty);
+                combo.ClearValue(BorderThicknessProperty);
+            }
+        }
+
         // Replaces the static "Digital illustration" caption with the original collection
         // switch, keeping its DockPanel.Top slot and blocky border styling.
         private void InstallBrushCollectionSwitch()
@@ -60,14 +106,12 @@ namespace PaintClone
 
             var combo = new ComboBox
             {
-                Background = new SolidColorBrush(Color.Parse("#000000")),
-                BorderBrush = new SolidColorBrush(Color.Parse("#9A9A9A")),
-                BorderThickness = new Thickness(1),
                 Margin = new Thickness(2, 0, 6, 0),
                 Padding = new Thickness(8, 3, 8, 3),
                 FontSize = 11,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
             };
+            StyleBrushCollection(combo, CurrentEditorTheme);
             AutomationProperties.SetName(combo, "Brush collection");
             combo.Items.Add("Digital illustration");
             combo.Items.Add("Other brushes");

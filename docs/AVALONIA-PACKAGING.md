@@ -1,14 +1,17 @@
 # Unified GMPDT release candidate
 
 The same Avalonia project (`src/Gmpdt.Desktop/Gmpdt.Desktop.csproj`) builds for Windows x64
-and Linux x64. Install the **.NET 10 Runtime (10.0.15 or later)** for your platform. The packages do not require
-the Windows Desktop Runtime or the .NET SDK. Fully extract the archive before launching.
+and Linux x64. For a normal installation, use the Windows installer or the Linux archive
+**with .NET included** from [Downloads](../README.md#downloads). Neither requires a separate
+.NET installation. The **framework-dependent portable archives** described below require
+the .NET 10 Runtime (10.0.15 or later), not the Windows Desktop Runtime or SDK. Fully
+extract an archive before launching.
 
 - **Windows:** run `GMPDT.exe`; the MCP bridge is in `mcp/GMPDT.Mcp.exe`.
 - **Linux:** run `./GMPDT`; the MCP bridge is in `mcp/GMPDT.Mcp`. The default backend is
   selected by Avalonia. Opt into native Wayland with `GMPDT_BACKEND=wayland ./GMPDT` inside
   an active Wayland session. If the runtime was installed in `~/.dotnet` instead of system-wide,
-  use `DOTNET_ROOT="$HOME/.dotnet" ./GMPDT`. Linux needs standard native display, graphics and font libraries.
+  use `DOTNET_ROOT="$HOME/.dotnet" ./GMPDT` with the framework-dependent package. Linux needs standard native display, graphics and font libraries. See [Linux downloads](../README.md#linux-x86_64) for optional app-menu setup.
 
 The published launchers use the same managed DLL, whose internal name is currently
 `GMPDT.Linux.dll` on both platforms. Leave the bundled files alongside the launchers.
@@ -26,7 +29,11 @@ The in-app updater expects stable releases in the official repository using
 `unified-<short commit>`, with the tag pointing to the exact commit recorded in
 `BUILD-INFO.txt`. Keep `GMPDT-win-x64.zip`, `GMPDT-linux-x64.tar.gz`, and
 `SHA256SUMS.txt` under their standard names; checksums must match the uploaded
-archives. Publish a newer stable release rather than reusing an existing tag.
+archives. Publish a newer stable release rather than reusing an existing tag. The
+portable downloads use the exact names `GMPDT-win-x64.zip` and
+`GMPDT-linux-x64.tar.gz` and must each be at most 256 MiB, the updater's
+download limit. The release preflight checks this separately from extracted
+payload size; runtime-included downloads have their own packaging checks.
 
 The packages use a portable profile built with `-p:EnableMagickCodecs=false`, not a modified
 developer publish with files removed. PNG, JPEG, BMP, WebP, GIF and OpenRaster workflows use

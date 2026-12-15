@@ -17,6 +17,7 @@ namespace PaintClone
             public readonly byte[] Coverage = new byte[4096];
             public readonly int[] Original = new int[4096];
             public byte[] Flow, Fill;
+            public float[] AirbrushOpacity;
             public int[][] Components;
         }
 
@@ -85,7 +86,7 @@ namespace PaintClone
         private readonly BrushProceduralProgram scriptProgram;
         private readonly BrushPass[] passes;
         private readonly PassRaster[] passRasters;
-        private readonly bool speedEnabled, usesFlow, usesOutline, usesRawPressure;
+        private readonly bool speedEnabled, usesFlow, usesAirbrush, usesOutline, usesRawPressure;
         private readonly BrushInputCurves curves;
         private readonly BrushMaterial[] renderMaterials;
         private readonly float flow, minimumWidth, minimumOpacity;
@@ -170,7 +171,11 @@ namespace PaintClone
             minimumWidth = advanced?.MinimumWidth ?? .05f;
             minimumOpacity = advanced?.MinimumOpacity ?? 0;
             flow = advanced?.Flow ?? 1;
-            usesFlow = flow < 1 && recolor == null;
+            // The airbrush is a round, single-pass deposit, not the opacity-capped Flow mode.
+            usesAirbrush = advanced?.Airbrush == true && recolor == null && automation?.Erase != true &&
+                preset.Tip == null && renderMaterials is not { Length: > 0 } &&
+                passes is null && wetPigment is null && advanced.Outline == 0 && !preset.DualColor;
+            usesFlow = flow < 1 && recolor == null && !usesAirbrush;
             usesOutline = advanced is { Outline: > 0 } && preset.Tip == null && !(preset.Materials is { Length: > 0 }) &&
                 recolor == null && automation?.Erase != true;
             speedEnabled = advanced != null && (advanced.SpeedWidth != 0 || advanced.SpeedSpacing != 0 || advanced.SpeedOpacity != 0 || curves?.HasSpeed == true);
@@ -533,6 +538,10 @@ namespace PaintClone
             bool variableRadius = endRadius >= 0 && localRadius != endRadius;
             bool basePass = component == 0, layered = passes != null;
             bool flowPass = basePass && usesFlow && ribbonSection == null, outlinePass = basePass && usesOutline;
+            bool airbrushPass = basePass && usesAirbrush;
+            float airbrushInk = airbrushPass ? flow * ((color >>> 24) / 255f) : 0;
+            float airbrushCoreRatio = Math.Clamp(hardness, 0, .98f);
+            airbrushCoreRatio *= airbrushCoreRatio;
             bool bitmapTip = ribbonSection == null && (material != null || basePass && preset.Tip != null);
             var passRaster = basePass ? null : passRasters[component - 1];
             var componentPaper = passRaster?.Spec.UseOwnTexture == true ? passRaster.Texture : paper;
@@ -637,17 +646,25 @@ namespace PaintClone
                             if (nx < 0 || ny < 0 || nx >= preset.TipWidth || ny >= preset.TipHeight) continue;
                             coverage = aa ? SampleTip(nx - .5f, ny - .5f) : preset.Tip[(int)ny * preset.TipWidth + (int)nx];
                         }
+                        else if (airbrushPass)
+                        {
+                            // Soft spray with a round falloff: a small soft core, then a smooth
+                            // taper with no hard cutoff even when geometry antialiasing is off.
+                            float tail = 1 - Math.Clamp((d / (pixelReach * pixelReach) - airbrushCoreRatio)
+                                / (1 - airbrushCoreRatio), 0, 1);
+                            coverage = (int)(tail * tail * 255 + .5f);
+                        }
                         else coverage = aa ? (int)(Math.Min(1, (pixelReach - MathF.Sqrt(d)) / pixelFade) * 255 + 0.5f) : 255;
                         float noise = basePass ? Grain(x, y) : 0;
                         if (basePass && preset.Grain > 0) coverage = (int)(coverage * (1 - preset.Grain * noise));
                         int paperTexel = componentPaper == null ? 0 : (paperRow + ((int)(x / componentPaper.Scale) + offsetX) % componentPaper.Tile.Width) * 4;
                         if (componentPaper is { Blend: BrushTextureBlend.Mask })
                             coverage = ApplyPaperDepth(coverage, componentPaper, paperTexel);
-                        if (recolor != null || automation != null) coverage = (coverage * selection + 127) / 255;
+                        if (!airbrushPass && (recolor != null || automation != null)) coverage = (coverage * selection + 127) / 255;
                         float effectiveOpacity = opacityA == 1 && opacityB == 1 ? overallOpacity :
                             overallOpacity * (opacityA + (opacityB - opacityA) * t);
                         effectiveOpacity *= wetOpacity;
-                        if (!flowPass)
+                        if (!flowPass && !airbrushPass)
                         {
                             if (presetOpacity < 1) coverage = (int)(coverage * presetOpacity + .5f);
                             if (effectiveOpacity < 1) coverage = (int)(coverage * effectiveOpacity + .5f);
@@ -662,7 +679,21 @@ namespace PaintClone
                             previousTile = tileX;
                         }
                         int i = (y & 63) * 64 + (x & 63), col = x - x0;
-                        if (flowPass)
+                        if (airbrushPass)
+                        {
+                            // Composite each dab into the accumulated opacity. The opacity slider
+                            // sets the deposit rate, not a ceiling for the whole held stroke.
+                            float deposit = coverage * (airbrushInk / 255) * effectiveOpacity * presetOpacity;
+                            if (deposit <= 0) continue;
+                            tile.AirbrushOpacity ??= new float[4096];
+                            float existing = tile.AirbrushOpacity[i];
+                            float accumulated = existing + (1 - existing) * deposit;
+                            tile.AirbrushOpacity[i] = accumulated;
+                            // Selection is a final mask, so softer edges never saturate past it.
+                            coverage = (int)(accumulated * selection + .5f);
+                            if (coverage == 0) continue;
+                        }
+                        else if (flowPass)
                         {
                             tile.Flow ??= new byte[4096];
                             int currentFlow = tile.Flow[i];
@@ -736,7 +767,7 @@ namespace PaintClone
                                 : Px.Lerp(original, (original & unchecked((int)0xFF000000)) | (source & 0xFFFFFF), coverage);
                             if (automation?.Erase == true)
                                 result = (original & 0xFFFFFF) | (((original >>> 24) * (255 - coverage) / 255) << 24);
-                            else if (automation != null)
+                            else if (automation != null && !airbrushPass)
                                 result = Px.Over(original, (source & 0xFFFFFF) | (((source >>> 24) * coverage / 255) << 24));
                         }
                         if (automation?.AlphaLock == true) result = Px.WithOriginalAlpha(original, result);

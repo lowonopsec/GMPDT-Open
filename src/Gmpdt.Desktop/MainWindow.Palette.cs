@@ -198,7 +198,7 @@ namespace PaintClone
 
             var buttonContent = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
                 ColumnSpacing = 6 };
-            buttonContent.Children.Add(new Image { Source = workspaceIcons["Palette"], Width = 16, Height = 16 });
+            buttonContent.Children.Add(new SkinGlyph { Source = workspaceIcons["Palette"], Width = 16, Height = 16, IsHitTestVisible = false });
             Grid.SetColumn(paletteInfoText, 1);
             buttonContent.Children.Add(paletteInfoText);
             var chevron = new TextBlock { Text = "▾", VerticalAlignment = VerticalAlignment.Center };
@@ -416,6 +416,7 @@ namespace PaintClone
                 VerticalAlignment = VerticalAlignment.Stretch,
                 Tag = index,
             };
+            swatch.Classes.Add("unskinned");
             string label = PaletteFiles.Hex(color);
             AutomationProperties.SetName(swatch, label);
             ToolTip.SetTip(swatch, label);

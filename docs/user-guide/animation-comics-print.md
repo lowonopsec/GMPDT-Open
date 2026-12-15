@@ -1,6 +1,16 @@
 # Animation, comics, and print
 
-Keep an editable master and export a separate delivery file. Use **.gmpanim** for a layered animation timeline, **.gmpcomic** for ordered editable pages or a cover spread, and **.ora** for a standalone layered illustration. GIF, APNG, print PNG, and CMYK exports are rendered copies.
+Choose the editable file for what you want to reopen:
+
+| What you want to keep editing | Save this |
+| --- | --- |
+| A timed sequence of layered cels | **Animation Timeline → Save project…** as `.gmpanim` |
+| A drawing and its available edit history or timelapse | **File → Save As…** as `.gmpdt` |
+| Ordered comic pages or a cover spread | **Comics → Save Comic Project…** as `.gmpcomic` |
+
+A `.gmpdt` drawing does not save the animation timeline. If you need both
+the timed loop and the drawing's working history, save both files. GIF,
+APNG, video and print exports are rendered copies, not editable masters.
 
 [Back to the guide](README.md)
 
@@ -12,11 +22,11 @@ The timeline is for frames you deliberately create and time. A *cel* is the artw
 2. Use **Duplicate frame** to start from the same art, or **New blank frame** to draw a pose from scratch. Select a row and click **Edit selected frame** to edit that cel's layers in a linked canvas tab. Repeat for the contact and rebound poses. Use **Earlier** and **Later** to change the order. **Replace frame** is for intentionally replacing the selected frame with the current canvas, not the normal way to save changes to a linked cel.
 3. Turn on **Onion skin** while editing a cel. Open **Onion settings…** to choose which neighboring frames to see, give them contrasting tints, and adjust opacity. Try 25% opacity. If the white paper in an adjacent cel hides its drawing, enable **Remove white paper from ghosts**. **Show first frame behind the current cel** is useful for lining up a recurring background; neither it nor the other ghosts becomes part of the artwork or export.
 4. Select each frame and set **Duration (ms)**. Try **120 ms** in the air, **70 ms** at contact, and **90 ms** on the rebound. Use **Play** and **Pause** below the preview to check the loop. Pausing selects the frame you stopped on. Use **Manage** to replace, remove, duplicate, or move a frame. Every frame must have the same canvas size; make an intentionally smaller pose on a layer, not by resizing its cel. For long animations, use separate shots: the timeline caps at 240 frames and 4096 px per side, and large timelines can hit the total pixel limit sooner.
-5. Use **Save project…** in the timeline to keep the layered cels, order, and timings in a `.gmpanim` file. Reopen it with **Open project…** in the timeline. Keep the project even if all you need to share is one rendered loop.
+5. Use **Save project…** in the timeline to keep the layered cels, order, and timings in a `.gmpanim` file. Reopen it with **Open project…** in the timeline, not **File → Open**. You can save with a cel tab still open; saving the timeline syncs its edits. Keep the project even if all you need to share is one rendered loop.
 
 ![Animation Timeline with arrows to New blank frame, the frame list, and the Play and Pause controls.](images/walkthrough-animation.png)
 
-**Export → APNG…** keeps full per-pixel transparency, so it is the better choice for an antialiased ball over a transparent background when the viewer supports it. An APNG can have a `.png` extension; check the loop in an animation-capable viewer. **Export → GIF…** is useful when a destination requires GIF, but its indexed palette and limited transparency can change gradients or soft edges. **Import → GIF…** and **Import → APNG…** bring in rendered frames, not their original layers. They must match the existing timeline dimensions, or you can start a fresh timeline.
+**Export → APNG…** keeps full per-pixel transparency, so it is the better choice for an antialiased ball over a transparent background when the viewer supports it. An APNG can have a `.png` extension; check the loop in an animation-capable viewer. **Export → GIF…** is useful when a destination requires GIF, but its indexed palette and limited transparency can change gradients or soft edges. **Import → GIF…** and **Import → APNG…** bring in rendered frames, not their original layers. They must match the existing timeline dimensions, or you can start a fresh timeline. To bring in all frames of an existing GIF or animated PNG, use the timeline’s **Import** menu rather than opening it as a still. Export under a new filename to keep the original.
 
 ### Export MP4 or WebM with optional audio
 

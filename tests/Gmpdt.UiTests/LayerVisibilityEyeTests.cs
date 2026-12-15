@@ -63,7 +63,7 @@ public sealed class LayerVisibilityEyeTests
             Assert.True(controlsCheck.IsChecked);
             eye = Eye(Row(window, list, 1));
             Assert.False(eye.IsChecked);
-            Assert.Equal(0.35, Assert.IsType<Image>(eye.Content).Opacity);
+            Assert.Equal(0.35, Assert.IsType<SkinGlyph>(eye.Content).Opacity);
 
             doc.Undo();
             Assert.Equal(history, doc.HI);

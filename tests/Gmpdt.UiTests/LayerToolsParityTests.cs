@@ -93,7 +93,7 @@ public sealed class LayerToolsParityTests
     {
         var tools = window.FindControl<ListBox>("ToolBox")!;
         var item = tools.Items.OfType<ListBoxItem>().Single(item => AutomationProperties.GetName(item) == name);
-        Assert.NotNull(Assert.IsType<Image>(item.Content).Source);
+        Assert.NotNull(Assert.IsType<SkinGlyph>(item.Content).Source);
         tools.SelectedItem = item;
         Dispatcher.UIThread.RunJobs();
         using (window.CaptureRenderedFrame()) { }

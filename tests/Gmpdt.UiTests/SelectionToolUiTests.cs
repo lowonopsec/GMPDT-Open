@@ -124,7 +124,7 @@ public class SelectionToolUiTests
 
         foreach (string name in new[] { "Lasso Select", "Magic Wand" })
         {
-            var icon = Assert.IsType<Image>(items.Single(entry => AutomationProperties.GetName(entry) == name).Content);
+            var icon = Assert.IsType<SkinGlyph>(items.Single(entry => AutomationProperties.GetName(entry) == name).Content);
             Assert.IsType<DrawingImage>(icon.Source);
         }
     }

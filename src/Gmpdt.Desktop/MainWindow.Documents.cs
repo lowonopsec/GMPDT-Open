@@ -98,6 +98,7 @@ namespace PaintClone
             };
             Grid.SetColumn(tab.Caption, 1);
             tab.SelectButton.Classes.Add("workspaceAction");
+            tab.SelectButton.Classes.Add("tabAction");
             tab.SelectButton.Click += (_, _) => ActivateWorkspaceTab(tab);
             tab.SelectButton.PointerReleased += async (_, e) =>
             {
@@ -107,6 +108,7 @@ namespace PaintClone
             };
             tab.CloseButton = new Button { Width = DocumentCloseWidth, Height = 40, Content = "×", FontSize = 17 };
             tab.CloseButton.Classes.Add("workspaceAction");
+            tab.CloseButton.Classes.Add("tabAction");
             tab.CloseButton.Click += async (_, _) => await RequestWorkspaceTabCloseAsync(tab);
             tab.Container = new Border
             {

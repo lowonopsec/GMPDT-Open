@@ -8,6 +8,8 @@ import signal
 import subprocess
 import time
 
+from smoke_linux_app_menu import smoke_linux_app_menu
+
 
 def editor_pid(app):
     # The tiny Windows bootstrapper exits immediately. Match the actual child by full path,
@@ -131,6 +133,8 @@ def smoke_archive_and_installer(archive, setup, version, tmp, unpack):
     archive_scratch = tmp / "archive-smoke"
     archive_scratch.mkdir()
     smoke_start(extracted / "GMPDT", version, archive_scratch)
+    if os.name != "nt":
+        smoke_linux_app_menu(extracted / "GMPDT")
     if not setup:
         return
     installed = tmp / "new install with spaces"

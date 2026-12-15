@@ -59,6 +59,7 @@ namespace PaintClone
             panel.Children.Add(Buttons(ok, null));
             window.Content = panel;
             ok.Click += (_, _) => window.Close();
+            MainWindow.InheritDialogSkin(owner, window);
             await window.ShowDialog(owner);
         }
 
@@ -98,6 +99,7 @@ namespace PaintClone
             bool result = false;
             ok.Click += (_, _) => { result = true; window.Close(); };
             cancel.Click += (_, _) => window.Close();
+            MainWindow.InheritDialogSkin(owner, window);
             await window.ShowDialog(owner);
             return result;
         }
@@ -120,6 +122,7 @@ namespace PaintClone
             save.Click += (_, _) => { result = SaveDecision.Save; window.Close(); };
             discard.Click += (_, _) => { result = SaveDecision.Discard; window.Close(); };
             cancel.Click += (_, _) => window.Close();
+            MainWindow.InheritDialogSkin(owner, window);
             await window.ShowDialog(owner);
             return result;
         }
@@ -139,6 +142,7 @@ namespace PaintClone
             ok.Click += (_, _) => { result = box.Text; window.Close(); };
             cancel.Click += (_, _) => window.Close();
             window.Opened += (_, _) => box.Focus();
+            MainWindow.InheritDialogSkin(owner, window);
             await window.ShowDialog(owner);
             return result;
         }
@@ -198,6 +202,7 @@ namespace PaintClone
                 window.Close();
             };
             cancel.Click += (_, _) => window.Close();
+            MainWindow.InheritDialogSkin(owner, window);
             await window.ShowDialog(owner);
             return result;
         }
@@ -353,6 +358,7 @@ namespace PaintClone
             };
             ok.Click += (_, _) => Accept();
             cancel.Click += (_, _) => window.Close();
+            MainWindow.InheritDialogSkin(owner, window);
             await window.ShowDialog(owner);
             return result;
         }

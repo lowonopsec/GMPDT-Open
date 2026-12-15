@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia.Platform.Storage;
 // SPDX-License-Identifier: GPL-3.0-or-later
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 
@@ -11,6 +12,14 @@ namespace PaintClone
 {
     public sealed class App : Application
     {
+        static App()
+        {
+            // An owned Window is a separate styling root; its owner's resources do not
+            // flow into it as they do for an ordinary control.
+            Window.OwnerProperty.Changed.AddClassHandler<Window>(
+                (window, _) => MainWindow.ApplyOwnedWindowSkin(window));
+        }
+
         internal static void RestoreStartupPlugins(string[] args)
         {
             // Recovery must be decided before any user plugin can be loaded.

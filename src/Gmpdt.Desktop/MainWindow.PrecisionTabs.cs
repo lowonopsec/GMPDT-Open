@@ -69,6 +69,7 @@ public sealed partial class MainWindow
         if (!ReferenceEquals(host.Content, pane)) host.Content = pane;
         host.IsVisible = pane != null;
         view.IsVisible = pane == null;
+        SyncBrushDrawerVisibility();
         this.FindControl<TextBlock>("EmptyDocumentStrip")!.IsVisible = workspaceTabs.Count == 0;
         if (pane == null)
         {

@@ -19,6 +19,7 @@ import zlib
 # Keep the exact package checkout free of generated scripts/__pycache__ files.
 sys.dont_write_bytecode = True
 from packaged_updater_smoke import smoke_detached_update
+from smoke_linux_app_menu import smoke_linux_app_menu
 
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = "PACKAGE-FILES.txt"
@@ -327,6 +328,7 @@ def main():
         (staging / ("GMPDT.Linux" + extension)).rename(launcher)
         if not windows:
             launcher.chmod(0o755)
+            shutil.copyfile(ROOT / "scripts/GMPDT-linux-menu.sh", staging / "GMPDT-linux-menu.sh")
             (staging / "mcp/GMPDT.Mcp").chmod(0o755)
             (staging / "updater" / UPDATER).chmod(0o755)
             for name in ("gmpdt-image-codecs", "gmpdt-fuif-codec"):
@@ -375,6 +377,8 @@ def main():
                 payload / launcher.name, packaged_bridge, packaged_updater)):
             raise RuntimeError("An extracted Linux apphost is not executable")
         if args.run_editor:
+            if not windows:
+                smoke_linux_app_menu(payload)
             smoke(payload, args.rid, sha)
         source = output / "GMPDT-source.zip"
         subprocess.run(["git", "archive", "--format=zip", "--prefix=GMPDT-source/",

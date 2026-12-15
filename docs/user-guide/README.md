@@ -9,7 +9,9 @@ A visual quick start for the unified Windows and Linux app.
 1. Get GMPDT from [Downloads](../../README.md#downloads). On **Windows**, run the
    installer, then open **GMPDT** from Start. On **Linux**, get the archive labeled
    **with .NET included**, extract it into a fresh folder, and run the top-level
-   `./GMPDT` launcher. Neither option needs a separate .NET installation.
+   `./GMPDT` launcher. Neither option needs a separate .NET installation. If you
+   want to open GMPDT from your Linux applications menu, follow the
+   [optional menu setup](../../README.md#linux-x86_64).
 2. Download [Afterimage, the layered practice file](examples/afterimage-starter.ora),
    then choose **File → Open**. Use **File → Save As** and pick **GMPDT Project
    (.gmpdt)** to keep editable layers, undo history, and recorded timelapse.
@@ -42,8 +44,9 @@ arrow keys to pick a result, then press **Enter**.
 Open **Settings** from the top bar. Pick a category on the left, then adjust
 its options on the right:
 
-- **User Interface:** choose a **Theme preset** and click **Apply Theme**, customize colors, or edit keyboard shortcuts. Turn on **Compact menu and toolbar** for tighter spacing across the top two rows
+- **User Interface:** choose **Full Skins** or **Color Palette Themes**, customize colors, or edit keyboard shortcuts. Turn on **Compact menu and toolbar** for tighter spacing across the top two rows
   without changing the rest of the workspace.
+  See [Advanced themes](../ADVANCED-THEMES.md) for gradient skins, images, overlays, and toolbar navigation.
 - **Pen & Tablet:** control how pen pressure changes brush size and opacity.
 - **Graphics:** open graphics diagnostics for the interface and effects.
 - **Updates:** check for an update, view the last result, or turn startup checks off.

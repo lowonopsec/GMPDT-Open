@@ -164,6 +164,7 @@ def build(args):
                             "/out:" + str(launcher), launcher_source], check=True)
         else:
             shutil.copyfile(BOOT / "GMPDT.sh", launcher)
+            shutil.copyfile(ROOT / "scripts/GMPDT-linux-menu.sh", stage / "GMPDT-linux-menu.sh")
             launcher.chmod(0o755)
         archive = output / ("GMPDT-" + args.rid + "-with-runtime" + RIDS[args.rid])
         if windows:

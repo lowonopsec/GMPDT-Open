@@ -27,17 +27,6 @@ namespace PaintClone
             ("Autumn Maple", Rgb(0x201511, 0x31211A, 0x452B22, 0x180F0C, 0x774B3A, 0xFFF1E8, 0xD9B6A8, 0xFFA887, 0x633929)),
             ("Snow", Rgb(0x141A1D, 0x222C30, 0x303D43, 0x101517, 0x526C75, 0xF2FAFD, 0xBACBD0, 0xBFE7EE, 0x405A64)),
             ("Red Plum", Rgb(0x20141A, 0x321D27, 0x452938, 0x190F15, 0x744A5F, 0xFFF1F6, 0xD9B4C6, 0xF29DBE, 0x593048)),
-            // Palette adaptations with pinned sources and MIT notices in docs/THEME-NOTICES.md.
-            ("Nord", Rgb(0x2E3440, 0x3B4252, 0x434C5E, 0x252A34, 0x5E81AC, 0xECEFF4, 0xD8DEE9, 0x88C0D0, 0x4C566A)),
-            ("Dracula", Rgb(0x282A36, 0x313442, 0x3B3D4E, 0x242530, 0x6272A4, 0xF8F8F2, 0xBCC2D3, 0xBD93F9, 0x44475A)),
-            ("Solarized Dark", Rgb(0x002B36, 0x073642, 0x103D49, 0x00232C, 0x586E75, 0xEEE8D5, 0xADB9B6, 0x2AA198, 0x0E4A65)),
-            ("Ayu Mirage", Rgb(0x1F2430, 0x242936, 0x282E3B, 0x181C26, 0x6E7C8F, 0xFEFAEC, 0xAAB7CD, 0xFFCC66, 0x2B4768)),
-            ("Tokyo Night Storm", Rgb(0x1F2335, 0x24283B, 0x292E42, 0x1B1E2E, 0x3B4261, 0xC0CAF5, 0xA9B1D6, 0x7AA2F7, 0x2C324A)),
-            ("Rosé Pine Moon", Rgb(0x232136, 0x2A273F, 0x393552, 0x1F1D30, 0x56526E, 0xE0DEF4, 0xB8B5CF, 0xC4A7E7, 0x44415A)),
-            ("One Dark Pro", Rgb(0x21252B, 0x282C34, 0x2C313C, 0x21252B, 0x3E4452, 0xABB2BF, 0x9DA5B4, 0x98C379, 0x2C313A)),
-            ("Catppuccin Frappé", Rgb(0x292C3C, 0x303446, 0x414559, 0x232634, 0x626880, 0xC6D0F5, 0xB5BFE2, 0xCA9EE6, 0x51576D)),
-            ("Catppuccin Macchiato", Rgb(0x1E2030, 0x24273A, 0x363A4F, 0x181926, 0x5B6078, 0xCAD3F5, 0xB8C0E0, 0xC6A0F6, 0x494D64)),
-            ("Catppuccin Mocha", Rgb(0x181825, 0x1E1E2E, 0x313244, 0x11111B, 0x585B70, 0xCDD6F4, 0xBAC2DE, 0xCBA6F7, 0x45475A)),
         });
 
         private static EditorThemePalette Rgb(params uint[] values) =>
@@ -45,14 +34,20 @@ namespace PaintClone
 
         private readonly Color[] colors;
 
-        internal EditorThemePalette(IEnumerable<Color> values)
+        internal EditorThemeSkin Skin { get; }
+
+        internal EditorThemePalette(IEnumerable<Color> values, EditorThemeSkin skin = null)
         {
+            Skin = skin;
             colors = values.Select(c => Color.FromRgb(c.R, c.G, c.B)).ToArray();
             if (colors.Length != Roles.Count) throw new ArgumentException("Incorrect theme color count.");
         }
 
         internal Color this[EditorThemeRole role] => colors[(int)role];
         internal bool SameColors(EditorThemePalette other) => colors.AsSpan().SequenceEqual(other.colors);
+        internal bool SameAppearance(EditorThemePalette other) => SameColors(other) &&
+            (ReferenceEquals(Skin, other.Skin) ||
+                JsonSerializer.Serialize(Skin, EditorThemeSkin.JsonOptions) == JsonSerializer.Serialize(other.Skin, EditorThemeSkin.JsonOptions));
         internal static string Hex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
 
         internal static bool TryParseColor(string value, out Color color)
@@ -72,17 +67,40 @@ namespace PaintClone
         {
             using var stream = File.OpenRead(path);
             // Bound the actual read as well as the opening file length.
-            const int limit = 64 * 1024;
+            const int limit = EditorThemeSkin.MaxFileBytes;
             var bytes = new byte[limit + 1];
             int length = stream.ReadAtLeast(bytes, bytes.Length, false);
-            if (length > limit) throw new InvalidDataException("The theme file is larger than 64 KB.");
-            using var document = JsonDocument.Parse(bytes.AsMemory(0, length));
-            var root = document.RootElement;
+            if (length > limit) throw new InvalidDataException("The theme file is larger than 512 KiB.");
+            try
+            {
+                using var document = JsonDocument.Parse(bytes.AsMemory(0, length), new JsonDocumentOptions { MaxDepth = 12 });
+                return ReadDocument(document.RootElement, length);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidDataException("Invalid theme JSON.", ex);
+            }
+        }
+
+        private static EditorThemePalette ReadDocument(JsonElement root, int length)
+        {
             if (root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
-                !version.TryGetInt32(out int number) || number != 1 ||
+                !version.TryGetInt32(out int number) || number is not (1 or 2) ||
                 !root.TryGetProperty("colors", out var entries) || entries.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException("A GMPDT theme needs version 1 and a colors object.");
+                throw new InvalidDataException("A GMPDT theme needs version 1 or 2 and a colors object.");
+
+            EditorThemeSkin skin = null;
+            if (number == 2)
+            {
+                EditorThemeSkin.CheckUniqueProperties(root);
+                if (root.EnumerateObject().Any(p => p.Name is not ("version" or "colors" or "skin")) ||
+                    !root.TryGetProperty("skin", out var spec) || spec.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("Version 2 needs a skin object and cannot contain unknown fields.");
+                skin = EditorThemeSkin.Read(spec);
+            }
+            else if (length > 64 * 1024)
+                throw new InvalidDataException("Version 1 themes cannot exceed 64 KiB.");
 
             var colors = Black.colors.ToArray();
             var seen = new HashSet<EditorThemeRole>();
@@ -96,7 +114,7 @@ namespace PaintClone
                     throw new InvalidDataException($"{entry.Name} must be a hex color such as #202020.");
                 colors[(int)role] = color;
             }
-            return new EditorThemePalette(colors);
+            return new EditorThemePalette(colors, skin);
         }
 
         internal void Write(string path, bool overwrite = true)
@@ -108,8 +126,11 @@ namespace PaintClone
             try
             {
                 using (var stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write))
-                    JsonSerializer.Serialize(stream, new { version = 1, colors = entries },
-                        new JsonSerializerOptions { WriteIndented = true });
+                {
+                    if (Skin == null) JsonSerializer.Serialize(stream, new { version = 1, colors = entries }, EditorThemeSkin.JsonOptions);
+                    else JsonSerializer.Serialize(stream, new { version = 2, colors = entries, skin = Skin }, EditorThemeSkin.JsonOptions);
+                    if (stream.Length > EditorThemeSkin.MaxFileBytes) throw new InvalidDataException("Theme is too large.");
+                }
                 File.Move(staging, fullPath, overwrite);
             }
             finally

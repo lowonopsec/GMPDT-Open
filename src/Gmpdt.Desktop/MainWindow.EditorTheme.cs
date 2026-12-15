@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 
 namespace PaintClone
 {
@@ -44,18 +45,23 @@ namespace PaintClone
         {
             CurrentEditorTheme = palette;
             SetThemeResources(this, palette);
+            ApplySkinOverlays(palette.Skin);
+            StyleBrushCollection(brushCollectionBox, palette);
             ThemeFloatingStudioPanels(palette);
             RefreshSettingsTheme(palette);
             if (dialog != null) SetThemeResources(dialog, palette);
         }
 
-        private static void SetThemeResources(Window target, EditorThemePalette palette)
+        internal static void SetThemeResources(Window target, EditorThemePalette palette)
         {
             foreach (var role in EditorThemePalette.Roles)
                 target.Resources["GmpdtTheme" + role] = new SolidColorBrush(palette[role]);
             // Assign explicitly for a window whose root still has its original literal style.
             target.SetCurrentValue(BackgroundProperty, new SolidColorBrush(palette[EditorThemeRole.Window]));
             target.SetCurrentValue(ForegroundProperty, new SolidColorBrush(palette[EditorThemeRole.Text]));
+            target.RequestedThemeVariant = palette.Skin == null ? ThemeVariant.Default :
+                IsLight(palette[EditorThemeRole.Surface]) ? ThemeVariant.Light : ThemeVariant.Dark;
+            SetSkinStyles(target, palette);
         }
 
         internal async Task EditEditorThemeAsync(string startupPath, Window owner = null)
@@ -79,8 +85,8 @@ namespace PaintClone
         {
             var dialog = new Window
             {
-                Title = "GMPDT Theme", Width = 470, SizeToContent = SizeToContent.Height, MaxHeight = 720,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, CanResize = false,
+                Title = "GMPDT Theme", Width = 540, SizeToContent = SizeToContent.Height, MaxHeight = 720,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, CanResize = true,
             };
 
             var preset = new ComboBox
@@ -91,12 +97,19 @@ namespace PaintClone
                 SelectedIndex = 0,
             };
             AutomationProperties.SetName(preset, "Theme preset");
+            var skinPreset = new ComboBox
+            {
+                Width = 250, SelectedIndex = 0,
+                ItemsSource = new[] { "Choose a full skin…" }.Concat(EditorThemeSkin.Presets.Select(x => x.Name)).ToArray(),
+            };
+            AutomationProperties.SetName(skinPreset, "Full skin theme");
+            AddFullSkinPreviews(skinPreset);
             var fields = new Dictionary<EditorThemeRole, TextBox>();
             var chips = new Dictionary<EditorThemeRole, Button>();
             var rows = new Grid
             {
                 ColumnDefinitions = new ColumnDefinitions("155,*"),
-                RowDefinitions = new RowDefinitions(string.Join(",", Enumerable.Repeat("Auto", EditorThemePalette.Roles.Count + 2))),
+                RowDefinitions = new RowDefinitions(string.Join(",", Enumerable.Repeat("Auto", EditorThemePalette.Roles.Count + 3))),
                 RowSpacing = 7,
             };
 
@@ -118,7 +131,8 @@ namespace PaintClone
                 rows.Children.Add(input);
             }
 
-            AddRow(0, "Theme preset", preset);
+            AddRow(0, "Full skin", skinPreset);
+            AddRow(1, "Color palette theme", preset);
             foreach (var role in EditorThemePalette.Roles)
             {
                 string label = role switch
@@ -133,23 +147,26 @@ namespace PaintClone
                 var field = new TextBox { Width = 134 };
                 var chip = new Button { Content = "Pick…", Width = 74, HorizontalContentAlignment = HorizontalAlignment.Center };
                 AutomationProperties.SetName(field, label + " hex color");
+                chip.Classes.Add("unskinned");
                 AutomationProperties.SetName(chip, "Pick " + label.ToLowerInvariant() + " color");
                 var pair = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
                 pair.Children.Add(field);
                 pair.Children.Add(chip);
                 fields.Add(role, field);
                 chips.Add(role, chip);
-                AddRow((int)role + 1, label, pair);
+                AddRow((int)role + 2, label, pair);
             }
 
             var import = new Button { Content = "Import…" };
             var export = new Button { Content = "Export…" };
+            var advanced = new Button { Content = "Advanced Skin…" };
             var reset = new Button { Content = "Reset to Black" };
-            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
             actions.Children.Add(import);
             actions.Children.Add(export);
+            actions.Children.Add(advanced);
             actions.Children.Add(reset);
-            AddRow(EditorThemePalette.Roles.Count + 1, null, actions);
+            AddRow(EditorThemePalette.Roles.Count + 2, null, actions);
 
             var apply = new Button { Content = "Apply", IsDefault = true, MinWidth = 70 };
             var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 70 };
@@ -161,12 +178,15 @@ namespace PaintClone
             Grid.SetColumn(cancel, 2);
             footer.Children.Add(apply);
             footer.Children.Add(cancel);
-            var layout = new StackPanel { Margin = new Thickness(14), Spacing = 12 };
-            layout.Children.Add(rows);
+            var layout = new DockPanel { Margin = new Thickness(14) };
+            footer.Margin = new Thickness(0, 12, 0, 0);
+            DockPanel.SetDock(footer, Dock.Bottom);
             layout.Children.Add(footer);
-            dialog.Content = new ScrollViewer { Content = layout };
+            layout.Children.Add(new ScrollViewer { Content = rows });
+            dialog.Content = layout;
 
             EditorThemePalette validPalette = original;
+            EditorThemeSkin skin = original.Skin;
             bool updating = false;
             bool closed = false;
             dialog.Closed += (_, _) => closed = true;
@@ -185,19 +205,15 @@ namespace PaintClone
                     }
                 }
 
-                validPalette = new EditorThemePalette(colors);
+                if (validPalette.Skin != skin || !validPalette.SameColors(new EditorThemePalette(colors)))
+                    validPalette = new EditorThemePalette(colors, skin);
                 updating = true;
                 try
                 {
-                    for (int i = 0; i < EditorThemePalette.Presets.Count; i++)
-                    {
-                        if (!validPalette.SameColors(EditorThemePalette.Presets[i].Palette)) continue;
-                        preset.SelectedIndex = i + 1;
-                        break;
-                    }
-                    if (preset.SelectedIndex > 0 &&
-                        !validPalette.SameColors(EditorThemePalette.Presets[preset.SelectedIndex - 1].Palette))
-                        preset.SelectedIndex = 0;
+                    preset.SelectedIndex = 1 + Enumerable.Range(0, EditorThemePalette.Presets.Count)
+                        .FirstOrDefault(i => validPalette.SameAppearance(EditorThemePalette.Presets[i].Palette), -1);
+                    skinPreset.SelectedIndex = 1 + Enumerable.Range(0, EditorThemeSkin.Presets.Count)
+                        .FirstOrDefault(i => validPalette.SameAppearance(EditorThemeSkin.Presets[i].Palette), -1);
                 }
                 finally { updating = false; }
 
@@ -216,6 +232,7 @@ namespace PaintClone
             void Populate(EditorThemePalette palette)
             {
                 if (closed || windowClosed) return;
+                skin = palette.Skin;
                 updating = true;
                 try
                 {
@@ -231,6 +248,11 @@ namespace PaintClone
                 if (!updating && preset.SelectedIndex > 0)
                     Populate(EditorThemePalette.Presets[preset.SelectedIndex - 1].Palette);
             };
+            skinPreset.SelectionChanged += (_, _) =>
+            {
+                if (!updating && skinPreset.SelectedIndex > 0)
+                    Populate(EditorThemeSkin.Presets[skinPreset.SelectedIndex - 1].Palette);
+            };
             foreach (var role in EditorThemePalette.Roles)
             {
                 fields[role].TextChanged += (_, _) => Preview();
@@ -243,6 +265,15 @@ namespace PaintClone
                         fields[role].Text = $"#{value.R:X2}{value.G:X2}{value.B:X2}";
                 };
             }
+            advanced.Click += async (_, _) =>
+            {
+                var edited = await AdvancedThemeDialog.EditAsync(dialog, validPalette);
+                if (edited.Accepted && !closed && !windowClosed)
+                {
+                    skin = edited.Skin;
+                    Preview();
+                }
+            };
             reset.Click += (_, _) => Populate(EditorThemePalette.Black);
             import.Click += async (_, _) =>
             {

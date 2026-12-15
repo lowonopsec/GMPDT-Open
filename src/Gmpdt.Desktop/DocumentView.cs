@@ -41,6 +41,14 @@ namespace PaintClone
         private static readonly IPen PixelGrid = new Pen(new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)), 1).ToImmutable();
         private static readonly IPen Border = new Pen(Brushes.Black, 1).ToImmutable();
         private static readonly IPen AntsLight = new Pen(Brushes.White, 1).ToImmutable();
+        private IBrush skinSurround;
+        private IPen skinSelection;
+        internal void SetSkinOverlays(IBrush surround, Color? selection)
+        {
+            skinSurround = surround;
+            skinSelection = selection is { } color ? new Pen(new SolidColorBrush(color), 1).ToImmutable() : null;
+            InvalidateVisual();
+        }
         private static readonly IPen[] AntsDark = CreateAntPens();
         private static readonly IPen Ring = new Pen(new SolidColorBrush(Color.Parse("#dddddd")), 1).ToImmutable();
         private static readonly IPen RingShadow = new Pen(new SolidColorBrush(Color.Parse("#202020")), 1).ToImmutable();
@@ -340,6 +348,8 @@ namespace PaintClone
         public override void Render(DrawingContext context)
         {
             context.FillRectangle(SurroundOverride ?? CanvasBackground, new Rect(Bounds.Size));
+            if (SurroundOverride == null && skinSurround != null)
+                context.FillRectangle(skinSurround, new Rect(Bounds.Size));
             if (Document == null) return;
 
             if (fitPending && Bounds.Width > 4 && Bounds.Height > 4)
@@ -543,7 +553,7 @@ namespace PaintClone
 
         private void DrawAnts(DrawingContext context, Geometry geometry)
         {
-            context.DrawGeometry(null, AntsLight, geometry);
+            context.DrawGeometry(null, skinSelection ?? AntsLight, geometry);
             context.DrawGeometry(null, AntsDark[antPhase], geometry);
         }
 

@@ -61,9 +61,15 @@ Eligible effects can use Vulkan on both Windows and Linux and fall back to
 the CPU when unavailable. That is separate from how the app draws its
 interface. See [graphics setup and diagnostics](docs/UI-RENDERER.md).
 
+## Optional themes
+
+[Download Ghost Archive](extras/themes/) as a separate theme file. It is not
+included in the standard install. See [Advanced themes](docs/ADVANCED-THEMES.md)
+for import instructions and the built-in skins.
+
 ## Plugins and codecs
 
-Browse [GMPDT Exchange](https://gmpdt-exchange.mhwebremaster.workers.dev/) for open-source add-ons, including the official **Legacy Codec Pack** and **Modern Codec Pack**. Codec packs add image formats for opening and exporting; see each pack’s listing for supported formats and installation instructions.
+Browse [GMPDT Exchange](https://gmpdt-exchange.mhwebremaster.workers.dev/) for open-source add-ons, including the official **Legacy Codec Pack** and **Modern Codec Pack**. Codec packs add image formats for opening and exporting; see each pack’s listing for supported formats and the [codec pack guide](docs/CODEC-PACKS.md#install-update-remove) for installation and troubleshooting.
 
 ## Downloads
 
@@ -84,6 +90,13 @@ cd GMPDT
 No separate .NET installation is needed. You still need a glibc-based Linux
 desktop with its usual graphics and font libraries. From a Wayland session,
 run `env GMPDT_BACKEND=wayland ./GMPDT` to opt into native Wayland.
+
+To add **GMPDT** to your applications menu, keep the extracted folder somewhere
+stable and run `bash GMPDT-linux-menu.sh` from inside it. No `sudo` is needed.
+On 2.3.0, [download the script separately](https://github.com/lowonopsec/GMPDT-Open/releases/download/unified-a6bd157/GMPDT-linux-menu.sh)
+and pass the path to your extracted folder. If you move the app, run the script
+again. Use `bash GMPDT-linux-menu.sh --uninstall` to remove the menu entry
+without deleting the editor or your artwork.
 
 ### Windows (x64)
 

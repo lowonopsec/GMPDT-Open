@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.0
+
+- Add full skins with distinctive controls, textures, popup styling, and consistent fonts, separate from color-only presets.
+- Add a brush-size slider with precise entry and a size preview. Soft Airbrush builds color while you paint over the same area.
+- The Brushes drawer now has a floating edge tab. Scrolling layer blend modes commits the final choice as one undo step.
+- Ghost Archive is available as an [optional theme download](extras/themes/), not a built-in skin.
+- GIF export preserves more subtle colors, reducing banding on animation and timelapses.
+- Linux downloads include optional application-menu registration. Release checks enforce updater-compatible archives and complete downloads.
+
 ## 2.3.0
 
 - Generate a Line Boil loop from the active canvas or a timeline frame.

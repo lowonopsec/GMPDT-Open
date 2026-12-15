@@ -280,7 +280,7 @@ public class UiTests
         var flyout = Assert.IsType<MenuFlyout>(overflow.Flyout);
         var hidden = Assert.Single(flyout.ItemsSource.Cast<MenuItem>());
         Assert.Equal("Wide canvas", AutomationProperties.GetName(hidden));
-        Assert.IsType<Image>(hidden.Icon);
+        Assert.IsType<SkinGlyph>(hidden.Icon);
         Assert.True(hidden.Bounds.Width > 38, "The popup should lay out its document choice");
         hidden.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         Assert.Equal("Wide canvas", s.View.Document.Name);
@@ -540,6 +540,124 @@ public class UiTests
         Assert.NotEqual(-1, soft);
         Assert.NotEqual(unchecked((int)0xFF000000), soft);
         Assert.InRange((soft >> 16) & 255, 120, 220);
+    }
+
+    [AvaloniaFact]
+    public void Brush_Size_Slider_And_Exact_Input_Stay_In_Sync_Without_Editing_Presets()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var size = window.FindControl<NumericUpDown>("BrushSize");
+        var slider = window.FindControl<Slider>("BrushSizeSlider");
+        var presets = window.FindControl<ListBox>("BrushPaneList");
+        Assert.True(slider.IsVisible);
+        var originalPreset = presets.SelectedItem;
+        size.Value = 4.37m;
+        double fine = slider.Value;
+        Assert.Equal(4.37m, size.Value);
+        Assert.Equal(2.185, s.View.BrushRadius, 6);
+        slider.Value = 50;
+        Assert.Equal(11m, size.Value);
+        Assert.Equal(5.5, s.View.BrushRadius);
+        using (CaptureFrame(window)) { }
+        var thumb = slider.GetVisualDescendants().OfType<Thumb>().Single();
+        var center = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), window)!.Value;
+        var later = new Point(center.X + 16, center.Y);
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseMove(later, RawInputModifiers.LeftMouseButton);
+        window.MouseUp(later, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(size.Value > 11m);
+        Assert.Equal((double)size.Value!.Value / 2, s.View.BrushRadius);
+        slider.Value = slider.Maximum;
+        Assert.Equal(500m, size.Value);
+        slider.Value = slider.Minimum;
+        Assert.Equal(.25m, size.Value);
+        Assert.Same(originalPreset, presets.SelectedItem);
+        Assert.Single(s.View.Document.Hist);
+
+        size.Value = 4.37m;
+        Assert.Equal(fine, slider.Value, 6);
+        var list = window.FindControl<ListBox>("ToolBox");
+        list.SelectedItem = list.Items.OfType<ListBoxItem>()
+            .Single(item => AutomationProperties.GetName(item) == "Text");
+        Assert.False(slider.IsVisible);
+        list.SelectedItem = list.Items.OfType<ListBoxItem>()
+            .Single(item => AutomationProperties.GetName(item) == "Paintbrush");
+        Assert.True(slider.IsVisible);
+        presets.SelectedItem = presets.Items.OfType<ListBoxItem>()
+            .Single(item => AutomationProperties.GetName(item) == "Soft Airbrush");
+        Assert.Equal(78m, size.Value);
+        Assert.True(slider.Value > fine);
+    }
+
+    [AvaloniaFact]
+    public void Brush_Size_Preview_Tracks_Canvas_Zoom_And_Clips_Instead_Of_Shrinking()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var slider = window.FindControl<Slider>("BrushSizeSlider");
+        var zoom = window.FindControl<Slider>("ZoomSlider");
+        var popup = window.FindControl<Popup>("BrushSizePreviewPopup");
+        var ring = window.FindControl<BrushSizePreviewRing>("BrushSizePreviewRing");
+        var size = window.FindControl<NumericUpDown>("BrushSize");
+        var label = window.FindControl<TextBlock>("BrushSizePreviewLabel");
+        Assert.False(popup.IsOpen);
+        slider.Value = 64;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(popup.IsOpen);
+        Assert.Equal((double)size.Value!.Value * s.View.Zoom, ring.Diameter, 5);
+        double before = ring.Diameter;
+        zoom.Value = Math.Log(2 / .02) / Math.Log(3200);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(ring.Diameter > before);
+        Assert.Equal((double)size.Value!.Value * s.View.Zoom, ring.Diameter, 5);
+        slider.Value = slider.Maximum;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains("cropped", label.Text);
+        Assert.Equal(500 * s.View.Zoom, ring.Diameter, 5);
+        Assert.True(ring.Height < ring.Diameter);
+        window.FindControl<ListBox>("ToolBox").SelectedItem = window.FindControl<ListBox>("ToolBox")
+            .Items.OfType<ListBoxItem>().Single(item => AutomationProperties.GetName(item) == "Text");
+        Assert.False(popup.IsOpen);
+        Assert.Single(s.View.Document.Hist);
+    }
+
+    [AvaloniaFact]
+    public void Soft_Airbrush_Darkens_A_Second_Pass_Without_Lifting_And_Undoes_As_One_Stroke()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        var list = window.FindControl<ListBox>("BrushPaneList");
+        list.SelectedItem = list.Items.OfType<ListBoxItem>()
+            .Single(item => AutomationProperties.GetName(item) == "Soft Airbrush");
+        var (x, y) = CenterOf(view);
+        var from = ToWindow(view, window, x - 100, y);
+        var to = ToWindow(view, window, x + 100, y);
+        int SampleRed() => (PixelAt(view, (int)x, (int)y) >> 16) & 255;
+        void Sweep(Point start, Point end)
+        {
+            for (int i = 1; i <= 12; i++)
+            {
+                var point = new Point(start.X + (end.X - start.X) * i / 12, start.Y);
+                window.MouseMove(point, RawInputModifiers.LeftMouseButton);
+            }
+            Dispatcher.UIThread.RunJobs();
+        }
+        window.MouseDown(from, MouseButton.Left);
+        Sweep(from, to);
+        int first = SampleRed();
+        Sweep(to, from);
+        Assert.InRange(first, 25, 235);
+        Assert.InRange(SampleRed(), 0, first - 12);
+        Assert.Single(view.Document.Hist);
+        window.MouseUp(from, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, view.Document.Hist.Count);
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(255, SampleRed());
     }
 
     [AvaloniaFact]

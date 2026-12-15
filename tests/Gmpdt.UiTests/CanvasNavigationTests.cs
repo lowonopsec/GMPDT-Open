@@ -100,7 +100,7 @@ public class CanvasNavigationTests
 
         foreach (string name in new[] { "Zoom", "Pan" })
         {
-            var icon = Assert.IsType<Image>(items.Single(entry => AutomationProperties.GetName(entry) == name).Content);
+            var icon = Assert.IsType<SkinGlyph>(items.Single(entry => AutomationProperties.GetName(entry) == name).Content);
             Assert.IsType<DrawingImage>(icon.Source);
         }
     }

@@ -23,9 +23,15 @@ public sealed partial class MainWindow
     private static readonly Color ScaleInk = Color.FromRgb(226, 226, 226);
     private readonly IBrush ScaleForeground = new SolidColorBrush(ScaleInk);
     private readonly Pen ScaleTicks = new(new SolidColorBrush(ScaleInk), 1);
-    private readonly Pen OrthogonalGuidePen = new(new SolidColorBrush(Color.FromArgb(200, 62, 224, 211)), 1, DashStyle.Dash);
-    private readonly Pen PerspectiveGuidePen = new(new SolidColorBrush(Color.FromArgb(150, 250, 172, 78)), 1, DashStyle.Dash);
-    private readonly Pen GuidePreviewPen = new(new SolidColorBrush(Color.FromArgb(235, 162, 248, 238)), 1);
+    private Pen OrthogonalGuidePen = new(new SolidColorBrush(Color.FromArgb(200, 62, 224, 211)), 1, DashStyle.Dash);
+    private Pen PerspectiveGuidePen = new(new SolidColorBrush(Color.FromArgb(150, 250, 172, 78)), 1, DashStyle.Dash);
+    private Pen GuidePreviewPen = new(new SolidColorBrush(Color.FromArgb(235, 162, 248, 238)), 1);
+    private void SetSkinGuideColor(Color? custom)
+    {
+        OrthogonalGuidePen = new(new SolidColorBrush(custom ?? Color.FromArgb(200, 62, 224, 211)), 1, DashStyle.Dash);
+        PerspectiveGuidePen = new(new SolidColorBrush(custom ?? Color.FromArgb(150, 250, 172, 78)), 1, DashStyle.Dash);
+        GuidePreviewPen = new(new SolidColorBrush(custom ?? Color.FromArgb(235, 162, 248, 238)), 1);
+    }
     private readonly ConditionalWeakTable<Document, CanvasDrawingGuides> placedDrawingGuides = new();
     private (CanvasGuideKind Kind, Document Document)? pendingDrawingGuide;
     private SD.PointF? pendingGuidePosition;

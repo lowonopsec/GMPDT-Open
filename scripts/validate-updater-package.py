@@ -3,7 +3,7 @@
 """Validate a GMPDT portable archive against the in-app updater's rules.
 
 Mirrors, independently of the C# implementation:
-- UpdateFeed discovery (tag form is checked by --tag when given), and
+- UpdateFeed portable asset name, download size, and tag form (when given), and
 - UpdateStaging.ValidatePayload + PackageContentSeal bounds: required
   editor/bridge/updater files, exact 3-line BUILD-INFO.txt (<=512 bytes;
   trailing newline optional, matching File.ReadAllLines), and
@@ -18,11 +18,10 @@ This script never publishes anything.
 """
 import argparse
 import hashlib
-import io
 import re
-import sys
 import tarfile
 import zipfile
+from pathlib import Path
 
 REQUIRED = [
     "GMPDT.Linux.dll", "GMPDT.Linux.deps.json", "GMPDT.Linux.runtimeconfig.json",
@@ -36,9 +35,14 @@ def fail(message):
     raise SystemExit(f"validate-updater-package: {message}")
 
 
+# UpdateFeed.ReadRequiredAsset rejects larger downloads before extraction.
+MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024
+ASSET_NAMES = {"win-x64": "GMPDT-win-x64.zip", "linux-x64": "GMPDT-linux-x64.tar.gz"}
 MAX_FILE_BYTES = 192 * 1024 * 1024   # PackageContentSeal.MaxFileBytes
 MAX_TOTAL_BYTES = 768 * 1024 * 1024  # PackageContentSeal.MaxTotalBytes
 MAX_FILES = 4096                     # PackageContentSeal.MaxFiles
+READ_CHUNK_BYTES = 1024 * 1024
+METADATA_LIMITS = {"BUILD-INFO.txt": 512, "PACKAGE-FILES.txt": 512 * 1024}
 _PAX_KEYS = {"path", "mtime", "atime", "ctime", "uid", "gid", "uname", "gname"}
 
 
@@ -56,17 +60,42 @@ def _component_ok(part):
     return not (len(stem) == 4 and stem[:3] in ("COM", "LPT") and stem[3] in "123456789")
 
 
+def verify_download_asset(archive, rid):
+    canonical = ASSET_NAMES[rid]
+    if archive.name != canonical:
+        fail(f"updater expects the asset name {canonical}, not {archive.name}")
+    if not archive.is_file():
+        fail(f"portable archive not found: {archive}")
+    size = archive.stat().st_size
+    if not 0 < size <= MAX_DOWNLOAD_BYTES:
+        fail(f"{archive.name} must be nonempty and no larger than 256 MiB for the in-app updater")
+
+
 def read_payload(archive):
-    """Return {relative_path: bytes} for payload files under GMPDT/."""
+    """Verify archive entries and retain only the bytes of the two metadata files."""
     files = {}
     total = 0
 
-    def add(rel, size, data):
+    def add(rel, size, open_entry):
         nonlocal total
+        if rel in files:
+            fail(f"duplicate archive entry: {rel}")
+        if any(not _component_ok(part) for part in rel.split("/")):
+            fail(f"unsafe archive entry path: {rel}")
         if size > MAX_FILE_BYTES or total + size > MAX_TOTAL_BYTES:
             fail(f"archive entry exceeds updater size limits: {rel}")
+        limit = METADATA_LIMITS.get(rel)
+        if limit is not None and size > limit:
+            fail(f"{rel} exceeds the updater's {limit}-byte limit")
         total += size
-        files[rel] = data
+        with open_entry() as entry:
+            if limit is not None:
+                files[rel] = entry.read(limit + 1)
+            else:
+                # Read through EOF so ZIP CRC and decompression errors still surface.
+                while entry.read(READ_CHUNK_BYTES):
+                    pass
+                files[rel] = None
 
     if archive.suffix == ".zip":
         with zipfile.ZipFile(archive) as z:
@@ -82,11 +111,9 @@ def read_payload(archive):
                 if not name.startswith("GMPDT/"):
                     fail(f"unexpected archive entry outside GMPDT/: {name}")
                 rel = name[len("GMPDT/"):]
-                if rel in files:
-                    fail(f"duplicate archive entry: {rel}")
-                add(rel, info.file_size, z.read(name))
+                add(rel, info.file_size, lambda: z.open(info))
     else:
-        with tarfile.open(archive) as t:
+        with tarfile.open(archive, "r:gz") as t:
             members = t.getmembers()
             if len([m for m in members if m.isfile()]) > MAX_FILES:
                 fail("archive entry count exceeds updater limits")
@@ -102,13 +129,7 @@ def read_payload(archive):
                 if not m.name.startswith("GMPDT/"):
                     fail(f"unexpected archive entry outside GMPDT/: {m.name}")
                 rel = m.name[len("GMPDT/"):]
-                if rel in files:
-                    fail(f"duplicate archive entry: {rel}")
-                add(rel, m.size, t.extractfile(m).read())
-    for rel in files:
-        parts = rel.split("/")
-        if any(not _component_ok(p) for p in parts):
-            fail(f"unsafe archive entry path: {rel}")
+                add(rel, m.size, lambda: t.extractfile(m))
     return files
 
 
@@ -130,7 +151,12 @@ def main():
     launcher = "GMPDT.exe" if args.rid == "win-x64" else "GMPDT"
     required = [launcher, f"mcp/GMPDT.Mcp{suffix}", f"updater/GMPDT.UpdateHelper{suffix}"] + REQUIRED
 
-    files = read_payload(__import__("pathlib").Path(args.archive))
+    archive = Path(args.archive)
+    verify_download_asset(archive, args.rid)
+    try:
+        files = read_payload(archive)
+    except (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile) as error:
+        fail(f"could not read {archive.name} as a {'ZIP' if suffix else 'gzip-compressed tar'} archive: {error}")
     missing = [r for r in required if r not in files]
     if missing:
         fail(f"payload is missing required files: {missing}")
@@ -140,15 +166,11 @@ def main():
         f"Runtime: {args.rid}\n"
         "Configuration: framework-dependent unified distribution\n"
     )
-    if len(files["BUILD-INFO.txt"]) > 512:
-        fail("BUILD-INFO.txt exceeds the updater's 512-byte limit")
     actual_info = files["BUILD-INFO.txt"].decode("utf-8", errors="replace")
     # File.ReadAllLines semantics: a trailing newline is optional.
     if actual_info.splitlines() != expected_info.splitlines():
         fail(f"BUILD-INFO.txt must be exactly:\n{expected_info}got:\n{actual_info!r}")
 
-    if len(files["PACKAGE-FILES.txt"]) > 512 * 1024:
-        fail("PACKAGE-FILES.txt exceeds the updater's 512 KiB limit")
     inventory = files["PACKAGE-FILES.txt"].decode("utf-8", errors="strict").splitlines()
     if len(inventory) != len(set(inventory)):
         fail("PACKAGE-FILES.txt contains duplicates")
@@ -157,10 +179,11 @@ def main():
              f"only in payload: {sorted(set(files) - set(inventory))[:5]})")
 
     if args.checksums:
-        import pathlib
-        sums = pathlib.Path(args.checksums).read_text().splitlines()
-        name = pathlib.Path(args.archive).name
-        want = hashlib.sha256(pathlib.Path(args.archive).read_bytes()).hexdigest()
+        sums = Path(args.checksums).read_text().splitlines()
+        archive = Path(args.archive)
+        name = archive.name
+        with archive.open("rb") as stream:
+            want = hashlib.file_digest(stream, "sha256").hexdigest()
         found = [ln.split()[0] for ln in sums if len(ln.split()) == 2 and ln.split()[1] == name]
         if found != [want]:
             fail(f"SHA256SUMS.txt has no correct line for {name}")

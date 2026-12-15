@@ -185,7 +185,7 @@ internal sealed class OptionPreview : Control
         }, shown);
     }
 
-    internal static void ApplyBlend(ComboBox box)
+    internal static void ApplyBlend(ComboBox box, Action<ComboBox, int> onWheelSelection = null)
     {
         Apply(box, Enum.GetNames<BlendMode>(),
             name => Enum.TryParse<BlendMode>(name, out var blend) ? Blend(blend) : null, 155);
@@ -198,8 +198,9 @@ internal sealed class OptionPreview : Control
                 return;
             e.Handled = true;
             int next = Math.Clamp(box.SelectedIndex - Math.Sign(e.Delta.Y), 0, box.ItemCount - 1);
-            if (next != box.SelectedIndex)
-                box.SelectedIndex = next;
+            if (next == box.SelectedIndex) return;
+            if (onWheelSelection == null) box.SelectedIndex = next;
+            else onWheelSelection(box, next);
         }, RoutingStrategies.Tunnel);
     }
 
@@ -223,7 +224,9 @@ public sealed partial class MainWindow
 
     private void InitializeOptionPreviews()
     {
-        OptionPreview.ApplyBlend(this.FindControl<ComboBox>("BlendBox"));
+        var blend = this.FindControl<ComboBox>("BlendBox");
+        OptionPreview.ApplyBlend(blend, QueueLayerBlendWheel);
+        InitializeLayerBlendWheel();
         var lines = this.FindControl<ComboBox>("LineStyle");
         OptionPreview.Apply(lines, LineStyleLabels, name =>
         {

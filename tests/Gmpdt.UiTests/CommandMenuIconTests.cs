@@ -20,7 +20,7 @@ public class CommandMenuIconTests
             var commands = studio.Items.OfType<MenuItem>()
                 .Where(item => item.ToggleType == MenuItemToggleType.None).ToArray();
             Assert.NotEmpty(commands);
-            var icons = commands.Select(item => Assert.IsType<Image>(item.Icon)).ToArray();
+            var icons = commands.Select(item => Assert.IsType<SkinGlyph>(item.Icon)).ToArray();
             Assert.All(icons, icon => Assert.False(icon.IsHitTestVisible));
             Assert.Equal(icons.Length, icons.Select(icon => icon.Source).Distinct().Count());
 
@@ -31,8 +31,8 @@ public class CommandMenuIconTests
 
             var animation = Menu(window, "A_nimation");
             Assert.Null(Command(animation, "_Record Timelapse").Icon);
-            Assert.IsType<Image>(Command(animation, "_Export Timelapse…").Icon);
-            Assert.IsType<Image>(Command(Command(studio, "_Workspace Layouts"), "_Save Layout…").Icon);
+            Assert.IsType<SkinGlyph>(Command(animation, "_Export Timelapse…").Icon);
+            Assert.IsType<SkinGlyph>(Command(Command(studio, "_Workspace Layouts"), "_Save Layout…").Icon);
         }
         finally { window.Close(); }
     }
@@ -44,13 +44,13 @@ public class CommandMenuIconTests
         try
         {
             var open = Command(Menu(window, "_File"), "_Open…");
-            Assert.IsType<Image>(open.Icon);
+            Assert.IsType<SkinGlyph>(open.Icon);
             Assert.NotNull(open.InputGesture);
-            Assert.IsType<Image>(Command(Menu(window, "_Edit"), "_Paste").Icon);
-            Assert.IsType<Image>(Command(Menu(window, "_Image"), "_Resize…").Icon);
-            Assert.IsType<Image>(Command(Menu(window, "_Layers"), "_Add New Layer").Icon);
+            Assert.IsType<SkinGlyph>(Command(Menu(window, "_Edit"), "_Paste").Icon);
+            Assert.IsType<SkinGlyph>(Command(Menu(window, "_Image"), "_Resize…").Icon);
+            Assert.IsType<SkinGlyph>(Command(Menu(window, "_Layers"), "_Add New Layer").Icon);
             var help = Menu(window, "_Help");
-            Assert.IsType<Image>(Command(help, "Check for _Updates…").Icon);
+            Assert.IsType<SkinGlyph>(Command(help, "Check for _Updates…").Icon);
             Assert.DoesNotContain(help.Items.OfType<MenuItem>(), item => Equals(item.Header, "Graphics Diagnostics…"));
         }
         finally { window.Close(); }

@@ -21,6 +21,9 @@ namespace PaintClone
         public BrushWetPigment WetPigment { get; init; }
         public BrushInkPool InkPool { get; init; }
 
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Airbrush { get; init; }
+
         public BrushRibbonMode RibbonMode { get; init; }
         public float RibbonHue { get; init; }
         public float RibbonHueVariation { get; init; }
@@ -335,7 +338,8 @@ namespace PaintClone
             new BrushPreset("Rough Storyboard", Grain: .27f, Taper: .45f, Stabilization: .20f, DefaultHardness: 73, DefaultSize: 7),
             new BrushPreset("Cel Fill", Stabilization: .30f, DefaultHardness: 100, DefaultSize: 28),
             new BrushPreset("Cel Shadow Edge", Taper: .38f, Stabilization: .55f, DefaultHardness: 96, DefaultSize: 16),
-            new BrushPreset("Soft Airbrush", Stabilization: .42f, DefaultHardness: 6, DefaultSize: 78, Opacity: .30f),
+            new BrushPreset("Soft Airbrush", Stabilization: .42f, DefaultHardness: 6, DefaultSize: 78,
+                DefaultSpacing: 12, Opacity: .30f, Advanced: new BrushAdvancedSettings(Flow: .48f) { Airbrush = true }),
             new BrushPreset("Blush Shader", DefaultHardness: 20, DefaultSize: 54, Opacity: .24f),
             new BrushPreset("Hair Highlight", Taper: .60f, Stabilization: .60f, FollowStroke: true, DefaultHardness: 86, DefaultSize: 13)
                 .WithTip(BrushTipLibrary.Shape.Nib, .33f, .24f),
@@ -379,7 +383,7 @@ namespace PaintClone
         };
 
         internal bool RequiresDabs => Tip != null || Materials is { Length: > 0 } || Scatter > 0
-            || Advanced is { Flow: < 1 } or { NonOverlappingStipple: true } or { HueJitter: > 0 };
+            || Advanced is { Flow: < 1 } or { Airbrush: true } or { NonOverlappingStipple: true } or { HueJitter: > 0 };
         internal static BrushPreset Load(string path)
         {
             if (new FileInfo(path).Length > 2 * 1024 * 1024) throw new InvalidDataException("Brush file is too large.");

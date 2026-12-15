@@ -1,8 +1,9 @@
 # Local recovery copies
 
 **Settings → Recovery → Auto-save Recovery Copies** opts in to automatic recovery.
-Every two minutes, GMPDT checks regular raster tabs for changed, committed
-revisions and snapshots one changed tab at a time. **File → Recovery → Save
+When enabled, GMPDT checks every two minutes for regular raster tabs with
+unsaved, committed edits. It can update more than one tab in a pass, writing
+each copy in turn. A change still in preview is not included. **File → Recovery → Save
 Recovery Copy Now** updates a regular raster tab's copy on demand, even when
 automatic recovery is off.
 
@@ -13,7 +14,9 @@ the first Save prompts for a separate project file and keeps the source intact.
 **Browse Recovery Copies** shows the copy names, timestamps, and sizes.
 Opening a copy creates a new unsaved tab. Save that tab to a destination you
 choose. A copy does not inherit the original file path and never overwrites the
-original image. To clear a particular copy, select it and use **Delete Copy**.
+original image. Check that the latest edits you need are there, then use **File →
+Save As** to save the recovered tab under a new name before deleting any copies.
+To clear a particular copy, select it and use **Delete Copy…**.
 
 Recovery copies are local to this user on this computer. GMPDT keeps at most 12
 copies and 160 MiB total, dropping older copies after 14 days or when it needs

@@ -92,6 +92,24 @@ def ensure_draft(repo, tag, commit, title, notes):
          "--title", title, "--notes-file", str(notes)])
 
 
+def verify_uploaded_assets(repo, tag, files):
+    current = run(["gh", "release", "view", tag, "--repo", repo, "--json", "isDraft,assets"])
+    data = json.loads(current.stdout)
+    if data.get("isDraft") is not True:
+        raise SystemExit(f"release {tag} is no longer a draft; refusing to publish")
+    assets = data.get("assets")
+    if not isinstance(assets, list):
+        raise SystemExit(f"could not verify uploaded assets for {tag}; keeping this release as a draft")
+    for path in files:
+        matches = [asset for asset in assets if isinstance(asset, dict) and asset.get("name") == path.name]
+        if (len(matches) != 1 or str(matches[0].get("state", "")).lower() != "uploaded"
+                or type(matches[0].get("size")) is not int or matches[0]["size"] != path.stat().st_size):
+            raise SystemExit(f"could not verify uploaded asset {path.name}; keeping this release as a draft")
+        digest = matches[0].get("digest")
+        if digest is not None and digest != f"sha256:{sha256(path)}":
+            raise SystemExit(f"could not verify uploaded asset {path.name}: checksum differs; keeping this release as a draft")
+
+
 def publish(args):
     if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
         raise SystemExit("--commit must be 40 lowercase hex characters")
@@ -130,6 +148,8 @@ def publish(args):
             f"Source commit: `{args.commit}`.\n\n"
             "Use the Windows Setup download or the Linux archive with .NET included for a fresh install. "
             "The smaller portable archives are used by the in-app updater and require an installed runtime.\n\n"
+            f"[Changelog](https://github.com/{args.repo}/blob/{args.commit}/CHANGELOG.md) · "
+            f"[Ghost Archive optional theme](https://github.com/{args.repo}/tree/{args.commit}/extras/themes).\n\n"
             "If a previous build does not discover the update, install this release manually into a fresh folder. "
             "Keep your projects outside the application folder.\n", encoding="utf-8")
         sums = recorded_checksums(assets, tmp / "SHA256SUMS.txt")
@@ -139,6 +159,7 @@ def publish(args):
         verify_tag(args.repo, tag, args.commit)
         if verify_upgrade_path(args.repo, args.commit) != previous_tag:
             raise SystemExit("latest release changed during upload; keeping this release as a draft")
+        verify_uploaded_assets(args.repo, tag, [*assets, sums])
         run(["gh", "release", "edit", tag, "--repo", args.repo, "--title", title,
              "--notes-file", str(notes), "--draft=false", "--latest"])
     print(f"https://github.com/{args.repo}/releases/tag/{tag}")

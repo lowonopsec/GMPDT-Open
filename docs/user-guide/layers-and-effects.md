@@ -108,6 +108,10 @@ then click **OK** to keep both changes as one undo step or **Cancel** to
 restore the original. These instructions are for ordinary raster documents;
 16-bit tabs use their own layer controls.
 
+For a quick comparison without opening the dialog, hover over the blend box
+above Colors and scroll. The selection moves on each notch; the canvas
+applies the last mode when you pause, as one undoable change.
+
 ### Nested folders
 
 1. Select the upper of two adjacent, ungrouped layers. In **Layers →

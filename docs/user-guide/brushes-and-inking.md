@@ -12,7 +12,7 @@ brightness. The square controls saturation left-to-right and brightness bottom-t
 The two markers follow the primary color when you pick a palette swatch or type a hex value.
 
 
-Moving from another app? [Import converted bitmap brushes](converted-brushes.md).
+Moving from another app? [See which files import directly and when to use converted JSON](converted-brushes.md).
 
 This guide uses the unified Windows/Linux desktop editor. Start with a plain
 pen and separate ink and color layers, then build specialty brushes in
@@ -103,11 +103,22 @@ uses that line to orient the sides.
 
 ## Pick a brush and colors for the job
 
+With **Paintbrush** selected, click **‹** on the right edge of the
+**Brushes** drawer to give the canvas more room. Click **›** at the left
+edge of the canvas to bring the drawer back. The chevron floats above
+the canvas without taking up a column. Switching tools keeps your choice
+for the current editor session.
+
+In the tool bar, drag the slider beside **Brush size** for a quick change,
+or type an exact size in the number box. Neither changes the saved preset.
+The brief ring shows the footprint at the current canvas zoom; oversized
+rings are cropped, not shrunk.
+
 | If you want… | Start here |
 | --- | --- |
 | Tapered outlines and detail lines | **Fine Inker** |
 | An even, untapered outline | **Monoline Pen** |
-| Soft shadows that build up gradually | **Soft Airbrush** on a separate layer |
+| Soft shadows that build up gradually | **Soft Airbrush** on a separate layer; pass over a spot again without lifting to deepen it |
 | A crisp single-pixel correction | **Pencil**, not Paintbrush |
 
 Use **Find a brush** in the Brushes pane to search built-in and custom

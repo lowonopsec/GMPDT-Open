@@ -31,7 +31,7 @@ public sealed class ToolRailInventoryTests
                 "Ruler Anchor", "Clone Stamp", "Text", "Line", "Rectangle", "Rounded Rectangle", "Ellipse",
                 "Freeform Shape",
             }, items.Select(item => AutomationProperties.GetName(item)));
-            Assert.All(items, item => Assert.NotNull(Assert.IsType<Image>(item.Content).Source));
+            Assert.All(items, item => Assert.NotNull(Assert.IsType<SkinGlyph>(item.Content).Source));
 
             var presets = window.FindControl<ComboBox>("ShapePreset")!;
             Assert.Equal(OriginalShapeGeometry.Names, presets.Items.Select(item => Assert.IsType<string>(item)));

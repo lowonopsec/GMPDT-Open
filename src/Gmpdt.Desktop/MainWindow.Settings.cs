@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -17,6 +18,11 @@ public sealed partial class MainWindow
 {
     private Window settingsWindow;
     private Border settingsSidebar;
+    private Border settingsShell;
+    private Border settingsFooter;
+    private Border settingsVnBanner;
+    private Control settingsVnHints;
+    private Action syncInterfaceThemePickers;
     private ListBox settingsCategories;
     private Window SettingsDialogOwner => settingsWindow is { IsVisible: true } ? settingsWindow : this;
 
@@ -54,12 +60,49 @@ public sealed partial class MainWindow
         Grid.SetColumn(scroll, 1);
         var close = new Button { Content = "Close", MinWidth = 82, HorizontalAlignment = HorizontalAlignment.Right, IsCancel = true };
         close.Click += (_, _) => window.Close();
-        var footer = new Border { Padding = new Thickness(10, 8), Child = close };
+        // Optional framing only; the existing Settings pages and their controls stay put.
+        var hints = new TextBlock { Text = "TAB  Select     ESC  Close", FontSize = 11,
+            Foreground = Brushes.WhiteSmoke,
+            VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+        var footerContent = new DockPanel();
+        DockPanel.SetDock(close, Dock.Right);
+        footerContent.Children.Add(close);
+        footerContent.Children.Add(hints);
+        var footer = new Border { Padding = new Thickness(10, 8), Child = footerContent,
+            BorderThickness = new Thickness(0, 1, 0, 0) };
+        var titleBlock = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 12,
+            Children =
+            {
+                new TextBlock { Text = "◈", Foreground = new SolidColorBrush(Color.Parse("#D8ECFF")), FontSize = 27,
+                    VerticalAlignment = VerticalAlignment.Center },
+                new StackPanel
+                {
+                    Children =
+                    {
+                        new TextBlock { Text = "Settings", FontSize = 24,
+                            FontWeight = FontWeight.SemiBold, Foreground = Brushes.White },
+                        new TextBlock { Text = "SUMMER SAVE", FontSize = 10, LetterSpacing = 2,
+                            Foreground = new SolidColorBrush(Color.Parse("#CFDEFB")) },
+                    },
+                },
+            },
+        };
+        var vnBanner = new Border { Name = "SummerSettingsBanner", Child = titleBlock, IsVisible = false,
+            Padding = new Thickness(13, 6), Margin = new Thickness(5, 5, 5, 4),
+            BorderBrush = new SolidColorBrush(Color.Parse("#789BDA")), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6) };
+        DockPanel.SetDock(vnBanner, Dock.Top);
         var root = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
+        root.Children.Add(vnBanner);
         root.Children.Add(footer);
         root.Children.Add(split);
-        window.Content = root;
+        // Some native window templates paint their own backdrop. Put the opaque theme
+        // on the content root as well, so the Settings page never falls back to black.
+        var shell = new Border { Name = "SettingsAppearanceShell", Child = root };
+        window.Content = shell;
 
         var sections = new (string Id, string Name, string Icon, Func<Control> Build)[]
         {
@@ -98,6 +141,10 @@ public sealed partial class MainWindow
 
         settingsWindow = window;
         settingsSidebar = sidebar;
+        settingsShell = shell;
+        settingsFooter = footer;
+        settingsVnBanner = vnBanner;
+        settingsVnHints = hints;
         settingsCategories = categories;
         RefreshSettingsTheme(CurrentEditorTheme);
         SelectPage(page);
@@ -107,6 +154,11 @@ public sealed partial class MainWindow
         {
             settingsWindow = null;
             settingsSidebar = null;
+            settingsShell = null;
+            settingsFooter = null;
+            settingsVnBanner = null;
+            settingsVnHints = null;
+            syncInterfaceThemePickers = null;
             settingsCategories = null;
             recoverySettingsToggle = null;
             localMcpSettingsToggle = null;
@@ -124,8 +176,23 @@ public sealed partial class MainWindow
     {
         if (settingsWindow == null) return;
         SetThemeResources(settingsWindow, palette);
-        settingsSidebar.Background = new SolidColorBrush(palette[EditorThemeRole.Surface]);
+        var finish = palette.Skin?.Controls?.GetValueOrDefault("menu")?.Normal?.Finish;
+        var useSky = finish == "vn-lacquer";
+        var archive = finish == "photocopy";
+        settingsShell.Background = useSky && AppliedSkins.TryGetValue(settingsWindow, out var applied) && applied.Image != null
+            ? new ImageBrush(applied.Image) { Stretch = Stretch.UniformToFill, Opacity = .56 }
+            : archive ? ArchiveRuledPlate(false) : new SolidColorBrush(palette[EditorThemeRole.Window]);
+        settingsSidebar.Background = archive ? ArchiveRuledPlate(true)
+            : new SolidColorBrush(palette[EditorThemeRole.Surface]);
         settingsSidebar.BorderBrush = new SolidColorBrush(palette[EditorThemeRole.Border]);
+        settingsCategories.Background = palette.Skin == null ? null : Brushes.Transparent;
+        settingsWindow.Resources.TryGetResource("GmpdtSkinToolbar", settingsWindow.ActualThemeVariant, out var toolbar);
+        settingsVnBanner.IsVisible = settingsVnHints.IsVisible = useSky;
+        settingsVnBanner.Background = useSky ? toolbar as IBrush : null;
+        settingsFooter.Background = useSky || archive ? toolbar as IBrush :
+            palette.Skin == null ? null : new SolidColorBrush(palette[EditorThemeRole.Surface]);
+        settingsFooter.BorderBrush = palette.Skin == null ? null : new SolidColorBrush(palette[EditorThemeRole.Border]);
+        syncInterfaceThemePickers?.Invoke();
     }
 
     private static Control SettingsSection(string title, Control body) =>
@@ -158,62 +225,69 @@ public sealed partial class MainWindow
 
     private Control BuildInterfaceSettingsPage(Window owner)
     {
-        var presets = EditorThemePalette.Presets;
-        var themes = new ComboBox
-        {
-            ItemsSource = new[] { "Default · Black" }.Concat(presets.Select(preset => preset.Name)).Append("Custom theme").ToArray(),
-            MinWidth = 208, HorizontalAlignment = HorizontalAlignment.Left,
-        };
-        AutomationProperties.SetName(themes, "Theme preset");
-        var apply = new Button { Content = "Apply Theme" };
-        var selection = new WrapPanel { Children = { themes, apply } };
-        themes.Margin = new Thickness(0, 0, 8, 0);
+        var palettePresets = new[] { ("Default · Black", EditorThemePalette.Black) }
+            .Concat(EditorThemePalette.Presets).ToArray();
+        var skinPresets = EditorThemeSkin.Presets;
+        var palettePicker = new ComboBox { MinWidth = 205 };
+        var skinPicker = new ComboBox { MinWidth = 205 };
+        AutomationProperties.SetName(palettePicker, "Color palette theme");
+        AutomationProperties.SetName(skinPicker, "Full skin theme");
+        AddFullSkinPreviews(skinPicker);
+        var applyPalette = new Button { Content = "Apply Colors" };
+        var applySkin = new Button { Content = "Apply Skin" };
 
-        EditorThemePalette Selection() => themes.SelectedIndex switch
+        void Configure(ComboBox picker, Button button, IReadOnlyList<(string Name, EditorThemePalette Palette)> presets,
+            string prompt, string custom)
         {
-            0 => EditorThemePalette.Black,
-            var index when index > 0 && index <= presets.Count => presets[index - 1].Palette,
-            _ => null,
-        };
+            picker.ItemsSource = new[] { prompt }.Concat(presets.Select(x => x.Name)).Append(custom).ToArray();
+            picker.SelectionChanged += (_, _) =>
+                button.IsEnabled = picker.SelectedIndex > 0 && picker.SelectedIndex <= presets.Count &&
+                    !CurrentEditorTheme.SameAppearance(presets[picker.SelectedIndex - 1].Palette);
+            button.Click += async (_, _) =>
+            {
+                if (!button.IsEnabled || picker.SelectedIndex < 1 || picker.SelectedIndex > presets.Count) return;
+                try
+                {
+                    var path = EditorThemePreferences.StartupPath ?? throw new IOException("No local settings folder is available.");
+                    var selected = presets[picker.SelectedIndex - 1].Palette;
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    selected.Write(path);
+                    ApplyEditorTheme(selected);
+                    Sync();
+                }
+                catch (Exception error) when (EditorThemePreferences.IsFileError(error))
+                {
+                    await Dialogs.Info(owner, "Could not save theme", error.Message);
+                }
+            };
+        }
 
         void Sync()
         {
-            var index = Enumerable.Range(0, presets.Count)
-                .FirstOrDefault(i => CurrentEditorTheme.SameColors(presets[i].Palette), -1);
-            themes.SelectedIndex = CurrentEditorTheme.SameColors(EditorThemePalette.Black) ? 0
-                : index >= 0 ? index + 1 : presets.Count + 1;
-            apply.IsEnabled = false;
+            var palette = CurrentEditorTheme.Skin == null;
+            int index = Array.FindIndex(palettePresets, x => CurrentEditorTheme.SameAppearance(x.Item2));
+            palettePicker.SelectedIndex = !palette ? 0 : index >= 0 ? index + 1 : palettePresets.Length + 1;
+            index = Enumerable.Range(0, skinPresets.Count)
+                .FirstOrDefault(i => CurrentEditorTheme.SameAppearance(skinPresets[i].Palette), -1);
+            skinPicker.SelectedIndex = palette ? 0 : index >= 0 ? index + 1 : skinPresets.Count + 1;
+            applyPalette.IsEnabled = applySkin.IsEnabled = false;
         }
 
-        themes.SelectionChanged += (_, _) =>
-            apply.IsEnabled = Selection() is { } selected && !CurrentEditorTheme.SameColors(selected);
-        apply.Click += async (_, _) =>
-        {
-            if (Selection() is not { } selected) return;
-            try
-            {
-                if (EditorThemePreferences.StartupPath is not { } path)
-                    throw new IOException("A local settings folder could not be resolved.");
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                selected.Write(path);
-                ApplyEditorTheme(selected);
-                Sync();
-            }
-            catch (Exception error) when (EditorThemePreferences.IsFileError(error))
-            {
-                await Dialogs.Info(owner, "Could not save theme", error.Message);
-            }
-        };
+        Configure(palettePicker, applyPalette, palettePresets, "Choose colors…", "Custom color palette");
+        Configure(skinPicker, applySkin, skinPresets, "Choose a full skin…", "Custom skin");
+        syncInterfaceThemePickers = Sync;
         Sync();
+        static TextBlock Section(string title) => new() { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 15 };
         return SettingsStack(
-            SettingsDescription("Choose the editor’s colors or customize the individual colors."),
-            selection,
+            Section("Full Skins"),
+            new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { skinPicker, applySkin } },
+            Section("Color Palette Themes"),
+            new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { palettePicker, applyPalette } },
             SettingsAction("Customize / Import / Export Theme…", async () =>
             {
                 await EditEditorThemeAsync(EditorThemePreferences.StartupPath, owner);
                 Sync();
             }),
-            SettingsDescription("Change or reset shortcuts for editor commands and tools."),
             SettingsAction("Keyboard Shortcuts…", () => ShowEditorShortcutsAsync(owner)),
             BuildCompactEditorChromeSetting(owner),
             BuildSmoothZoomSetting(owner));

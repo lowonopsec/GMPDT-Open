@@ -51,7 +51,7 @@ public class EffectsMenuTests
             Assert.Equal(Fx.Adjust.Count(), adjustments.Length);
             foreach (var item in effectItems.Concat(adjustments).Append(custom))
             {
-                var actual = Assert.IsType<Image>(item.Icon);
+                var actual = Assert.IsType<SkinGlyph>(item.Icon);
                 var icon = Assert.IsAssignableFrom<Avalonia.Media.Imaging.Bitmap>(actual.Source);
                 using var nativeImage = new System.IO.MemoryStream();
                 icon.Save(nativeImage, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
@@ -66,8 +66,8 @@ public class EffectsMenuTests
                 Assert.Equal(expected.Select(pixel => (uint)pixel >> 24), actualPixels.Select(pixel => (uint)pixel >> 24));
             }
             Assert.NotSame(
-                Assert.IsType<Image>(effectItems.Single(item => (string)item.Header! == "Datamosh Motion Vectors").Icon).Source,
-                Assert.IsType<Image>(effectItems.Single(item => (string)item.Header! == "JPEG DCT Damage").Icon).Source);
+                Assert.IsType<SkinGlyph>(effectItems.Single(item => (string)item.Header! == "Datamosh Motion Vectors").Icon).Source,
+                Assert.IsType<SkinGlyph>(effectItems.Single(item => (string)item.Header! == "JPEG DCT Damage").Icon).Source);
         }
         finally { window.Close(); }
     }

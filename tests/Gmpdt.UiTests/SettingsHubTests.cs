@@ -13,6 +13,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PaintClone;
 using Xunit;
 
@@ -45,8 +46,39 @@ public class SettingsHubTests
                 if (Environment.GetEnvironmentVariable("GMPDT_TEST_SETTINGS_CAPTURE") is { Length: > 0 } output)
                     frame.Save(output, PngBitmapEncoderOptions.Default);
             }
-            Assert.Contains(dialog.GetLogicalDescendants().OfType<ComboBox>(),
-                control => AutomationProperties.GetName(control) == "Theme preset");
+            var palette = Assert.Single(dialog.GetLogicalDescendants().OfType<ComboBox>(),
+                control => AutomationProperties.GetName(control) == "Color palette theme");
+            var skins = Assert.Single(dialog.GetLogicalDescendants().OfType<ComboBox>(),
+                control => AutomationProperties.GetName(control) == "Full skin theme");
+            Assert.Contains("Aero", skins.Items);
+            Assert.DoesNotContain("Aero", palette.Items);
+            Assert.Equal(new[]
+            {
+                "Choose colors…", "Default · Black", "Cherry Blossom", "Willow", "Wisteria",
+                "Yellow Rose", "Autumn Maple", "Snow", "Red Plum", "Custom color palette",
+            }, palette.Items.Cast<string>());
+            Assert.Contains("Default · Black", palette.Items);
+            Assert.DoesNotContain("Default · Black", skins.Items);
+            Assert.Null(palette.ItemTemplate);
+            Assert.Null(palette.SelectionBoxItemTemplate);
+            Assert.NotNull(skins.ItemTemplate);
+            Assert.Same(skins.ItemTemplate, skins.SelectionBoxItemTemplate);
+            foreach (var (name, _) in EditorThemeSkin.Presets)
+            {
+                var row = Assert.IsType<StackPanel>(skins.ItemTemplate!.Build(name));
+                Assert.IsType<MainWindow.SkinPickerThumbnail>(row.Children[0]);
+                Assert.Equal(name, Assert.IsType<TextBlock>(row.Children[1]).Text);
+            }
+            var placeholder = Assert.IsType<StackPanel>(skins.ItemTemplate!.Build("Choose a full skin…"));
+            Assert.IsType<TextBlock>(Assert.Single(placeholder.Children));
+            skins.SelectedItem = "Aero";
+            dialog.UpdateLayout();
+            using (var frame = dialog.CaptureRenderedFrame())
+            {
+                if (Environment.GetEnvironmentVariable("GMPDT_SKIN_PICKER_CAPTURE") is { Length: > 0 } output)
+                    frame!.Save(output, PngBitmapEncoderOptions.Default);
+            }
+            Assert.Contains(dialog.GetVisualDescendants(), control => control is MainWindow.SkinPickerThumbnail);
 
             await editor.ShowEditorSettingsAsync("plugins");
             Assert.Same(dialog, Assert.Single(editor.OwnedWindows));
@@ -144,27 +176,13 @@ public class SettingsHubTests
     }
 
     [Fact]
-    public void TenDistinctMitAdaptationsAreAddedWithoutChangingEarlierPresets()
+    public void BuiltIn_Color_Only_Presets_Keep_The_Original_Seven_And_Black()
     {
-        string[] added =
-        {
-            "Nord",
-            "Dracula",
-            "Solarized Dark",
-            "Ayu Mirage",
-            "Tokyo Night Storm",
-            "Rosé Pine Moon",
-            "One Dark Pro",
-            "Catppuccin Frappé",
-            "Catppuccin Macchiato",
-            "Catppuccin Mocha",
-        };
         var presets = EditorThemePalette.Presets;
-        Assert.Equal(17, presets.Count);
         Assert.Equal(new[] { "Cherry Blossom", "Willow", "Wisteria", "Yellow Rose", "Autumn Maple", "Snow", "Red Plum" },
-            presets.Take(7).Select(item => item.Name));
-        Assert.Equal(added, presets.Skip(7).Select(item => item.Name));
-        Assert.Equal(17, presets.Select(item => item.Palette[EditorThemeRole.Window]).Distinct().Count());
+            presets.Select(item => item.Name));
+        Assert.Equal(7, presets.Select(item => item.Palette[EditorThemeRole.Window]).Distinct().Count());
+        Assert.All(presets, entry => Assert.Null(entry.Palette.Skin));
         Assert.Equal("#000000", EditorThemePalette.Hex(EditorThemePalette.Black[EditorThemeRole.Window]));
     }
 }

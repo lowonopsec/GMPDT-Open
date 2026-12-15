@@ -69,7 +69,7 @@ public class EffectPreviewTests
         var effects = window.FindControl<MenuItem>("EffectsMenu")!;
         var comic = Assert.Single(effects.Items.OfType<MenuItem>(), item => Equals(item.Header, "Comic"));
         var menuItem = Assert.Single(comic.Items.OfType<MenuItem>(), item => Equals(item.Header, effectName));
-        Assert.IsType<Image>(menuItem.Icon);
+        Assert.IsType<SkinGlyph>(menuItem.Icon);
         Assert.False(Px.Get(EditorIcons.ForEffect(effectName)).SequenceEqual(
             Px.Get(EditorIcons.ForEffect("Spiral Speed Lines"))));
         var effect = Assert.Single(Fx.Effects, item => item.Name == effectName);

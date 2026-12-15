@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.IO;
+using System.Collections.Generic;
 using Avalonia.Headless.XUnit;
 using PaintClone;
 using Xunit;
@@ -89,4 +90,63 @@ public sealed class PortableCodecTests
         }
         finally { File.Delete(path); }
     }
+
+    [AvaloniaFact]
+    public void AnimatedGifPreservesSoftColorRampsBeyondTheExactPaletteLimit()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "gmpdt-pastels-" + Guid.NewGuid().ToString("N") + ".gif");
+        try
+        {
+            using var first = new SD.Bitmap(120, 40);
+            using var second = new SD.Bitmap(120, 40);
+            for (int y = 0; y < first.Height - 1; y++)
+                for (int x = 0; x < first.Width; x++)
+                {
+                    int ramp = x / 2;
+                    var color = SD.Color.FromArgb(191 + ramp, 170 + ramp, 148 + ramp - y / 3);
+                    first.SetPixel(x, y, color);
+                    second.SetPixel(x, y, color);
+                }
+
+            // A moving accent with deliberately unchanged pixels in the measured ramp.
+            for (int y = 4; y < 10; y++)
+                for (int x = 5; x < 13; x++)
+                {
+                    first.SetPixel(x, y, SD.Color.Indigo);
+                    second.SetPixel(x + 18, y, SD.Color.Indigo);
+                }
+
+            using var source = new AnimationTimeline();
+            source.Add(first, 130);
+            source.Add(second, 240);
+            AnimationTimeline.ExportGif(path, source);
+            using var decoded = new AnimationTimeline();
+            Assert.Equal(2, AnimationTimeline.ImportGif(path, decoded));
+            Assert.Equal(130, decoded[0].Delay);
+            Assert.Equal(240, decoded[1].Delay);
+
+            for (int frame = 0; frame < decoded.Count; frame++)
+            {
+                var result = decoded[frame].Image;
+                Assert.Equal(0, result.GetPixel(119, 39).A);
+                var shades = new HashSet<int>();
+                int error = 0;
+                for (int x = 0; x < 120; x++)
+                {
+                    var expected = first.GetPixel(x, 25);
+                    var actual = result.GetPixel(x, 25);
+                    shades.Add(actual.ToArgb());
+                    error += ChannelError(expected, actual);
+                    Assert.InRange(ChannelError(decoded[0].Image.GetPixel(x, 25), actual), 0, 18);
+                }
+                Assert.True(shades.Count >= 18, $"Only {shades.Count} distinct shades remained in the ramp.");
+                Assert.InRange(error / 360d, 0, 5);
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
+    private static int ChannelError(SD.Color a, SD.Color b)
+        => Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
+
 }

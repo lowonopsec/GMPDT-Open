@@ -54,6 +54,7 @@ namespace PaintClone
         private SColor primary = SColor.Black;
         private SColor secondary = SColor.White;
         private double brushSize = 4;
+        private bool syncingBrushSizeSlider;
         private double opacity = 1;
         private bool syncing;
         private float? layerOpacityBeforeEdit;
@@ -94,9 +95,11 @@ namespace PaintClone
         internal MainWindow(string canvasSurroundPreferencePath)
         {
             InitializeComponent();
-            InitializeEditorTheme();
-            InitializeColorStudio();
             view = this.FindControl<DocumentView>("View");
+            InitializeEditorTheme();
+            InitializeSkinKeyboard();
+            Closed += (_, _) => skinCanvasImage?.Dispose();
+            InitializeColorStudio();
             InitializeCanvasSurround(canvasSurroundPreferencePath);
             InitializeSmoothZoom(canvasSurroundPreferencePath);
             InitializeCompactEditorChrome(canvasSurroundPreferencePath);
@@ -130,6 +133,8 @@ namespace PaintClone
             RepeatEffectStateChanged += () => SyncRepeatEffectMenu(repeatMenu);
             UpdateSwatches();
             UpdateBrushSize();
+            SyncBrushSizeSlider();
+            InitializeBrushSizePreview();
 
             view.PointerPressed += OnViewPointerPressed;
             view.PointerMoved += OnViewPointerMoved;
@@ -255,6 +260,7 @@ namespace PaintClone
 
         private void SetDocument(Document document)
         {
+            HideBrushSizePreview();
             EndBrushSizeDrag();
             CancelVectorInk();
             if (allLayerErase != null) FinishStroke();
@@ -282,6 +288,7 @@ namespace PaintClone
 
         private void OnDocumentChanged()
         {
+            CancelLayerBlendWheel();
             CancelVectorInk();
             EndMaskStroke(false);
             CancelCanvasDraft();
@@ -411,6 +418,7 @@ namespace PaintClone
         private void OnToolChanged(object sender, SelectionChangedEventArgs e)
         {
             if (syncing) return;
+            HideBrushSizePreview();
             if (this.FindControl<ListBox>("ToolBox").SelectedItem is not ListBoxItem { Tag: int index }) return;
             ActivateWorkspaceTool(index);
         }
@@ -431,13 +439,14 @@ namespace PaintClone
             }
             tool = ToolValues[index];
             this.FindControl<TextBlock>("CurrentTool").Text = ToolNames[index];
-            this.FindControl<Image>("CurrentToolIcon").Source = workspaceIcons[ToolNames[index]];
+            this.FindControl<SkinGlyph>("CurrentToolIcon").Source = workspaceIcons[ToolNames[index]];
             bool hasAntialias = HasWidthOptions || tool is PaintTool.LassoFill or PaintTool.LassoEraser;
             this.FindControl<StackPanel>("BrushOptions").IsVisible = hasAntialias;
             this.FindControl<TextBlock>("BrushWidthLabel").IsVisible = HasWidthOptions;
             this.FindControl<NumericUpDown>("BrushSize").IsVisible = HasWidthOptions;
             this.FindControl<Button>("BrushSizeDecrease").IsVisible = HasWidthOptions;
             this.FindControl<Button>("BrushSizeIncrease").IsVisible = HasWidthOptions;
+            this.FindControl<Slider>("BrushSizeSlider").IsVisible = HasWidthOptions;
             this.FindControl<CheckBox>("CloneStampHeal").IsVisible = tool == PaintTool.CloneStamp;
             this.FindControl<StackPanel>("RetouchOptions").IsVisible = IsRetouchTool;
             this.FindControl<ComboBox>("LiquifyMode").IsVisible = tool == PaintTool.LiquifyPush;
@@ -458,8 +467,7 @@ namespace PaintClone
             this.FindControl<StackPanel>("ToleranceOptions").IsVisible = tool is PaintTool.MagicWand or PaintTool.PaintBucket or PaintTool.EraserBucket or PaintTool.Recolor;
             this.FindControl<StackPanel>("SelectionModeOptions").IsVisible = IsSelectionTool;
             UpdateFloodOptionsForTool();
-            var brushPane = this.FindControl<Control>("BrushPane");
-            if (brushPane != null) brushPane.IsVisible = tool is PaintTool.Brush or PaintTool.Recolor;
+            SyncBrushDrawerVisibility();
             UpdateIllustrationBrushControlsVisibility();
             view.ShowBrushCursor = IsRetouchTool || tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Pencil or PaintTool.PaintBucket or PaintTool.SelectionBrush or PaintTool.CloneStamp or PaintTool.Recolor;
             view.RefreshCursor();
@@ -495,9 +503,40 @@ namespace PaintClone
             if (e.NewValue is decimal size)
             {
                 brushSize = (double)size;
+                SyncBrushSizeSlider();
                 if (view != null) UpdateBrushSize();
+                if (syncingBrushSizeSlider || sender is NumericUpDown { IsKeyboardFocusWithin: true } ||
+                    brushSizeDragPointer != null)
+                    ShowBrushSizePreview();
                 RefreshShapePreview();
             }
+        }
+
+        private void SyncBrushSizeSlider()
+        {
+            if (syncingBrushSizeSlider ||
+                this.FindControl<NumericUpDown>("BrushSize") is not { } number ||
+                this.FindControl<Slider>("BrushSizeSlider") is not { } slider) return;
+            // A logarithmic track gives small brushes useful room without losing the
+            // large sizes. The exact value remains in the number field, not the slider.
+            double min = (double)number.Minimum, max = (double)number.Maximum;
+            double fraction = Math.Log(Math.Clamp(brushSize, min, max) / min) / Math.Log(max / min);
+            syncingBrushSizeSlider = true;
+            try { slider.SetCurrentValue(Slider.ValueProperty, slider.Minimum + fraction * (slider.Maximum - slider.Minimum)); }
+            finally { syncingBrushSizeSlider = false; }
+        }
+
+        private void OnBrushSizeSliderChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (syncingBrushSizeSlider || sender is not Slider slider ||
+                this.FindControl<NumericUpDown>("BrushSize") is not { } number) return;
+            double fraction = (e.NewValue - slider.Minimum) / (slider.Maximum - slider.Minimum);
+            double min = (double)number.Minimum, max = (double)number.Maximum;
+            double raw = min * Math.Pow(max / min, Math.Clamp(fraction, 0, 1));
+            var rounded = Math.Clamp((decimal)Math.Round(raw, raw < 10 ? 2 : 0), number.Minimum, number.Maximum);
+            syncingBrushSizeSlider = true;
+            try { number.SetCurrentValue(NumericUpDown.ValueProperty, rounded); }
+            finally { syncingBrushSizeSlider = false; }
         }
 
         private void ChangeBrushSize(decimal delta)
@@ -505,6 +544,7 @@ namespace PaintClone
             var size = this.FindControl<NumericUpDown>("BrushSize");
             size.Value = Math.Clamp((decimal)brushSize + delta, size.Minimum, size.Maximum);
             view.Focus();
+            ShowBrushSizePreview();
         }
 
         private void OnDecreaseBrushSize(object sender, Avalonia.Interactivity.RoutedEventArgs e) => ChangeBrushSize(-1);
@@ -930,6 +970,7 @@ namespace PaintClone
         // ------------------------------------------------------------ painting
         private void BeginStroke(SD.PointF at, bool rightButton = false)
         {
+            HideBrushSizePreview();
             painting = true;
             strokeDocument = doc;
             strokeLayer = doc.Active;
@@ -1440,6 +1481,7 @@ namespace PaintClone
 
         private void CommitLayerOpacity()
         {
+            CommitLayerBlendWheel();
             if (layerOpacityBeforeEdit is not float before || doc == null) return;
             layerOpacityBeforeEdit = null;
             if (doc.Active.Opacity != before) doc.Commit("Layer Opacity", pixels: false);
@@ -1447,7 +1489,8 @@ namespace PaintClone
 
         private void OnBlendChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (syncing || doc == null) return;
+            if (syncing || showingLayerBlendWheelSelection || doc == null) return;
+            CancelLayerBlendWheel();
             int index = this.FindControl<ComboBox>("BlendBox").SelectedIndex;
             if (index < 0 || doc.Active.Blend == (BlendMode)index) return;
             CommitLayerOpacity();

@@ -796,6 +796,7 @@ namespace PaintClone
                     PaperTexture: texture.Read(), RepeatRibbon: ribbon.IsChecked == true,
                     RibbonRepeatScale: (float)(ribbonScale.Value ?? 1), InputCurves: inputCurves.Read())
                     {
+                        Airbrush = existing.Airbrush,
                         RibbonMode = (BrushRibbonMode)Math.Clamp(ribbonMode.SelectedIndex, 0, 2),
                         RibbonHue = (float)(ribbonHue.Value ?? 0), RibbonHueVariation = (float)(ribbonHueVariation.Value ?? 0),
                         WetPigment = wetSwitch.IsChecked == true
