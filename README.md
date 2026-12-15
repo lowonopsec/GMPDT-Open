@@ -74,9 +74,9 @@ Use **Settings → User Interface → Full Skins** to change control shapes, men
 fonts, and the canvas surround. **Color Palette Themes** changes only the
 colors. Neither changes your artwork.
 
-| Ink Rhythm | Summer Save |
+| Aero (Frutiger Aero) | Ink Rhythm |
 | :--- | :--- |
-| <a href="docs/readme/theme-ink-rhythm.png"><img src="docs/readme/theme-ink-rhythm.png" width="470" alt="Ink Rhythm skin with silver handset-style keys, rose highlights, and an ink-wash canvas surround"></a> | <a href="docs/readme/theme-summer-save.png"><img src="docs/readme/theme-summer-save.png" width="470" alt="Summer Save skin with blue lacquer controls, serif labels, and a hazy visual-novel backdrop"></a> |
+| <a href="docs/readme/theme-aero.png"><img src="docs/readme/theme-aero.png" width="470" alt="Aero skin with glassy blue controls, green leaves, and bubbles around the canvas"></a> | <a href="docs/readme/theme-ink-rhythm.png"><img src="docs/readme/theme-ink-rhythm.png" width="470" alt="Ink Rhythm skin with silver handset-style keys, rose highlights, and an ink-wash canvas surround"></a> |
 
 [Advanced theme guide](docs/ADVANCED-THEMES.md) · [Download Ghost Archive separately](extras/themes/).
 Ghost Archive is optional and does not ship with the app.
