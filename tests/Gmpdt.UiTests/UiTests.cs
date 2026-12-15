@@ -280,7 +280,7 @@ public class UiTests
         var flyout = Assert.IsType<MenuFlyout>(overflow.Flyout);
         var hidden = Assert.Single(flyout.ItemsSource.Cast<MenuItem>());
         Assert.Equal("Wide canvas", AutomationProperties.GetName(hidden));
-        Assert.IsType<SkinGlyph>(hidden.Icon);
+        Assert.NotNull(Assert.IsType<Image>(hidden.Icon).Source);
         Assert.True(hidden.Bounds.Width > 38, "The popup should lay out its document choice");
         hidden.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         Assert.Equal("Wide canvas", s.View.Document.Name);

@@ -61,11 +61,25 @@ Eligible effects can use Vulkan on both Windows and Linux and fall back to
 the CPU when unavailable. That is separate from how the app draws its
 interface. See [graphics setup and diagnostics](docs/UI-RENDERER.md).
 
-## Optional themes
+## New in 2.4.0
 
-[Download Ghost Archive](extras/themes/) as a separate theme file. It is not
-included in the standard install. See [Advanced themes](docs/ADVANCED-THEMES.md)
-for import instructions and the built-in skins.
+- **Paint without leaving the canvas.** Drag the brush-size slider or type an exact diameter. A temporary ring previews the size at the current zoom. Soft Airbrush builds up as you pass over the same area, even without lifting.
+- **Clear more room to work.** The floating chevron hides or reopens the Brushes shelf without taking up its own column. Scroll over the layer blend picker to try modes; the final choice is one undo step.
+- **Smoother GIF colors.** GIF export uses an adaptive palette to retain more shades in animations and timelapses. Use APNG when you need lossless color.
+- **Find GMPDT in your Linux app launcher.** The download includes an optional [applications-menu installer](#linux-x86_64).
+
+## Full skins and color palettes
+
+Use **Settings → User Interface → Full Skins** to change control shapes, menus,
+fonts, and the canvas surround. **Color Palette Themes** changes only the
+colors. Neither changes your artwork.
+
+| Ink Rhythm | Summer Save |
+| :--- | :--- |
+| <a href="docs/readme/theme-ink-rhythm.png"><img src="docs/readme/theme-ink-rhythm.png" width="470" alt="Ink Rhythm skin with silver handset-style keys, rose highlights, and an ink-wash canvas surround"></a> | <a href="docs/readme/theme-summer-save.png"><img src="docs/readme/theme-summer-save.png" width="470" alt="Summer Save skin with blue lacquer controls, serif labels, and a hazy visual-novel backdrop"></a> |
+
+[Advanced theme guide](docs/ADVANCED-THEMES.md) · [Download Ghost Archive separately](extras/themes/).
+Ghost Archive is optional and does not ship with the app.
 
 ## Plugins and codecs
 

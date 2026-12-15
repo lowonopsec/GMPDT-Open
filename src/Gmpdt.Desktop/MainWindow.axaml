@@ -610,7 +610,7 @@
           <ContentControl x:Name="PrecisionTabHost" IsVisible="False" />
           <!-- Float the grip over the workspace rather than reserving a docked strip. -->
           <ToggleButton x:Name="BrushDrawerToggle" Classes="brushOption" Width="23" Height="32" MinWidth="0" Padding="0"
-                        Margin="0,4,0,0" VerticalAlignment="Top" HorizontalAlignment="Left"
+                        VerticalAlignment="Center" HorizontalAlignment="Left"
                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                         Background="{DynamicResource GmpdtThemeRaised}" IsChecked="True" Click="OnBrushDrawerToggle"
                         AutomationProperties.Name="Brushes drawer" ToolTip.Tip="Hide Brushes drawer">

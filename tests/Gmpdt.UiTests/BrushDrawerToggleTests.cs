@@ -41,6 +41,8 @@ public sealed class BrushDrawerToggleTests
             Assert.True(pane.IsVisible);
             Assert.Equal(paneRight, openEdge, 1);
             Assert.Equal(paneRight, canvas.TranslatePoint(default, window)!.Value.X, 1);
+            var gripCenter = toggle.TranslatePoint(new Point(0, toggle.Bounds.Height / 2), canvas)!.Value;
+            Assert.InRange(gripCenter.Y, canvas.Bounds.Height / 2 - 1, canvas.Bounds.Height / 2 + 1);
             Assert.Equal(220, pane.Bounds.Width, 1);
             Assert.Equal("Brushes drawer", AutomationProperties.GetName(toggle));
 
