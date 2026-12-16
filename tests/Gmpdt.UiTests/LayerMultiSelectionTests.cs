@@ -22,6 +22,25 @@ namespace Gmpdt.UiTests;
 public sealed class LayerMultiSelectionTests
 {
     [Fact]
+    public void MovingAnEmptyLayerCannotSilentlyDiscardItsDisabledMask()
+    {
+        using var doc = new Document(8, 6, white: false);
+        doc.AddLayer();
+        var layer = doc.Active;
+        layer.RasterMask = Enumerable.Repeat((byte)255, 48).ToArray();
+        layer.RasterMask[7] = 15;
+        layer.RasterMaskEnabled = false;
+        doc.Commit("Mask", pixels: false);
+        int before = doc.HI;
+        Assert.True(LayerGroupTransform.WouldClipOffset(layer, 1, 0));
+        Assert.False(LayerGroupTransform.WouldClipOffset(layer, -1, 0));
+        Assert.Throws<InvalidOperationException>(() => LayerGroupTransform.Apply(
+            doc, doc.Layers, LayerGroupAction.Move, "Move", x: 1));
+        Assert.Equal(15, layer.RasterMask[7]);
+        Assert.Equal(before, doc.HI);
+    }
+
+    [Fact]
     public void RotationMovesPixelsAndRasterMasksAsOneUndo()
     {
         using var doc = Fixture();
@@ -52,6 +71,37 @@ public sealed class LayerMultiSelectionTests
     }
 
     [Fact]
+    public void MixedParityRotationRoundTripsPixelsAndMasksWithoutDrift()
+    {
+        using var doc = new Document(8, 8, false);
+        doc.Active.Bmp.SetPixel(3, 3, SD.Color.Blue);
+        doc.Touch();
+        doc.AddLayer();
+        doc.Active.Bmp.SetPixel(4, 3, SD.Color.Red);
+        doc.Touch();
+        doc.Active.RasterMask = Enumerable.Repeat((byte)255, doc.W * doc.H).ToArray();
+        doc.Active.RasterMask[3 * doc.W + 4] = 64;
+        doc.Commit("Mixed parity");
+        var pixels = doc.Layers.Select(layer => Px.Get(layer.Bmp)).ToArray();
+        var mask = doc.Active.RasterMask.ToArray();
+
+        void Turn(LayerGroupAction action) =>
+            Assert.True(LayerGroupTransform.Apply(doc, doc.Layers, action, "Rotate"));
+        void Check()
+        {
+            Assert.Equal(pixels[0], Px.Get(doc.Layers[0].Bmp));
+            Assert.Equal(pixels[1], Px.Get(doc.Layers[1].Bmp));
+            Assert.Equal(mask, doc.Active.RasterMask);
+        }
+
+        Turn(LayerGroupAction.RotateClockwise);
+        Turn(LayerGroupAction.RotateCounterclockwise);
+        Check();
+        for (int i = 0; i < 4; i++) Turn(LayerGroupAction.RotateClockwise);
+        Check();
+    }
+
+    [Fact]
     public void InvalidMoveDoesNotMutateEitherLayerOrHistory()
     {
         using var doc = Fixture();
@@ -63,6 +113,97 @@ public sealed class LayerMultiSelectionTests
         Assert.Equal(snapshots, doc.Hist.Count);
         Assert.Equal(pixels[0], Px.Get(doc.Layers[0].Bmp));
         Assert.Equal(pixels[1], Px.Get(doc.Layers[1].Bmp));
+    }
+
+    [AvaloniaFact]
+    public async Task SelectionGroupsAdjacentSiblingsAndCanNestWithoutChangingTheirOrder()
+    {
+        var window = new MainWindow();
+        window.Show();
+        var doc = window.FindControl<DocumentView>("View")!.Document;
+        try
+        {
+            doc.AddLayer();
+            doc.AddLayer();
+            var list = window.FindControl<ListBox>("LayerList")!;
+            ClickRow(window, list, 2, RawInputModifiers.Shift);
+            int before = doc.HI;
+            await Group("Character");
+            Assert.All(doc.Layers, layer => Assert.Equal("Character", layer.Settings.FolderPath));
+            Assert.Equal(3, window.SelectedLayers.Length);
+            ClickRow(window, list, 0);
+            ClickRow(window, list, 1, RawInputModifiers.Shift);
+            await Group("Eyes");
+            Assert.Equal("Character", doc.Layers[0].Settings.FolderPath);
+            Assert.Equal("Character › Eyes", doc.Layers[1].Settings.FolderPath);
+            Assert.Equal(doc.Layers[1].Settings.Folder, doc.Layers[2].Settings.Folder);
+            Assert.Equal(before + 2, doc.HI);
+            doc.Undo();
+            Assert.All(doc.Layers, layer => Assert.Equal("Character", layer.Settings.FolderPath));
+
+            async Task Group(string name)
+            {
+                var pending = window.GroupSelectedLayersAsync();
+                var dialog = Assert.Single(window.OwnedWindows);
+                Render(dialog);
+                dialog.GetVisualDescendants().OfType<TextBox>().Single().Text = name;
+                dialog.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "OK"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await pending;
+            }
+        }
+        finally { doc.MarkSaved(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void DragFromThumbnailReordersAndUndoesWithoutChangingActiveLayer()
+    {
+        var window = new MainWindow();
+        window.Show();
+        var doc = window.FindControl<DocumentView>("View")!.Document;
+        try
+        {
+            doc.AddLayer();
+            doc.AddLayer();
+            var list = window.FindControl<ListBox>("LayerList")!;
+            Render(window);
+            var ids = doc.Layers.Select(layer => layer.EditIdentity).ToArray();
+            int history = doc.HI;
+            Point Row(int row, double fraction)
+            {
+                var container = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(row));
+                var thumbnail = container.GetVisualDescendants().OfType<Image>().Last();
+                return thumbnail.TranslatePoint(new Point(thumbnail.Bounds.Width / 2,
+                    thumbnail.Bounds.Height * fraction), window)!.Value;
+            }
+            var start = Row(0, .5);
+            var end = Row(1, .8);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(end, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(history + 1, doc.HI);
+            Assert.Equal(new[] { ids[0], ids[2], ids[1] }, doc.Layers.Select(layer => layer.EditIdentity));
+            Assert.Equal(ids[2], doc.Active.EditIdentity);
+            doc.Undo();
+            Assert.Equal(ids, doc.Layers.Select(layer => layer.EditIdentity));
+        }
+        finally { doc.MarkSaved(); window.Close(); }
+    }
+
+    [Fact]
+    public void DragRequiresAdjacentSiblingsAndIntactClipChains()
+    {
+        using var doc = Fixture();
+        doc.AddLayer();
+        var stack = doc.Layers;
+        stack[1].Settings = new LayerSettings(Clipped: true);
+        Assert.False(MainWindow.CanDropLayers(doc, new[] { stack[2] }, 1));
+        Assert.False(MainWindow.CanDropLayers(doc, new[] { stack[0] }, 3));
+        Assert.False(MainWindow.CanDropLayers(doc, new[] { stack[1] }, 3));
+        Assert.True(MainWindow.CanDropLayers(doc, new[] { stack[0], stack[1] }, 3));
+        stack[2].Settings = new LayerSettings(FolderId: "id", FolderName: "Other");
+        Assert.False(MainWindow.CanDropLayers(doc, new[] { stack[0], stack[1] }, 3));
     }
 
     [AvaloniaFact]

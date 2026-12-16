@@ -43,12 +43,21 @@ namespace PaintClone
         public VectorInkLayerData VectorInk { get; init; }
 
         internal bool HasLayerEffects => EffectStack?.HasEnabledSteps ?? (LayerEffect != null);
-        internal bool HasNativeCreativeMetadata => HasArtworkFrame || VectorInk != null || EffectStack != null;
+        internal bool HasNativeCreativeMetadata => HasArtworkFrame || VectorInk != null || EffectStack != null
+#if GMPDT_UNIFIED
+            || VisibilityPresets != null
+#endif
+            ;
 
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public ClippedCoverage ClippedCoverage { get; init; }
 
 #if GMPDT_UNIFIED
+        // Keeping each layer's state with its settings makes the preset follow that
+        // layer across moves, undo, and project reloads, even with duplicate names.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public System.Collections.Immutable.ImmutableDictionary<string, bool> VisibilityPresets { get; init; }
+
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public ArtworkFrame Artwork { get; init; }
 

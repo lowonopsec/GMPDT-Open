@@ -113,7 +113,14 @@ namespace PaintClone
                         "\" opacity=\"" + l.Opacity.ToString(CultureInfo.InvariantCulture) + "\" composite-op=\"" + ((int)l.Blend < Ops.Length ? Ops[(int)l.Blend] : "svg:src-over") + "\"");
                     if (l.Blend is BlendMode.Negation or BlendMode.Xor || l.Blend >= BlendMode.Reflect) sb.Append(" pc:blend=\"" + l.Blend + "\"");
                     if (l.Settings != new LayerSettings())
-                        sb.Append(" pc:settings=\"" + Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(l.Settings)) + "\"");
+                    {
+                        var settings = Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(l.Settings));
+                        // Match the reader's limit. Otherwise one more preset can tip
+                        // a layer over the limit and silently drop all its edits on open.
+                        if (settings.Length > 1_000_000)
+                            throw new InvalidDataException($"The editable settings for layer '{l.Name}' are too large to reopen.");
+                        sb.Append(" pc:settings=\"").Append(settings).Append('"');
+                    }
                     if (l.HasClippedCoverage)
                     {
                         if (l.Visible) sb.Append(" pc:coverage-visible=\"true\"");
@@ -141,6 +148,8 @@ namespace PaintClone
                 WriteFolderTransition(sb, folders, null);
 #endif
                 sb.Append("</stack></image>");
+                if (sb.Length > MaxStackCharacters)
+                    throw new InvalidDataException("The layer settings are too large to reopen. Reduce the project metadata before saving.");
                 using (var w = new StreamWriter(z.CreateEntry("stack.xml").Open(), new UTF8Encoding(false))) w.Write(sb.ToString());
                 if (includeMergedImage)
                 {
@@ -381,6 +390,8 @@ namespace PaintClone
 #if GMPDT_UNIFIED
                 if (!layer.Settings.ValidFolderAncestry())
                     throw new InvalidDataException("The layer folder ancestry is invalid.");
+                if (!LayerVisibilityPresets.Valid(layer.Settings))
+                    throw new InvalidDataException("The layer visibility presets are invalid.");
 #endif
                 if (layer.RasterMask?.LongLength == (long)doc.W * doc.H)
                     Charge(ref remaining, layer.RasterMask.LongLength, "layer storage");
@@ -657,6 +668,8 @@ namespace PaintClone
                         // folder and pixels if a damaged project has a malformed parent chain.
                         if (!l.Settings.ValidFolderAncestry())
                             l.Settings = l.Settings with { FolderParent = null, FolderAppearance = null };
+                        if (!LayerVisibilityPresets.Valid(l.Settings))
+                            l.Settings = l.Settings with { VisibilityPresets = null };
                         // The editor's own metadata preserves folder IDs and split
                         // membership. For supported foreign stacks,
                         // reconstruct the editable hierarchy from standard XML.

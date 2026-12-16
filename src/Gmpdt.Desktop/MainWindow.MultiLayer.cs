@@ -89,6 +89,8 @@ public sealed partial class MainWindow
         if (!extend && !toggle)
         {
             state.Anchor = row.Identity;
+            if (e.ClickCount == 1 && e.KeyModifiers == KeyModifiers.None)
+                ArmLayerDrag(list, row, e);
             if (e.ClickCount == 2 && e.KeyModifiers == KeyModifiers.None)
             {
                 // The second press opens the same dialog as F4, never the properties of
@@ -173,8 +175,11 @@ public sealed partial class MainWindow
 
     private void InitializeLayerGroupMenu()
     {
-        this.FindControl<ListBox>("LayerList")?.AddHandler(InputElement.PointerPressedEvent,
-            LayerRowPointerPressed, RoutingStrategies.Tunnel);
+        if (this.FindControl<ListBox>("LayerList") is { } list)
+        {
+            list.AddHandler(InputElement.PointerPressedEvent, LayerRowPointerPressed, RoutingStrategies.Tunnel);
+            InitializeLayerDrag(list);
+        }
         var layersMenu = this.GetLogicalDescendants().OfType<MenuItem>()
             .FirstOrDefault(item => Equals(item.Header, "_Layers"));
         if (layersMenu == null) return;
@@ -193,7 +198,13 @@ public sealed partial class MainWindow
         layerGroupMenu.Items.Add(Command("Flip _Vertically", "Flip Selected Layers Vertically", LayerGroupAction.FlipVertical));
         layerGroupMenu.Items.Add(Command("Rotate 90° _Clockwise", "Rotate Selected Layers Clockwise", LayerGroupAction.RotateClockwise));
         layerGroupMenu.Items.Add(Command("Rotate 90° C_ounterclockwise", "Rotate Selected Layers Counterclockwise", LayerGroupAction.RotateCounterclockwise));
+        layerGroupMenu.Items.Add(new Separator());
+        var group = new MenuItem { Header = "Create _Folder from Selection…" };
+        AutomationProperties.SetName(group, "Create Folder from Selection");
+        group.Click += async (_, _) => await GroupSelectedLayersAsync();
+        layerGroupMenu.Items.Add(group);
         layersMenu.Items.Add(layerGroupMenu);
+        InitializeLayerPresets(layersMenu);
         layersMenu.SubmenuOpened += (_, _) => UpdateLayerGroupMenuState();
         UpdateLayerGroupMenuState();
 

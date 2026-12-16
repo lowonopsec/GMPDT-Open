@@ -8,6 +8,33 @@ namespace Gmpdt.UiTests;
 public sealed class AtomicDocumentSaveTests
 {
     [Theory]
+    [InlineData("visibility")]
+    [InlineData("opacity")]
+    [InlineData("alpha lock")]
+    public void SavingOneEditedLayerNeverFlattensOverTheSource(string edit)
+    {
+        using var scratch = new Scratch();
+        string path = scratch.At("art.png");
+        using (var source = new Document(8, 6, white: true)) DocumentIo.Save(source, path);
+        byte[] original = File.ReadAllBytes(path);
+        using var doc = DocumentIo.Open(path);
+        Assert.False(DocumentIo.NeedsLayers(doc));
+        if (edit == "visibility") doc.Active.Visible = false;
+        else if (edit == "opacity") doc.Active.Opacity = 0.5f;
+        else doc.Active.Settings = doc.Active.Settings with { AlphaLock = true };
+        doc.Commit(edit, pixels: false);
+        Assert.True(DocumentIo.NeedsLayers(doc));
+        Assert.Throws<InvalidOperationException>(() => DocumentIo.Save(doc, path));
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.True(doc.Dirty);
+        DocumentIo.Save(doc, scratch.At("art.gmpdt"));
+        using var restored = DocumentIo.Open(doc.FilePath);
+        Assert.Equal(doc.Active.Visible, restored.Active.Visible);
+        Assert.Equal(doc.Active.Opacity, restored.Active.Opacity);
+        Assert.Equal(doc.Active.Settings.AlphaLock, restored.Active.Settings.AlphaLock);
+    }
+
+    [Theory]
     [InlineData(".ora")]
     [InlineData(".png")]
     public void SavingOverAnExistingFilePublishesACompleteReplacementAndMarksTheDocumentSaved(string extension)

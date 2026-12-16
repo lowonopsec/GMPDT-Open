@@ -1852,7 +1852,7 @@ namespace PaintClone
         private static (bool LayeredOnly, bool RequireOra, bool HasNativeCreativeMetadata)
             GetSaveFormatRequirements(Document document)
         {
-            bool layeredOnly = document.Layers.Count > 1 || document.Layers.Any(layer => layer.RasterMask != null || layer.Settings.Draft);
+            bool layeredOnly = DocumentIo.NeedsLayers(document);
             bool hasNativeCreativeMetadata = document.Layers.Any(layer => layer.Settings.HasNativeCreativeMetadata);
             bool requireOra = document.PrintProfile != null || hasNativeCreativeMetadata;
             return (layeredOnly, requireOra, hasNativeCreativeMetadata);
@@ -1866,7 +1866,7 @@ namespace PaintClone
             if (requireOra && !DocumentIo.KeepsNativeLayerData(path))
             {
                 if (hasNativeCreativeMetadata)
-                    await Dialogs.Info(this, "Save Editable Project", "Use GMPDT (.gmpdt) or OpenRaster (.ora) to keep artwork frames, editable ink, and layer effect stacks. Use Export for a flattened copy.");
+                    await Dialogs.Info(this, "Save Editable Project", "Use GMPDT (.gmpdt) or OpenRaster (.ora) to keep artwork frames, editable ink, layer visibility presets, and layer effect stacks. Use Export for a flattened copy.");
                 else
                     await Dialogs.Info(this, "Save Print Document", "Use GMPDT (.gmpdt) or OpenRaster (.ora) to keep the document print profile. Use Studio → Export CMYK PSD for a printer-ready copy.");
                 return false;

@@ -255,6 +255,13 @@ namespace PaintClone
             var prepared = new List<(Layer Layer, SD.Bitmap Bitmap, LayerSettings Settings, byte[] Mask)>();
             try
             {
+                if (originalMembers.Any(layer => LayerGroupTransform.WouldClipOffset(layer, dx, dy)))
+                {
+                    long revision = document.DisplayRevision;
+                    if (!await Dialogs.Confirm(this, "Move outside canvas?",
+                        "This offset will crop painted pixels or mask details at the edge of the canvas. Continue?") ||
+                        !OriginalFolderStillCurrent() || document.DisplayRevision != revision) return;
+                }
                 foreach (var layer in originalMembers)
                 {
                     var mask = Document.OffsetRasterMask(layer, dx, dy);

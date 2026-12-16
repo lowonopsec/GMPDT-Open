@@ -193,7 +193,7 @@ internal static class NativeProjectHistory
         private static void ValidateSettings(LayerSettings settings, int w, int h, CompactInkRaster ink)
         {
             bool clipped = settings.ClippedCoverage != ClippedCoverage.None;
-            Require(settings.ValidFolderAncestry() && Enum.IsDefined(settings.ColorLabel) &&
+            Require(settings.ValidFolderAncestry() && LayerVisibilityPresets.Valid(settings) && Enum.IsDefined(settings.ColorLabel) &&
                 Enum.IsDefined(settings.ClippedCoverage) && (!clipped || (ink?.Depth == 8 && settings.Clipped)) &&
                 (settings.ComicPanels == null || settings.ComicPanels.IsValid(w, h)) &&
                 (settings.Adjustment == null || Valid(settings.Adjustment)) &&

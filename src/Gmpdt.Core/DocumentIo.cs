@@ -111,6 +111,13 @@ namespace PaintClone
             return document;
         }
 
+        // Save marks the document clean. Only an ordinary visible raster can
+        // round-trip through the flattened codec path without baking layer edits.
+        internal static bool NeedsLayers(Document document) =>
+            document.Layers.Count != 1 || document.Layers.Any(layer =>
+                !layer.Visible || layer.Opacity != 1f || layer.Blend != BlendMode.Normal ||
+                layer.RasterMask != null || layer.Ink != null || layer.Settings != new LayerSettings());
+
         public static void Save(Document document, string path) => Save(document, path, overwrite: true);
 
         internal static void Save(Document document, string path, bool overwrite)
@@ -127,7 +134,9 @@ namespace PaintClone
                 throw new InvalidOperationException("Save to GMPDT (.gmpdt), OpenRaster (.ora), or layered PSD to keep editable layer groups. Use explicit export for a flattened copy.");
             if (document.Layers.Any(layer => layer.Settings.HasNativeCreativeMetadata) &&
                 !KeepsNativeLayerData(path))
-                throw new InvalidOperationException("Save to GMPDT (.gmpdt) or OpenRaster (.ora) to keep artwork frames, editable ink, and layer effect stacks. Use explicit export for a flattened copy.");
+                throw new InvalidOperationException("Save to GMPDT (.gmpdt) or OpenRaster (.ora) to keep artwork frames, editable ink, layer visibility presets, and layer effect stacks. Use explicit export for a flattened copy.");
+            if (!IsLayeredFormat(path) && NeedsLayers(document))
+                throw new InvalidOperationException("Save as a layered document to keep layer settings and hidden pixels. Use Export for a flattened copy.");
             if (NativeProjectFile.IsProject(path))
             {
                 AtomicDocumentWrite.Write(path, temporary => NativeProjectFile.Save(document, temporary), overwrite);

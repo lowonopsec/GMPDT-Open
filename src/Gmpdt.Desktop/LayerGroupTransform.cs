@@ -93,6 +93,8 @@ internal static class LayerGroupTransform
             if (map.Translation && map.DX == 0 && map.DY == 0) continue;
             if (!entry.Bounds.IsEmpty && !canvas.Contains(map.MapBounds(entry.Bounds)))
                 throw new InvalidOperationException("That transform would cut off layer pixels at the canvas edge. Resize the canvas or choose a smaller move.");
+            if (entry.Layer.RasterMask is { } mask && WouldClipMask(mask, canvas, map))
+                throw new InvalidOperationException("That transform would cut off part of a layer mask. Resize the canvas or choose a smaller move.");
             plans.Add((entry, map));
         }
         if (plans.Count == 0) return false;
@@ -149,6 +151,38 @@ internal static class LayerGroupTransform
         return true;
     }
 
+    // A remapped mask defaults to white. Even a disabled mask on an empty
+    // paint layer may contain editable coverage outside the artwork bounds.
+    private static bool WouldClipMask(byte[] mask, SD.Rectangle canvas, PixelMap map)
+    {
+        for (int i = 0; i < mask.Length; i++)
+            if (mask[i] != 255 && !canvas.Contains(map.Forward(i % canvas.Width, i / canvas.Width))) return true;
+        return false;
+    }
+
+    internal static unsafe bool WouldClipOffset(Layer layer, int x, int y)
+    {
+        var canvas = new SD.Rectangle(SD.Point.Empty, layer.Bmp.Size);
+        if (layer.RasterMask is { } mask && WouldClipMask(mask, canvas, PixelMap.Offset(x, y))) return true;
+        if (layer.Settings.Adjustment != null) return false;
+        // Only read the strips lost to the offset. Do not allocate another canvas copy.
+        var keep = SD.Rectangle.Intersect(canvas, new SD.Rectangle(-x, -y, canvas.Width, canvas.Height));
+        var data = layer.Bmp.LockBits(canvas, SD.Imaging.ImageLockMode.ReadOnly, SD.Imaging.PixelFormat.Format32bppArgb);
+        try
+        {
+            for (int row = 0; row < canvas.Height; row++)
+            {
+                var pixels = (int*)((byte*)data.Scan0 + (long)row * data.Stride);
+                int left = row >= keep.Top && row < keep.Bottom ? keep.Left : canvas.Width;
+                for (int i = 0; i < left; i++) if ((pixels[i] >>> 24) != 0) return true;
+                if (left == canvas.Width) continue;
+                for (int i = keep.Right; i < canvas.Width; i++) if ((pixels[i] >>> 24) != 0) return true;
+            }
+            return false;
+        }
+        finally { layer.Bmp.UnlockBits(data); }
+    }
+
     internal static SD.Rectangle FindBounds(int[] pixels, int width, int height)
     {
         int left = width, top = height, right = -1, bottom = -1;
@@ -175,9 +209,11 @@ internal static class LayerGroupTransform
 
     private static PixelMap Orientation(SD.Rectangle bounds, LayerGroupAction action)
     {
-        // Center in the group's box, rounding half-pixel placement toward the left/top.
-        int left = (int)Math.Floor(bounds.Left + (bounds.Width - bounds.Height) / 2d);
-        int top = (int)Math.Floor(bounds.Top + (bounds.Height - bounds.Width) / 2d);
+        // Round the displacement toward zero so swapping width and height negates it.
+        // Rounding both absolute coordinates down drifts a pixel on every return turn.
+        int shift = (bounds.Width - bounds.Height) / 2;
+        int left = bounds.Left + shift;
+        int top = bounds.Top - shift;
         return action switch
         {
             LayerGroupAction.FlipHorizontal => new PixelMap(-1, 0, 0, 1, bounds.Left + bounds.Right - 1, 0),

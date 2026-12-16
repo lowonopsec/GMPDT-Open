@@ -180,6 +180,28 @@ public sealed class LayerFoldersParityTests
     }
 
     [AvaloniaFact]
+    public async Task OffsetFolder_RequiresConfirmationForConcealedPixelsAndCancelPreservesThem()
+    {
+        using var s = new Session("outside", "paint", "ink");
+        var doc = s.Document;
+        foreach (var member in doc.Layers.Skip(1)) SetFolder(member, "ink");
+        var paint = doc.Layers[1];
+        paint.Bmp.SetPixel(0, 0, SD.Color.Red);
+        paint.Visible = false;
+        paint.Dirty = true;
+        doc.Commit("Hidden layer", false);
+        int history = doc.HI;
+        var move = s.Window.OffsetLayerFolderAsync();
+        var dialog = s.Dialog("Offset layer folder");
+        Find<NumericUpDown>(dialog, "Horizontal pixels").Value = -1;
+        Click(dialog, "OK");
+        Click(s.Dialog("Move outside canvas?"), "Cancel");
+        await move.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(history, doc.HI);
+        Assert.Equal(SD.Color.Red.ToArgb(), paint.Bmp.GetPixel(0, 0).ToArgb());
+    }
+
+    [AvaloniaFact]
     public async Task OffsetFolder_MovesOnlyMemberRastersAndTextAndShapePoints_InOneUndo()
     {
         using var s = new Session("outside", "shape", "text", "adjustment");
