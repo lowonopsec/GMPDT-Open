@@ -75,7 +75,9 @@ workflow. Select the upper of two neighboring line layers and choose
 **Layers → Illustration layers → Folder from Layer and Layer Below…**.
 With a member of that folder active, select **Paint Bucket**, set
 **Reference layer/folder**, and click **Use Active Folder**. Select the flats
-layer outside the folder and fill there. The reference is the visible folder
+layer outside the folder and fill there. Left-click with **Paint Bucket** to
+use the primary swatch or right-click to use the secondary swatch. Both
+respect opacity and selection coverage. The reference is the visible folder
 composite, including its masks and opacity; hide any sketch inside the folder
 that should not define a boundary. The fill only modifies the selected
 destination layer. **Eraser Bucket** and **Magic Wand** can use the same

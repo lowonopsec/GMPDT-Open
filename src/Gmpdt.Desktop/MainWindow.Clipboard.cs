@@ -66,7 +66,7 @@ namespace PaintClone
 
             // Ctrl+C grabs the active layer, Ctrl+Shift+C the flattened composite. The selection
             // bounds and partial selection alpha are applied by BuildPublishImage.
-            var source = Px.Get(merged ? document.Composite() : document.Active.Bmp);
+            var source = merged ? document.Composite() : document.Active.Bmp;
             var image = BuildPublishImage(document, source);
             if (image == null || image.Width <= 0 || image.Height <= 0)
             {
@@ -76,7 +76,7 @@ namespace PaintClone
 
             var layer = document.Active;
             var history = document.Hist[document.HI];
-            int[] cutSource = cut ? source : null;
+            var selection = document.Mask;
 
             var publish = PublishClipboardAsync(image, clipboardPublication);
             clipboardPublication = publish;
@@ -90,22 +90,20 @@ namespace PaintClone
                 this.FindControl<TextBlock>("StatusLeft").Text = document.HasSel ? "Copied selection." : "Copied layer.";
                 return;
             }
-            if (document.Active != layer || document.Hist[document.HI] != history || painting)
+            if (document.Active != layer || document.Hist[document.HI] != history || document.Mask != selection ||
+                painting || selecting || areaPainting != null || retouchStroke != null || recolorStroke != null ||
+                CloneStampActive || maskStroke != null || vectorInkDraft != null || HasCanvasDraft)
             {
-                this.FindControl<TextBlock>("StatusLeft").Text = "Copied, but the layer changed before Cut could finish.";
+                this.FindControl<TextBlock>("StatusLeft").Text = "Copied, but the edit target changed before Cut could finish.";
                 return;
             }
-            var erased = document.Mask == null
-                ? new int[cutSource.Length]
-                : document.ApplyMask(cutSource, new int[cutSource.Length]);
-            Px.Set(document.Active.Bmp, erased);
-            document.Touch();
-            document.Commit("Cut");
-            if (doc == document)
+            if (!RasterRegion.Replace(document, 0, "Cut"))
             {
-                view.Refresh();
-                UpdateStatus();
+                this.FindControl<TextBlock>("StatusLeft").Text = "Copied. No pixels were erased.";
+                return;
             }
+            view.Refresh();
+            UpdateStatus();
         }
 
         /// <summary>Pastes the clipboard image. Mode 0 = active layer, 1 = new layer, 2 = new image tab.</summary>
@@ -186,27 +184,11 @@ namespace PaintClone
             }
         }
 
-        private static ClipboardImage BuildPublishImage(Document document, int[] pixels)
+        private static ClipboardImage BuildPublishImage(Document document, SD.Bitmap source)
         {
-            if (document.Mask == null) return new ClipboardImage(document.W, document.H, pixels);
-
             var bounds = document.SelBounds();
-            if (bounds.Width <= 0 || bounds.Height <= 0) return new ClipboardImage(document.W, document.H, pixels);
-
-            var cropped = new int[bounds.Width * bounds.Height];
-            for (int y = 0; y < bounds.Height; y++)
-            {
-                for (int x = 0; x < bounds.Width; x++)
-                {
-                    int source = (bounds.Y + y) * document.W + bounds.X + x;
-                    int mask = document.Mask[source];
-                    int color = pixels[source];
-                    cropped[y * bounds.Width + x] = mask == 255
-                        ? color
-                        : (color & 0xFFFFFF) | (((((color >> 24) & 255) * mask) / 255) << 24);
-                }
-            }
-            return new ClipboardImage(bounds.Width, bounds.Height, cropped);
+            if (bounds.IsEmpty) return null;
+            return new ClipboardImage(bounds.Width, bounds.Height, RasterRegion.Copy(document, source, bounds));
         }
 
         private static byte[] EncodePng(ClipboardImage image)

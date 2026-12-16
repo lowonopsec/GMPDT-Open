@@ -116,4 +116,15 @@ public sealed class RecolorParityTests
             window.Close();
         }
     }
+
+    [Fact]
+    public void MaximumToleranceRecolorsOppositeRgbAndKeepsAlpha()
+    {
+        using var bitmap = new SD.Bitmap(8, 8);
+        bitmap.SetPixel(3, 3, SD.Color.FromArgb(90, 255, 255, 255));
+        var raster = new BrushPresetRaster(bitmap, 8, 8, BrushPreset.Builtins[0], SD.Color.Red, SD.Color.Black,
+            8, 100, 1, false, new BrushPresetRaster.RecolorOptions(100, null, false));
+        raster.Add(new SD.PointF(3.5f, 3.5f));
+        Assert.Equal(SD.Color.FromArgb(90, 255, 0, 0).ToArgb(), bitmap.GetPixel(3, 3).ToArgb());
+    }
 }

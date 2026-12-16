@@ -150,7 +150,7 @@ namespace PaintClone
             return reference.Bmp.GetPixel(x, y);
         }
 
-        private int[] GetReferencePixels(Document document, int[] knownActivePixels = null)
+        private int[] GetReferencePixels(Document document)
         {
             var reference = FindFloodReference(document);
             if (reference == null) return null;
@@ -159,15 +159,14 @@ namespace PaintClone
                 using var composite = Document.Compose(document.Layers.Where(layer => layer.Settings.IsInFolder(folder)), document.W, document.H);
                 return Px.Get(composite);
             }
-            return ReferenceEquals(reference, document.Active) && knownActivePixels != null
-                ? knownActivePixels : Px.Get(reference.Bmp);
+            return Px.Get(reference.Bmp);
         }
 
         // Return null for an unconfigured reference rather than silently flooding the wrong layer.
-        private byte[] CreateToolFloodMask(Document document, int x, int y, int[] knownActivePixels = null)
+        private byte[] CreateToolFloodMask(Document document, int x, int y)
         {
-            int[] pixels = SamplesReference ? GetReferencePixels(document, knownActivePixels)
-                : SampleImage ? Px.Get(document.Composite()) : knownActivePixels ?? Px.Get(document.Active.Bmp);
+            int[] pixels = SamplesReference ? GetReferencePixels(document)
+                : SampleImage ? Px.Get(document.Composite()) : Px.Get(document.Active.Bmp);
             if (pixels == null) return null;
             return FloodGapClosing.FindRegion(pixels, document.W, document.H, x, y,
                 FloodTolerance, FloodContiguous, (int)(closeGaps?.Value ?? 0m));
@@ -180,24 +179,19 @@ namespace PaintClone
             int tolerance, bool contiguous, int gapSize)
         {
             gapSize = Math.Clamp(gapSize, 0, 32);
-            if (gapSize == 0 || !contiguous || x < 0 || x >= width || y < 0 || y >= height)
+            if (gapSize == 0 || tolerance >= 100 || !contiguous || x < 0 || x >= width || y < 0 || y >= height)
                 return Px.Flood(pixels, width, height, x, y, tolerance, contiguous);
 
             int seedIndex = y * width + x;
             int seed = pixels[seedIndex];
-            int threshold = (int)(tolerance * 2.55);
-            bool Matches(int argb) =>
-                Math.Abs((argb >>> 24) - (seed >>> 24)) <= threshold &&
-                Math.Abs(((argb >> 16) & 255) - ((seed >> 16) & 255)) <= threshold &&
-                Math.Abs(((argb >> 8) & 255) - ((seed >> 8) & 255)) <= threshold &&
-                Math.Abs((argb & 255) - (seed & 255)) <= threshold;
+            int threshold = Px.ToleranceThreshold(tolerance);
 
             // The matcher works relative to the seed (including a transparent line-art background).
             // Bridge only runs bracketed by original boundary pixels, never from another bridge or
             // to the edge of the image. Do not modify either the reference or the painted layer.
             int[] barriers = new int[pixels.Length];
             for (int i = 0; i < pixels.Length; i++)
-                if (!Matches(pixels[i])) barriers[i] = 1;
+                if (!Px.MatchesColor(pixels[i], seed, threshold)) barriers[i] = 1;
             void Bridge(int start, int stride, int length)
             {
                 int previous = -1;

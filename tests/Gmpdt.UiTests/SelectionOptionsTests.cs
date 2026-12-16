@@ -390,4 +390,77 @@ public class SelectionOptionsTests
         Assert.Equal(0, pixels[2 * size + 7]);
     }
 
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, 2)]
+    public void Tolerance_Includes_Exact_Channel_Limits(bool contiguous, int gap)
+    {
+        int[] colors = { 0, 153, 154, 255, -1 };
+        byte[] Region(int percent) => FloodGapClosing.FindRegion(colors, 5, 1, 0, 0, percent, contiguous, gap);
+        Assert.Equal(new byte[] { 255, 255, 0, 0, 0 }, Region(60));
+        Assert.Equal(new byte[] { 255, 255, 255, 255, 255 }, Region(100));
+    }
+
+    [AvaloniaFact]
+    public void Right_Bucket_Paints_Secondary_Through_Soft_Selection_And_Undoes_Once()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        doc.AddLayer(false);
+        doc.Mask = new byte[doc.W * doc.H];
+        int start = 100 * doc.W + 100;
+        doc.Mask[start] = 128;
+        doc.Mask[start + 1] = 255;
+        doc.Commit("Transparent layer");
+        doc.MarkSaved();
+        int history = doc.HI;
+        ClickTool(s.Window, "Paint Bucket");
+        var point = ToWindow(s.View, s.Window, 100.5f, 100.5f);
+        s.Window.MouseDown(point, MouseButton.Right);
+        s.Window.MouseUp(point, MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(history + 1, doc.HI);
+        Assert.Equal(new[] { unchecked((int)0x80FFFFFF), -1, 0 },
+            Px.Get(doc.Active.Bmp).AsSpan(start, 3).ToArray());
+        s.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.False(doc.Dirty);
+        Assert.Equal(0, doc.Active.Bmp.GetPixel(100, 100).A);
+        Assert.Equal(128, doc.Mask[start]);
+    }
+
+    [AvaloniaFact]
+    public void Unchanged_Bucket_Preserves_The_Savepoint_And_Redo()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        ClickTool(s.Window, "Paint Bucket");
+        ClickCanvas(s.Window, s.View, 100, 100);
+        Assert.True(doc.Dirty);
+        doc.MarkSaved();
+        doc.AddLayer();
+        doc.Undo();
+        var redo = doc.Hist[doc.HI + 1];
+        ClickCanvas(s.Window, s.View, 100, 100);
+        Assert.False(doc.Dirty);
+        Assert.Same(redo, doc.Hist[doc.HI + 1]);
+    }
+
+    [Fact]
+    public void Soft_Fill_Uses_Straight_Color_And_Alpha_Lock_Prevents_Erasing()
+    {
+        using var doc = new Document(3, 2, false);
+        doc.Mask = new byte[] { 0, 0, 0, 0, 128, 255 };
+        const int orange = unchecked((int)0xFFFF8800);
+        Assert.True(RasterRegion.Replace(doc, orange, "Fill Selection"));
+        int[] expected = { 0, 0, 0, 0, unchecked((int)0x80FF8800), orange };
+        Assert.Equal(expected, Px.Get(doc.Active.Bmp));
+        doc.Active.Settings = doc.Active.Settings with { AlphaLock = true };
+        doc.Commit("Lock alpha", pixels: false);
+        doc.MarkSaved();
+        Assert.False(RasterRegion.Replace(doc, 0, "Erase Selection"));
+        Assert.False(RasterRegion.Bucket(doc, null, new byte[] { 0, 0, 0, 0, 255, 255 }));
+        Assert.False(doc.Dirty);
+        Assert.Equal(expected, Px.Get(doc.Active.Bmp));
+    }
 }

@@ -58,6 +58,7 @@ public class ImageClipboardTests
         public ClipboardImage Image;
         public TaskCompletionSource<ClipboardImage> Pending;
         public byte[] WrittenPng;
+        public TaskCompletionSource<bool> WriteGate;
 
         public Task<ClipboardImage> ReadImageAsync() =>
             Pending != null ? Pending.Task : Task.FromResult(Image);
@@ -65,7 +66,7 @@ public class ImageClipboardTests
         public Task WritePngAsync(byte[] png)
         {
             WrittenPng = png;
-            return Task.CompletedTask;
+            return WriteGate?.Task ?? Task.CompletedTask;
         }
     }
 
@@ -612,5 +613,45 @@ public class ImageClipboardTests
         Assert.Single(original.Layers);
         Assert.DoesNotContain(original.Layers, layer => layer.Name == "Pasted image");
         Assert.Single(s.View.Document.Layers);
+    }
+
+    [AvaloniaFact]
+    public void Feathered_Cut_Preserves_Color_On_Both_Sides_And_Undoes_Once()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        doc.Mask = new byte[doc.W * doc.H];
+        doc.Mask[^1] = 128;
+        doc.Commit("Soft selection", pixels: false, selectionOnly: true);
+        var fake = new FakeImageClipboard();
+        s.Window.ClipboardOverride = fake;
+        s.Window.KeyPressQwerty(PhysicalKey.X, RawInputModifiers.Control);
+        PumpUntil(() => doc.Hist[doc.HI].Name == "Cut", "cut should finish");
+        Assert.Equal(unchecked((int)0x80FFFFFF), Assert.Single(DecodePng(fake.WrittenPng).Pixels));
+        Assert.Equal(0x7FFFFFFF, Px.Get(doc.Active.Bmp)[^1]);
+        s.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(-1, Px.Get(doc.Active.Bmp)[^1]);
+        Assert.False(doc.Dirty);
+    }
+
+    [AvaloniaFact]
+    public void Cut_Does_Not_Erase_A_Replacement_Selection_During_Publication()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        doc.Mask = new byte[doc.W * doc.H];
+        doc.Mask[0] = 255;
+        var fake = new FakeImageClipboard { WriteGate = new TaskCompletionSource<bool>() };
+        s.Window.ClipboardOverride = fake;
+        s.Window.KeyPressQwerty(PhysicalKey.X, RawInputModifiers.Control);
+        PumpUntil(() => fake.WrittenPng != null, "cut should reach clipboard");
+        // Selection Brush replaces the live mask before it commits a history entry.
+        doc.Mask = new byte[doc.W * doc.H];
+        doc.Mask[1] = 255;
+        fake.WriteGate.SetResult(true);
+        PumpUntil(() => doc.Dirty || s.Window.FindControl<TextBlock>("StatusLeft").Text.StartsWith("Copied,"),
+            "cut should finish checking its target");
+        Assert.False(doc.Dirty);
+        Assert.Equal(-1, doc.Active.Bmp.GetPixel(1, 0).ToArgb());
     }
 }

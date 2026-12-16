@@ -202,7 +202,7 @@ namespace PaintClone
             if (advanced is { NonOverlappingStipple: true }) stipple = new StippleIndex(radius);
             if (recolor != null)
             {
-                recolorTolerance = (int)(Math.Clamp(recolor.TolerancePercent, 0, 100) * 2.55);
+                recolorTolerance = Px.ToleranceThreshold(recolor.TolerancePercent);
                 if (recolor.Hatch is { } hatch)
                 {
                     using var pattern = Px.Make(8, 8);

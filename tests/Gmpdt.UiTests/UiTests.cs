@@ -1038,7 +1038,8 @@ public class UiTests
         Assert.False(doc.Dirty);
         s.Window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
         Assert.Equal("Erase Selection", doc.Hist[doc.HI].Name);
-        Assert.Equal(new uint[] { 0, 0x7f7f7f7f, 0xffffffff },
+        // The mask lowers alpha, but the surviving straight RGB stays white.
+        Assert.Equal(new uint[] { 0, 0x7fffffff, 0xffffffff },
             Px.Get(doc.Active.Bmp).Take(3).Select(pixel => unchecked((uint)pixel)));
         Assert.Same(mask, doc.Mask);
 

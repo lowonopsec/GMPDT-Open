@@ -95,32 +95,57 @@ namespace PaintClone
             return r;
         }
 
+        internal static int ToleranceThreshold(int percent) => Math.Clamp(percent, 0, 100) * 255 / 100;
+
+        internal static bool MatchesColor(int color, int seed, int threshold) =>
+            color == seed || (threshold != 0 &&
+                Math.Abs((color >>> 24) - (seed >>> 24)) <= threshold &&
+                Math.Abs(((color >> 16) & 255) - ((seed >> 16) & 255)) <= threshold &&
+                Math.Abs(((color >> 8) & 255) - ((seed >> 8) & 255)) <= threshold &&
+                Math.Abs((color & 255) - (seed & 255)) <= threshold);
+
         public static byte[] Flood(int[] px, int w, int h, int sx, int sy, int tol, bool contiguous)
         {
             var mask = new byte[w * h];
             if (sx < 0 || sy < 0 || sx >= w || sy >= h) return mask;
-            int seed = px[sy * w + sx], th = (int)(tol * 2.55);
-            bool Match(int c) =>
-                Math.Abs(((c >> 24) & 255) - ((seed >> 24) & 255)) <= th &&
-                Math.Abs(((c >> 16) & 255) - ((seed >> 16) & 255)) <= th &&
-                Math.Abs(((c >> 8) & 255) - ((seed >> 8) & 255)) <= th &&
-                Math.Abs((c & 255) - (seed & 255)) <= th;
-            if (!contiguous)
+            int seed = px[sy * w + sx], threshold = ToleranceThreshold(tol);
+            if (threshold == 255)
             {
-                for (int i = 0; i < px.Length; i++) if (Match(px[i])) mask[i] = 255;
+                Array.Fill(mask, (byte)255);
                 return mask;
             }
-            var st = new Stack<int>();
-            st.Push(sy * w + sx); mask[sy * w + sx] = 255;
-            while (st.Count > 0)
+            if (!contiguous)
             {
-                int i = st.Pop(), x = i % w, y = i / w;
-                if (x > 0 && mask[i - 1] == 0 && Match(px[i - 1])) { mask[i - 1] = 255; st.Push(i - 1); }
-                if (x < w - 1 && mask[i + 1] == 0 && Match(px[i + 1])) { mask[i + 1] = 255; st.Push(i + 1); }
-                if (y > 0 && mask[i - w] == 0 && Match(px[i - w])) { mask[i - w] = 255; st.Push(i - w); }
-                if (y < h - 1 && mask[i + w] == 0 && Match(px[i + w])) { mask[i + w] = 255; st.Push(i + w); }
+                for (int i = 0; i < mask.Length; i++)
+                    if (MatchesColor(px[i], seed, threshold)) mask[i] = 255;
+                return mask;
+            }
+
+            // Mark whole horizontal runs on discovery. Only the columns directly above
+            // and below a run can lead to another four-connected run.
+            var pending = new Stack<(int Left, int Right)>();
+            FindRuns(sy * w + sx, sy * w + sx + 1);
+            while (pending.TryPop(out var run))
+            {
+                if (run.Left >= w) FindRuns(run.Left - w, run.Right - w);
+                if (run.Left < mask.Length - w) FindRuns(run.Left + w, run.Right + w);
             }
             return mask;
+
+            void FindRuns(int start, int end)
+            {
+                int row = start - start % w;
+                int i = start;
+                while (i < end)
+                {
+                    if (mask[i] != 0 || !MatchesColor(px[i], seed, threshold)) { i++; continue; }
+                    int left = i++;
+                    while (left > row && MatchesColor(px[left - 1], seed, threshold)) left--;
+                    while (i < row + w && MatchesColor(px[i], seed, threshold)) i++;
+                    mask.AsSpan(left, i - left).Fill(255);
+                    pending.Push((left, i));
+                }
+            }
         }
 
         public static byte[] Shift(byte[] m, int w, int h, int dx, int dy)
@@ -872,8 +897,16 @@ namespace PaintClone
         {
             if (Mask == null) return new Rectangle(0, 0, W, H);
             int x0 = W, y0 = H, x1 = -1, y1 = -1;
-            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
-                    if (Mask[y * W + x] > 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+            for (int y = 0; y < H; y++)
+            {
+                var row = Mask.AsSpan(y * W, W);
+                int first = row.IndexOfAnyExcept((byte)0);
+                if (first < 0) continue;
+                x0 = Math.Min(x0, first);
+                x1 = Math.Max(x1, row.LastIndexOfAnyExcept((byte)0));
+                y0 = Math.Min(y0, y);
+                y1 = y;
+            }
             return x1 < 0 ? Rectangle.Empty : Rectangle.FromLTRB(x0, y0, x1 + 1, y1 + 1);
         }
 

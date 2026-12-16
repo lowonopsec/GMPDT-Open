@@ -100,4 +100,31 @@ public class SelectionGesturesTests
         Assert.Null(doc.Mask);
         Assert.Single(doc.Hist);
     }
+
+    [Fact]
+    public void Contiguous_Flood_Matches_Four_Neighbors_For_Every_Three_By_Three_Pattern_And_Seed()
+    {
+        var pixels = new int[9];
+        for (int bits = 0; bits < 512; bits++)
+        {
+            for (int i = 0; i < 9; i++) pixels[i] = (bits >> i) & 1;
+            for (int seed = 0; seed < 9; seed++)
+            {
+                var expected = new byte[9];
+                void Visit(int x, int y)
+                {
+                    if (x < 0 || x >= 3 || y < 0 || y >= 3) return;
+                    int i = y * 3 + x;
+                    if (expected[i] != 0 || pixels[i] != pixels[seed]) return;
+                    expected[i] = 255;
+                    Visit(x - 1, y);
+                    Visit(x + 1, y);
+                    Visit(x, y - 1);
+                    Visit(x, y + 1);
+                }
+                Visit(seed % 3, seed / 3);
+                Assert.Equal(expected, Px.Flood(pixels, 3, 3, seed % 3, seed / 3, 0, true));
+            }
+        }
+    }
 }

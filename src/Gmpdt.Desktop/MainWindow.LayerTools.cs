@@ -53,22 +53,9 @@ namespace PaintClone
         {
             var document = doc;
             if (document == null || document.Active.Settings.Adjustment != null) return;
-            var layer = document.Active;
-            var pixels = Px.Get(layer.Bmp);
-            int x = (int)Math.Floor(at.X), y = (int)Math.Floor(at.Y);
-            var flood = CreateToolFloodMask(document, x, y, pixels);
-            if (flood == null || Array.TrueForAll(flood, amount => amount == 0)) return;
-            for (int i = 0; i < pixels.Length; i++)
-            {
-                int amount = document.Mask == null ? flood[i] : (flood[i] * document.Mask[i] + 127) / 255;
-                if (amount == 0) continue;
-                int before = pixels[i];
-                int after = (before & 0xFFFFFF) | (((before >>> 24) * (255 - amount) / 255) << 24);
-                pixels[i] = layer.Settings.AlphaLock ? Px.WithOriginalAlpha(before, after) : after;
-            }
-            Px.Set(layer.Bmp, pixels);
-            document.Commit("Eraser Bucket", preserveLayerAlpha: false);
-            view.Refresh();
+            if (document.Active.Settings.AlphaLock) return;
+            var flood = CreateToolFloodMask(document, (int)Math.Floor(at.X), (int)Math.Floor(at.Y));
+            if (flood != null && RasterRegion.Bucket(document, null, flood)) view.Refresh();
         }
     }
 }

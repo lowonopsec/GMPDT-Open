@@ -646,7 +646,7 @@ namespace PaintClone
                 return;
             }
             bool selectionTool = tool is PaintTool.RectSelect or PaintTool.EllipseSelect or PaintTool.LassoSelect or PaintTool.MagicWand;
-            bool rightEdit = (tool == PaintTool.Gradient || IsShapeTool || selectionTool || IsMoveTool || IsAreaPaintingTool || IsRetouchTool || tool is PaintTool.PickLayer or PaintTool.EraserBucket or PaintTool.CloneStamp or PaintTool.Text or PaintTool.Recolor or PaintTool.RulerAnchor) &&
+            bool rightEdit = (tool == PaintTool.Gradient || IsShapeTool || selectionTool || IsMoveTool || IsAreaPaintingTool || IsRetouchTool || tool is PaintTool.PickLayer or PaintTool.PaintBucket or PaintTool.EraserBucket or PaintTool.CloneStamp or PaintTool.Text or PaintTool.Recolor or PaintTool.RulerAnchor) &&
                 properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
             bool pencilRight = tool == PaintTool.Pencil &&
                 properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
@@ -707,7 +707,7 @@ namespace PaintClone
                     BeginStroke(at, pencilRight);
                     break;
                 case PaintTool.PaintBucket:
-                    FloodFill(at);
+                    FloodFill(at, rightEdit ? secondary : primary);
                     break;
                 case PaintTool.LassoFill:
                 case PaintTool.LassoEraser:
@@ -1309,24 +1309,14 @@ namespace PaintClone
             else view.Refresh();
         }
 
-        private void FloodFill(SD.PointF at)
+        private void FloodFill(SD.PointF at, SColor swatch)
         {
+            if (doc.Active.Settings.Adjustment != null) return;
             int x = Math.Clamp((int)Math.Floor(at.X), 0, doc.W - 1), y = Math.Clamp((int)Math.Floor(at.Y), 0, doc.H - 1);
-            var original = Px.Get(doc.Active.Bmp);
-            var pixels = (int[])original.Clone();
-            var region = CreateToolFloodMask(doc, x, y, original);
-            if (region == null || !region.Any(amount => amount != 0)) return;
-            int color = SColor.FromArgb((int)Math.Round(255 * opacity), primary.R, primary.G, primary.B).ToArgb();
-            for (int i = 0; i < pixels.Length; i++)
-            {
-                if (region[i] == 0) continue;
-                pixels[i] = Px.Over(original[i], color);
-            }
-            Px.Set(doc.Active.Bmp, pixels);
-            doc.ClipRestore(original, new SD.Rectangle(0, 0, doc.W, doc.H));
-            doc.Touch();
-            doc.Commit("Paint Bucket");
-            view.Refresh();
+            var region = CreateToolFloodMask(doc, x, y);
+            if (region == null) return;
+            int color = SColor.FromArgb((int)Math.Round(255 * opacity), swatch.R, swatch.G, swatch.B).ToArgb();
+            if (RasterRegion.Bucket(doc, color, region)) view.Refresh();
         }
 
         private void SampleColor(SD.PointF at)
@@ -1599,13 +1589,7 @@ namespace PaintClone
         private void EditSelectionPixels(string name, int color)
         {
             if (doc == null) return;
-            var bitmap = doc.Active.Bmp;
-            var result = new int[doc.W * doc.H];
-            Array.Fill(result, color);
-            if (doc.HasSel) result = doc.ApplyMask(Px.Get(bitmap), result);
-            Px.Set(bitmap, result);
-            doc.Touch();
-            doc.Commit(name);
+            RasterRegion.Replace(doc, color, name);
         }
 
         private void Undo()
