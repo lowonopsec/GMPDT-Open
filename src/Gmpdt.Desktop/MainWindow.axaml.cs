@@ -1313,10 +1313,10 @@ namespace PaintClone
         {
             if (doc.Active.Settings.Adjustment != null) return;
             int x = Math.Clamp((int)Math.Floor(at.X), 0, doc.W - 1), y = Math.Clamp((int)Math.Floor(at.Y), 0, doc.H - 1);
-            var region = CreateToolFloodMask(doc, x, y);
+            var region = CreateToolFloodMask(doc, x, y, out int? layerBackground);
             if (region == null) return;
             int color = SColor.FromArgb((int)Math.Round(255 * opacity), swatch.R, swatch.G, swatch.B).ToArgb();
-            if (RasterRegion.Bucket(doc, color, region)) view.Refresh();
+            if (RasterRegion.Bucket(doc, color, region, layerBackground)) view.Refresh();
         }
 
         private void SampleColor(SD.PointF at)

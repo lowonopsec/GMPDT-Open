@@ -41,13 +41,13 @@ internal static class RasterRegion
         (color & 0xFFFFFF) | (((color >>> 24) * amount / 255) << 24);
 
     // Buckets composite over the destination. Edit > Fill replaces the selected pixels.
-    internal static bool Bucket(Document document, int? color, byte[] region) =>
-        Apply(document, color, region, color.HasValue ? "Paint Bucket" : "Eraser Bucket");
+    internal static bool Bucket(Document document, int? color, byte[] region, int? layerBackground = null) =>
+        Apply(document, color, region, color.HasValue ? "Paint Bucket" : "Eraser Bucket", layerBackground);
 
     internal static bool Replace(Document document, int color, string name) =>
         Apply(document, color, null, name);
 
-    private static bool Apply(Document document, int? color, byte[] region, string name)
+    private static bool Apply(Document document, int? color, byte[] region, string name, int? layerBackground = null)
     {
         var layer = document.Active;
         bool locked = layer.Settings.AlphaLock;
@@ -81,7 +81,12 @@ internal static class RasterRegion
                     int after;
                     if (region == null) after = ReplacePixel(before, ink, amount);
                     else if (color == null) after = WithCoverage(before, 255 - amount);
-                    else after = Px.Over(before, amount == 255 ? ink : WithCoverage(ink, amount));
+                    else
+                    {
+                        int paint = amount == 255 ? ink : WithCoverage(ink, amount);
+                        after = layerBackground is int background && region[i] == FloodGapClosing.InkEdge
+                            ? UnderInk(before, background, paint) : Px.Over(before, paint);
+                    }
                     if (locked) after = Px.WithOriginalAlpha(before, after);
                     if (before == after) continue;
                     row[x] = after;
@@ -95,6 +100,30 @@ internal static class RasterRegion
         finally { layer.Bmp.UnlockBits(data); }
         if (changed) document.Commit(name, preserveLayerAlpha: false);
         return changed;
+    }
+
+    // For ink on transparency the original pixel can be composited directly.
+    // On opaque paper, estimate the largest possible paper contribution in all
+    // three channels and replace only that part, preserving solid black lines.
+    private static int UnderInk(int before, int paper, int paint)
+    {
+        if ((paper >>> 24) == 0) return Px.Over(paint, before);
+        if ((paper >>> 24) != 255 || (before >>> 24) != 255) return before;
+        int share = 255;
+        for (int shift = 0; shift < 24; shift += 8)
+        {
+            int p = (paper >> shift) & 255, c = (before >> shift) & 255;
+            if (c < p) share = Math.Min(share, 255 * c / p);
+            if (c > p) share = Math.Min(share, 255 * (255 - c) / (255 - p));
+        }
+        int replacement = Px.Over(paper, paint);
+        int result = 255 << 24;
+        for (int shift = 0; shift < 24; shift += 8)
+        {
+            int delta = ((replacement >> shift) & 255) - ((paper >> shift) & 255);
+            result |= (((before >> shift) & 255) + delta * share / 255) << shift;
+        }
+        return result;
     }
 
     // Interpolate premultiplied contributions, then store straight RGB. Mixing straight

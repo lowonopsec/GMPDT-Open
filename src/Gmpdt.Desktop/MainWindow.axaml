@@ -354,7 +354,7 @@
                          Minimum="0" Maximum="100" Value="50" Increment="1" FormatString="0"
                          ClipValueToMinMax="True" VerticalAlignment="Center"
                          AutomationProperties.Name="Tolerance" />
-          <ComboBox x:Name="ContiguousMode" Width="90" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
+          <ComboBox x:Name="ContiguousMode" Width="128" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
                     AutomationProperties.Name="Contiguous mode">
             <ComboBoxItem Content="Contiguous" />
             <ComboBoxItem Content="Global" />
@@ -377,7 +377,7 @@
           <ComboBox x:Name="SamplingMode" Width="110" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
                     AutomationProperties.Name="Sampling">
             <ComboBoxItem Content="Layer sampling" />
-            <ComboBoxItem Content="Image sampling" />
+            <ComboBoxItem Content="All visible layers" ToolTip.Tip="Sample the full visible image, including the active layer." />
           </ComboBox>
         </StackPanel>
         <StackPanel x:Name="BrushOptions" Orientation="Horizontal" Spacing="2">

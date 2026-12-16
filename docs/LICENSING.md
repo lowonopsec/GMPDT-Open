@@ -7,6 +7,11 @@ This document covers the source and Windows/Linux packages built from it.
 
 ## Original code and assets
 
+The [Sunrise example](user-guide/examples/Sunrise.gmpdt) is original synthetic
+line art drawn from geometric paths for the bucket guide. The [bucket
+screenshot](user-guide/images/line-art-bucket.png) shows that artwork filled
+in the headless Avalonia editor. Both are distributed under GPL-3.0-or-later.
+
 On December 6, 2026, the maintainer confirmed they authored the earlier GMPDT editor contained in `hhh88491-paint.net-dark-mode-ui-8f152.zip` and authorized distribution of their editor code under GPL-3.0-or-later. The source overlap previously identified in `App.cs`, `Core.cs`, and `PaintClone.csproj` reflects that earlier version of the maintainer's own work. The maintainer initially authorized MIT distribution of their bridge, SDK, and
 starter. Earlier copies retain the MIT permission they were distributed with;
 this change does not revoke it. The [historical MIT notice](../licenses/GMPDT-legacy-MIT.txt)

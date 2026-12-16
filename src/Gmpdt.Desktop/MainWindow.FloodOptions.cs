@@ -11,6 +11,12 @@ namespace PaintClone
     public sealed partial class MainWindow
     {
         private ComboBoxItem floodReferenceMode;
+        private ComboBoxItem lineArtMode;
+        private NumericUpDown expandFill;
+        private TextBlock expandLabel;
+        private bool lineArtSelected, restoreLineArt;
+        private int regularSampling;
+        private (decimal? Tolerance, decimal? Gaps, decimal? Expansion, int Range) otherBucketSettings = (0, 2, 2, 0);
         private StackPanel floodOptions;
         private NumericUpDown closeGaps;
         private Button designateFloodReference;
@@ -34,9 +40,19 @@ namespace PaintClone
             if (floodOptions == null)
             {
                 floodReferenceMode = new ComboBoxItem { Content = "Reference layer/folder" };
+                lineArtMode = new ComboBoxItem { Content = "Line art above" };
+                ToolTip.SetTip(lineArtMode, "Fill on this layer using the opacity of all visible layers above it. Put the ink on transparent layers.");
+                expandLabel = new TextBlock { Text = "Expand (px):", VerticalAlignment = VerticalAlignment.Center };
+                expandFill = new NumericUpDown
+                {
+                    Minimum = 0, Maximum = 8, Value = 0, Increment = 1, Width = 104, Padding = new Thickness(4, 0),
+                    FormatString = "0", Height = 26, MinHeight = 26, ClipValueToMinMax = true,
+                };
+                AutomationProperties.SetName(expandFill, "Expand fill (pixels)");
+                ToolTip.SetTip(expandFill, "Reach under anti-aliased line edges. Use 0 for exact pixel boundaries.");
                 closeGaps = new NumericUpDown
                 {
-                    Minimum = 0, Maximum = 32, Value = 0, Increment = 1, Width = 62,
+                    Minimum = 0, Maximum = 32, Value = 0, Increment = 1, Width = 110, Padding = new Thickness(4, 0),
                     FormatString = "0", Height = 26, MinHeight = 26, ClipValueToMinMax = true,
                 };
                 AutomationProperties.SetName(closeGaps, "Close gaps (pixels)");
@@ -59,18 +75,47 @@ namespace PaintClone
                     Spacing = 5,
                     Children =
                     {
-                        closeGapsLabel, closeGaps, designateFloodReference, designateFloodFolder, floodReferenceLabel,
+                        closeGapsLabel, closeGaps, expandLabel, expandFill,
                     },
                 };
                 panel.Children.Add(floodOptions);
-                mode.SelectionChanged += (_, _) => SyncFloodOptions();
+                // The reference actions can wrap independently on narrow windows.
+                var toolbar = (WrapPanel)panel.Parent;
+                toolbar.Children.Insert(toolbar.Children.IndexOf(panel) + 1, new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, Spacing = 5,
+                    Children = { designateFloodReference, designateFloodFolder, floodReferenceLabel },
+                });
+                mode.SelectionChanged += (_, _) =>
+                {
+                    bool next = ReferenceEquals(mode.SelectedItem, lineArtMode);
+                    if (next != lineArtSelected)
+                    {
+                        // Keep the line-art preset independent of Wand, Recolor and regular fills.
+                        var tolerance = this.FindControl<NumericUpDown>("Tolerance");
+                        var range = this.FindControl<ComboBox>("ContiguousMode");
+                        var previous = (tolerance.Value, closeGaps.Value, expandFill.Value, range.SelectedIndex);
+                        lineArtSelected = next;
+                        (tolerance.Value, closeGaps.Value, expandFill.Value, range.SelectedIndex) = otherBucketSettings;
+                        otherBucketSettings = previous;
+                    }
+                    if (!next && mode.SelectedIndex >= 0) regularSampling = mode.SelectedIndex;
+                    SyncFloodOptions();
+                };
                 this.FindControl<ComboBox>("ContiguousMode").SelectionChanged += (_, _) => SyncFloodOptions();
+            }
+
+            if (tool != PaintTool.PaintBucket && mode.Items.Contains(lineArtMode))
+            {
+                restoreLineArt = lineArtSelected;
+                if (restoreLineArt) mode.SelectedIndex = regularSampling;
+                mode.Items.Remove(lineArtMode);
             }
 
             if (CanSampleReference && !mode.Items.Contains(floodReferenceMode))
             {
                 mode.Items.Add(floodReferenceMode);
-                mode.Width = 165;
+                mode.Width = 185;
                 if (restoreReferenceSampling) mode.SelectedItem = floodReferenceMode;
             }
             else if (!CanSampleReference && mode.Items.Contains(floodReferenceMode))
@@ -81,6 +126,11 @@ namespace PaintClone
                 mode.Width = 110;
             }
 
+            if (tool == PaintTool.PaintBucket && !mode.Items.Contains(lineArtMode))
+            {
+                mode.Items.Add(lineArtMode);
+                if (restoreLineArt) mode.SelectedItem = lineArtMode;
+            }
             SyncFloodOptions();
         }
 
@@ -93,6 +143,7 @@ namespace PaintClone
             floodOptions.IsVisible = CanSampleReference;
             closeGapsLabel.IsVisible = closeGaps.IsVisible = IsFloodTool;
             closeGaps.IsEnabled = FloodContiguous;
+            expandLabel.IsVisible = expandFill.IsVisible = tool == PaintTool.PaintBucket;
             bool useReference = CanSampleReference && SamplesReference;
             var reference = FindFloodReference(doc);
             var active = doc?.Active;
@@ -162,55 +213,42 @@ namespace PaintClone
             return Px.Get(reference.Bmp);
         }
 
-        // Return null for an unconfigured reference rather than silently flooding the wrong layer.
-        private byte[] CreateToolFloodMask(Document document, int x, int y)
+        private int[] GetLineArtAbove(Document document)
         {
-            int[] pixels = SamplesReference ? GetReferencePixels(document)
-                : SampleImage ? Px.Get(document.Composite()) : Px.Get(document.Active.Bmp);
-            if (pixels == null) return null;
-            return FloodGapClosing.FindRegion(pixels, document.W, document.H, x, y,
-                FloodTolerance, FloodContiguous, (int)(closeGaps?.Value ?? 0m));
+            var above = document.Layers.Skip(document.Cur + 1).ToArray();
+            if (!above.Any(layer => layer.Visible && layer.Opacity > 0 && !layer.IsClipped)) return null;
+            using var composite = Document.Compose(above, document.W, document.H);
+            return Px.Get(composite);
         }
-    }
 
-    internal static class FloodGapClosing
-    {
-        internal static byte[] FindRegion(int[] pixels, int width, int height, int x, int y,
-            int tolerance, bool contiguous, int gapSize)
+        // Never fall back to the empty destination if a reference is missing.
+        private byte[] CreateToolFloodMask(Document document, int x, int y) =>
+            CreateToolFloodMask(document, x, y, out _);
+
+        private byte[] CreateToolFloodMask(Document document, int x, int y, out int? layerBackground)
         {
-            gapSize = Math.Clamp(gapSize, 0, 32);
-            if (gapSize == 0 || tolerance >= 100 || !contiguous || x < 0 || x >= width || y < 0 || y >= height)
-                return Px.Flood(pixels, width, height, x, y, tolerance, contiguous);
-
-            int seedIndex = y * width + x;
-            int seed = pixels[seedIndex];
-            int threshold = Px.ToleranceThreshold(tolerance);
-
-            // The matcher works relative to the seed (including a transparent line-art background).
-            // Bridge only runs bracketed by original boundary pixels, never from another bridge or
-            // to the edge of the image. Do not modify either the reference or the painted layer.
-            int[] barriers = new int[pixels.Length];
-            for (int i = 0; i < pixels.Length; i++)
-                if (!Px.MatchesColor(pixels[i], seed, threshold)) barriers[i] = 1;
-            void Bridge(int start, int stride, int length)
+            layerBackground = null;
+            bool paint = tool == PaintTool.PaintBucket;
+            bool above = paint && lineArtSelected;
+            int[] pixels = above ? GetLineArtAbove(document)
+                : SamplesReference ? GetReferencePixels(document)
+                : SampleImage ? Px.Get(document.Composite()) : Px.Get(document.Active.Bmp);
+            int expansion = paint ? (int)(expandFill.Value ?? 0) : 0;
+            if (pixels != null && expansion > 0 && !above)
             {
-                int previous = -1;
-                for (int j = 0, i = start; j < length; j++, i += stride)
-                {
-                    if (barriers[i] != 1) continue;
-                    int open = j - previous - 1;
-                    if (previous > 0 && j + 1 < length && open > 0 && open <= gapSize &&
-                        barriers[start + (previous - 1) * stride] == 1 && barriers[i + stride] == 1)
-                        for (int k = i - open * stride; k < i; k += stride) barriers[k] = 2;
-                    previous = j;
-                }
+                bool sameLayer = SamplesReference
+                    ? FindFloodReference(document) == document.Active && !document.Active.Settings.FloodReferenceFolder
+                    : !SampleImage || document.Layers.Count == 1;
+                if (sameLayer) layerBackground = pixels[y * document.W + x];
             }
-            for (int row = 0; row < height; row++) Bridge(row * width, 1, width);
-            for (int column = 0; column < width; column++) Bridge(column, width, height);
 
-            return barriers[seedIndex] == 0
-                ? Px.Flood(barriers, width, height, x, y, 0, true)
-                : new byte[pixels.Length];
+            var region = pixels == null ? null : FloodGapClosing.FindRegion(pixels, document.W, document.H, x, y,
+                FloodTolerance, FloodContiguous, (int)(closeGaps?.Value ?? 0m), expansion, above, paint);
+            if (region == null)
+                this.FindControl<TextBlock>("StatusLeft").Text = above
+                    ? "Click a clear area below visible ink on transparent layers. Check the layer order and tolerance."
+                    : "Choose an ink layer or folder as the reference first.";
+            return region;
         }
     }
 }

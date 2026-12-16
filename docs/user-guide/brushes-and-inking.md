@@ -49,6 +49,38 @@ leave pen input, layer-mask editing, and editable vector-ink gestures alone.
 5. Save a working copy as **OpenRaster (.ora)** to keep the layers
    editable. Export a PNG when you want a flattened image to share.
 
+### Fill below several ink layers
+
+Open [Sunrise.gmpdt](examples/Sunrise.gmpdt) to try this with three layers of
+ink. It opens with the empty **Flats** layer selected. For your own drawing,
+put a blank layer below the visible ink and above the paper. Hide any sketch
+that should not stop the fill.
+
+1. Press **F** for **Paint Bucket**. Open the sampling list and choose
+   **Line art above**. Pick yellow and click inside the sun. Its outline has
+   a deliberate two-pixel break at the top.
+2. Switch colors and click the sky, peaks and water. Only **Flats** changes.
+   Left-click uses the primary swatch and right-click uses the secondary.
+   **Ctrl+Z** undoes one fill. Hide the ink to inspect the color underneath.
+3. If color escapes through a break, undo and increase **Close gaps (px)**
+   a little. If white edges remain, increase **Expand (px)** instead.
+   Both start at 2 in this mode. Set either to 0 to disable it. Expansion
+   reaches into ink without continuing onto clear pixels beyond the line.
+
+![The Paint Bucket set to Line art above with gap closing and expansion at 2 px. The colored Flats layer is selected below three ink layers.](images/line-art-bucket.png)
+
+**Line art above** reads opacity on transparent layers above the destination.
+It ignores paper, previous flat colors and hidden layers. At **Tolerance** 0,
+even faint ink stops the fill. Raising tolerance lets the fill pass through
+light marks. **Contiguous** fills the clicked area. **Global** fills all
+matching areas and disables gap closing. The line-art settings are remembered
+separately while you work.
+
+For ink on opaque paper, use **Layer sampling** on that layer, or **All visible
+layers** to sample the combined picture. For black lines on white paper, try
+low tolerance and 1–2 px of expansion. Use **Reference layer/folder** for a
+specific source. For pixel art, set expansion and gap closing to 0.
+
 ### Block in a cel shadow with Lasso Fill
 
 On a separate raster layer, choose **Lasso Fill** and drag around the shadow

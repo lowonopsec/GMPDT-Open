@@ -2,10 +2,14 @@
 
 ## Flat color from a line-art layer
 
+For transparent ink above a blank color layer, select the color layer and use
+**Paint Bucket → Line art above**. See the [illustrated example](user-guide/brushes-and-inking.md#fill-below-several-ink-layers).
+For a specific reference, follow these steps.
+
 1. Draw or import the line art on its own layer.
 2. Choose **Paint Bucket** or **Magic Wand**, then choose **Reference layer** in the sampling list.
 3. With the ink layer selected, click **Use Active as Reference**. Now select a separate destination layer to hold the flat color and click the area to fill. The Wand and Eraser Bucket can use the same reference.
-4. If a break in the line lets a fill leak, try **Close gaps (px)** at 1 or 2. It bridges short straight horizontal or vertical gaps when finding the region, without adding pixels to the ink. Set it back to 0 to use the original matching behavior. Gap closing applies only to **Contiguous** mode.
+4. If a break in the line lets a fill leak, try **Close gaps (px)** at 1 or 2. It bridges short horizontal, vertical, diagonal and slightly offset breaks without adding pixels to the ink. Use **Expand (px)** for pale fringes around a fill. Set it back to 0 to use the original matching behavior. Gap closing applies only to **Contiguous** mode.
 
 GMPDT remembers the designated reference in the layered OpenRaster document. If the
 reference is missing, these tools do nothing rather than unexpectedly modifying the wrong

@@ -121,16 +121,26 @@ namespace PaintClone
                 return mask;
             }
 
+            FloodRuns(mask, w, sy * w + sx, px, threshold);
+            return mask;
+        }
+
+        // A preclassified mask uses nonzero bytes for walls. With source pixels,
+        // test colors lazily so a small ordinary fill need not read the whole image.
+        internal static void FloodRuns(byte[] mask, int w, int startIndex, int[] px = null, int threshold = 0)
+        {
+            int seed = px == null ? 0 : px[startIndex];
+            bool Open(int index) => mask[index] == 0 && (px == null || MatchesColor(px[index], seed, threshold));
+
             // Mark whole horizontal runs on discovery. Only the columns directly above
             // and below a run can lead to another four-connected run.
             var pending = new Stack<(int Left, int Right)>();
-            FindRuns(sy * w + sx, sy * w + sx + 1);
+            FindRuns(startIndex, startIndex + 1);
             while (pending.TryPop(out var run))
             {
                 if (run.Left >= w) FindRuns(run.Left - w, run.Right - w);
                 if (run.Left < mask.Length - w) FindRuns(run.Left + w, run.Right + w);
             }
-            return mask;
 
             void FindRuns(int start, int end)
             {
@@ -138,10 +148,10 @@ namespace PaintClone
                 int i = start;
                 while (i < end)
                 {
-                    if (mask[i] != 0 || !MatchesColor(px[i], seed, threshold)) { i++; continue; }
+                    if (!Open(i)) { i++; continue; }
                     int left = i++;
-                    while (left > row && MatchesColor(px[left - 1], seed, threshold)) left--;
-                    while (i < row + w && MatchesColor(px[i], seed, threshold)) i++;
+                    while (left > row && Open(left - 1)) left--;
+                    while (i < row + w && Open(i)) i++;
                     mask.AsSpan(left, i - left).Fill(255);
                     pending.Push((left, i));
                 }

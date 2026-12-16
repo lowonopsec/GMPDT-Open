@@ -463,4 +463,175 @@ public class SelectionOptionsTests
         Assert.False(doc.Dirty);
         Assert.Equal(expected, Px.Get(doc.Active.Bmp));
     }
+
+    private static NumericUpDown BucketSetting(Window window, string name) =>
+        window.GetVisualDescendants().OfType<NumericUpDown>()
+            .Single(control => AutomationProperties.GetName(control) == name);
+
+    [AvaloniaFact]
+    public void Line_Art_Above_Fills_Under_Soft_Ink_Across_Layers_In_One_Undo()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        doc.AddLayer(false);
+        doc.Active.Name = "Flats";
+        doc.AddLayer(false);
+        var horizontal = doc.Active;
+        doc.AddLayer(false);
+        var vertical = doc.Active;
+        for (int i = 100; i <= 160; i++)
+        {
+            if (i != 130 && i != 131) horizontal.Bmp.SetPixel(i, 100, System.Drawing.Color.Black);
+            horizontal.Bmp.SetPixel(i, 160, System.Drawing.Color.Black);
+            vertical.Bmp.SetPixel(100, i, System.Drawing.Color.Black);
+            vertical.Bmp.SetPixel(101, i, System.Drawing.Color.FromArgb(140, 0, 0, 0));
+            vertical.Bmp.SetPixel(102, i, System.Drawing.Color.FromArgb(35, 0, 0, 0));
+            vertical.Bmp.SetPixel(160, i, System.Drawing.Color.Blue);
+        }
+        doc.AddLayer(false);
+        doc.Active.Visible = false;
+        for (int x = 100; x <= 160; x++) doc.Active.Bmp.SetPixel(x, 120, System.Drawing.Color.Black);
+        doc.Cur = 1;
+        doc.Commit("Ink and flats");
+        doc.MarkSaved();
+        int history = doc.HI;
+        var rows = Px.Get(horizontal.Bmp);
+        var columns = Px.Get(vertical.Bmp);
+
+        Execute(s.Window, "set_editor", new { tool = "Paint Bucket", primary = "#FFFF0000" });
+        SetCombo(s.Window, "SamplingMode", 3);
+        Assert.Equal(2m, BucketSetting(s.Window, "Close gaps (pixels)").Value);
+        Assert.Equal(2m, BucketSetting(s.Window, "Expand fill (pixels)").Value);
+        ClickCanvas(s.Window, s.View, 130.5f, 130.5f);
+        Assert.Equal(history + 1, doc.HI);
+        Assert.Equal(1, doc.Cur);
+        Assert.Equal(rows, Px.Get(horizontal.Bmp));
+        Assert.Equal(columns, Px.Get(vertical.Bmp));
+        var flats = Px.Get(doc.Active.Bmp);
+        for (int y = 101; y < 160; y++)
+            for (int x = 101; x < 160; x++)
+                Assert.Equal(unchecked((int)0xFFFF0000), flats[y * doc.W + x]);
+        Assert.Equal(0, flats[99 * doc.W + 130]);
+        Assert.Equal(0, flats[130 * doc.W + 161]);
+        Assert.Equal(0, doc.Composite().GetPixel(102, 130).G);
+        s.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.False(doc.Dirty);
+        Assert.Equal(0, doc.Active.Bmp.GetPixel(102, 130).A);
+        s.Window.KeyPressQwerty(PhysicalKey.Y, RawInputModifiers.Control);
+        Assert.Equal(flats, Px.Get(doc.Active.Bmp));
+    }
+
+    [AvaloniaFact]
+    public void Line_Art_With_No_Ink_Does_Not_Flood_And_Remembers_Independent_Settings()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        ClickTool(s.Window, "Paint Bucket");
+        var tolerance = s.Window.FindControl<NumericUpDown>("Tolerance");
+        tolerance.Value = 37;
+        var gap = BucketSetting(s.Window, "Close gaps (pixels)");
+        gap.Value = 6;
+        SetCombo(s.Window, "SamplingMode", 3);
+        Assert.Equal(0m, tolerance.Value);
+        gap.Value = 3;
+        ClickCanvas(s.Window, s.View, 100, 100);
+        Assert.False(doc.Dirty);
+        Assert.Equal(-1, doc.Active.Bmp.GetPixel(100, 100).ToArgb());
+        ClickTool(s.Window, "Magic Wand");
+        Assert.Equal(37m, tolerance.Value);
+        Assert.Equal(6m, gap.Value);
+        ClickTool(s.Window, "Paint Bucket");
+        Assert.Equal(3, s.Window.FindControl<ComboBox>("SamplingMode").SelectedIndex);
+        Assert.Equal(3m, gap.Value);
+        SetCombo(s.Window, "ContiguousMode", 1);
+        Assert.False(gap.IsEnabled);
+        SetCombo(s.Window, "SamplingMode", 0);
+        Assert.Equal(37m, tolerance.Value);
+        Assert.True(gap.IsEnabled);
+    }
+
+    [Fact]
+    public void Gap_Closing_Seals_Diagonal_Breaks_But_Leaves_A_Narrow_Channel_Open()
+    {
+        const int size = 21;
+        var ink = new int[size * size];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+                if (Math.Abs(x - 10) + Math.Abs(y - 10) == 8 && (x != 6 || y != 6))
+                    ink[y * size + x] = -1;
+        byte[] Fill(int gap) => FloodGapClosing.FindRegion(ink, size, size, 10, 10, 0, true, gap, paint: true);
+        Assert.Equal(255, Fill(0)[0]);
+        var closed = Fill(1);
+        Assert.Equal(0, closed[0]);
+        Assert.Equal(255, closed[6 * size + 6]);
+        Assert.Equal(0, ink[6 * size + 6]);
+        Array.Fill(ink, -1);
+        for (int y = 0; y < size; y++) ink[y * size + 10] = 0;
+        var channel = Fill(3);
+        for (int y = 0; y < size; y++) Assert.Equal(255, channel[y * size + 10]);
+    }
+
+    [Fact]
+    public void Offset_Pen_Ends_Close_Without_Mutating_The_Reference()
+    {
+        var pixels = new int[15 * 9];
+        for (int x = 0; x < 6; x++) pixels[3 * 15 + x] = -1;
+        for (int x = 8; x < 15; x++) pixels[4 * 15 + x] = -1;
+        byte[] Fill(int gap) => FloodGapClosing.FindRegion(pixels, 15, 9, 5, 6, 0, true, gap);
+        Assert.Equal(255, Fill(1)[0]);
+        Assert.Equal(0, Fill(2)[0]);
+        Assert.Equal(0, pixels[3 * 15 + 6]);
+    }
+
+    [Fact]
+    public void Thick_Stroke_Has_One_Seam_With_No_Trapped_White_Strip()
+    {
+        var pixels = new int[17 * 16];
+        for (int y = 5; y <= 10; y++)
+            for (int x = 0; x < 17; x++)
+                if (x != 8 && x != 9) pixels[y * 17 + x] = -1;
+        byte[] Fill(int y) => FloodGapClosing.FindRegion(pixels, 17, 16, 8, y, 0, true, 2, 2, true, true);
+        var above = Fill(2);
+        var below = Fill(13);
+        Assert.Equal(0, above[13 * 17 + 8]);
+        Assert.Equal(0, below[2 * 17 + 8]);
+        for (int y = 5; y <= 10; y++)
+            for (int x = 8; x <= 9; x++)
+                Assert.True(above[y * 17 + x] != 0 || below[y * 17 + x] != 0);
+    }
+
+    [Fact]
+    public void Expansion_Preserves_Black_Ink_And_Does_Not_Cross_Its_Crest()
+    {
+        using var doc = new Document(5, 1, false);
+        int[] pixels = { -1, unchecked((int)0xFFAAAAAA), unchecked((int)0xFF000000), unchecked((int)0xFFCCCCCC), -1 };
+        Px.Set(doc.Active.Bmp, pixels);
+        var mask = FloodGapClosing.FindRegion(pixels, 5, 1, 0, 0, 0, true, 0, 8, paint: true);
+        RasterRegion.Bucket(doc, unchecked((int)0xFFFF0000), mask, pixels[0]);
+        Assert.Equal(new[] { unchecked((int)0xFFFF0000), unchecked((int)0xFFAA0000), pixels[2], pixels[3], -1 },
+            Px.Get(doc.Active.Bmp));
+    }
+
+    [Fact]
+    public void Transparent_Bucket_Ignores_Hidden_RGB_But_Preserves_Partial_Ink()
+    {
+        using var doc = new Document(4, 1, false);
+        int[] pixels = { 0, 0x00FFFFFF, unchecked((int)0x80000000), 0 };
+        Px.Set(doc.Active.Bmp, pixels);
+        var mask = FloodGapClosing.FindRegion(pixels, 4, 1, 0, 0, 0, true, 0, 2, paint: true);
+        RasterRegion.Bucket(doc, -1, mask, pixels[0]);
+        Assert.Equal(new[] { -1, -1, unchecked((int)0xFF7F7F7F), 0 }, Px.Get(doc.Active.Bmp));
+    }
+
+    [Fact]
+    public void A_Faint_Corner_Gets_Color_But_A_Thin_Lines_Outer_Edge_Stays_Clear()
+    {
+        int[] ink = { 0, 35 << 24, 3 << 24, -1, 30 << 24, 0 };
+        var exact = FloodGapClosing.FindRegion(ink, 6, 1, 0, 0, 0, true, 0, 0, true, true);
+        Assert.Equal(new byte[] { 255, 0, 0, 0, 0, 0 }, exact);
+        var expanded = FloodGapClosing.FindRegion(ink, 6, 1, 0, 0, 0, true, 0, 8, true, true);
+        Assert.NotEqual(0, expanded[2]);
+        Assert.Equal(0, expanded[4]);
+        Assert.Equal(0, expanded[5]);
+    }
 }
