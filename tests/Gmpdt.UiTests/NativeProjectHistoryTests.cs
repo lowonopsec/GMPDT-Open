@@ -9,6 +9,28 @@ namespace Gmpdt.UiTests;
 public sealed class NativeProjectHistoryTests
 {
     [Fact]
+    public void HistoryBudgetCountsDistinctSelectionsOnceAlongsideLayerMasks()
+    {
+        using var doc = new Document(3, 2, false);
+        byte[] first = [0, 0, 0, 0, 255, 0];
+        byte[] shared = [0, 0, 0, 255, 0, 0];
+        byte[] last = [0, 0, 255, 0, 0, 0];
+        doc.Active.RasterMask = shared;
+        doc.Commit("Layer mask", pixels: false);
+        foreach (var mask in new[] { first, shared, shared, last })
+        {
+            doc.Mask = mask;
+            doc.Commit("Select", pixels: false, selectionOnly: true);
+        }
+
+        // Scale down the 1 GiB budget to one frozen image and two distinct masks.
+        const int pixels = 3 * 2;
+        Assert.Equal(3, doc.OldestRetainedHistoryIndex((4 + 2) * pixels));
+        Assert.Equal(0, doc.OldestRetainedHistoryIndex((4 + 3) * pixels));
+        Assert.Equal(doc.Hist.Count - 2, doc.OldestRetainedHistoryIndex(1));
+    }
+
+    [Fact]
     public void SelectionOnlyUndoStaysCleanAndNewEditReplacesRedo()
     {
         using var doc = new Document(3, 2, false);

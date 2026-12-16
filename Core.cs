@@ -41,29 +41,36 @@ namespace PaintClone
             finally { b.UnlockBits(d); }
         }
 
-        public static unsafe Bitmap Clone(Bitmap b)
+        public static Bitmap Clone(Bitmap b) => CloneRegion(b, new Rectangle(Point.Empty, b.Size));
+
+        internal static Bitmap CloneRegion(Bitmap b, Rectangle area)
         {
-            var n = Make(b.Width, b.Height);
-            var area = new Rectangle(Point.Empty, b.Size);
+            var n = Make(area.Width, area.Height);
+            try { CopyRegion(b, area, n, Point.Empty); return n; }
+            catch { n.Dispose(); throw; }
+        }
+
+        // Keep straight alpha and hidden RGB exactly as stored, including at tile edges.
+        internal static unsafe void CopyRegion(Bitmap b, Rectangle area, Bitmap n, Point origin)
+        {
+            if (area.Width <= 0 || area.Height <= 0 || area.X < 0 || area.Y < 0 ||
+                area.X > b.Width - area.Width || area.Y > b.Height - area.Height ||
+                origin.X < 0 || origin.Y < 0 || origin.X > n.Width - area.Width || origin.Y > n.Height - area.Height)
+                throw new ArgumentOutOfRangeException(nameof(area));
+            var source = b.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             try
             {
-                var source = b.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                var target = n.LockBits(new Rectangle(origin, area.Size), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
                 try
                 {
-                    var target = n.LockBits(area, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-                    try
-                    {
-                        int bytes = area.Width * 4;
-                        for (int y = 0; y < area.Height; y++)
-                            Buffer.MemoryCopy((byte*)source.Scan0 + (long)y * source.Stride,
-                                (byte*)target.Scan0 + (long)y * target.Stride, bytes, bytes);
-                    }
-                    finally { n.UnlockBits(target); }
+                    int bytes = checked(area.Width * 4);
+                    for (int y = 0; y < area.Height; y++)
+                        Buffer.MemoryCopy((byte*)source.Scan0 + (long)y * source.Stride,
+                            (byte*)target.Scan0 + (long)y * target.Stride, bytes, bytes);
                 }
-                finally { b.UnlockBits(source); }
-                return n;
+                finally { n.UnlockBits(target); }
             }
-            catch { n.Dispose(); throw; }
+            finally { b.UnlockBits(source); }
         }
 
         /// <summary>Normal alpha-over compositing of non-premultiplied ARGB.</summary>
@@ -232,6 +239,13 @@ namespace PaintClone
             int width = bitmap.Width, height = bitmap.Height;
             var sample = new byte[checked(width * height)];
             int bw = Bmp.Width, bh = Bmp.Height;
+            if (bounds.Size == bitmap.Size && entire.Contains(bounds))
+            {
+                for (int y = 0; y < height; y++)
+                    Array.Copy(RasterMask, (bounds.Y + y) * bw + bounds.X, sample, y * width, width);
+                layer.RasterMask = sample;
+                return layer;
+            }
             for (int y = 0; y < height; y++)
             {
                 int sy = bounds.Y + (int)(((long)y * 2 + 1) * bounds.Height / (2L * height));
@@ -338,7 +352,7 @@ namespace PaintClone
         }
 
         internal Rectangle? DisplayRegionSince(long previousRevision) =>
-            previousRevision >= displayRegionStart && Layers.All(IsIndependentRaster) ? displayRegion : null;
+            previousRevision >= displayRegionStart && displayRegion.HasValue && CanCompositeRegion() ? displayRegion : null;
 
         internal void AcknowledgeDisplayRevision(long revision)
         {
@@ -372,8 +386,7 @@ namespace PaintClone
                 RebuildComposite();
             else if (compRegion is Rectangle region)
             {
-                if (!Layers.All(IsIndependentRaster)) RebuildComposite();
-                else
+                if (Layers.All(IsIndependentRaster))
                 {
                     using (var graphics = Graphics.FromImage(comp))
                     {
@@ -384,6 +397,15 @@ namespace PaintClone
                         if (layer.Visible && layer.Opacity > 0) DrawLayer(comp, layer, region);
                     compRegion = null;
                 }
+                else if (CanCompositeRegion() && (long)region.Width * region.Height <= (long)W * H / 2)
+                {
+                    // Reuse the same group ordering and isolation rules as a full render.
+                    // For broad edits a full rebuild uses less temporary storage.
+                    using var patch = ComposeRange(Layers, region.Width, region.Height, 0, Layers.Count, region);
+                    Px.CopyRegion(patch, new Rectangle(Point.Empty, region.Size), comp, region.Location);
+                    compRegion = null;
+                }
+                else RebuildComposite();
             }
             return comp;
         }
@@ -411,6 +433,17 @@ namespace PaintClone
 #endif
             !layer.IsClipped && layer.Settings.Adjustment == null && !layer.Settings.HasLayerEffects;
 
+        // Clipping and folder blending only depend on pixels at the same coordinate.
+        // An adjustment or effect may sample outside the change or affect distant pixels.
+        bool CanCompositeRegion()
+        {
+            foreach (var layer in Layers)
+                if (layer.Settings.Adjustment != null || layer.Settings.HasLayerEffects ||
+                    layer.Bmp.Width != W || layer.Bmp.Height != H ||
+                    (layer.RasterMask != null && layer.RasterMask.LongLength != (long)W * H)) return false;
+            return true;
+        }
+
         void RebuildComposite()
         {
             var updated = Compose(Layers, W, H);
@@ -436,7 +469,8 @@ namespace PaintClone
         }
 #endif
 
-        static Bitmap ComposeRange(IReadOnlyList<Layer> stack, int w, int h, int start, int limit
+        static Bitmap ComposeRange(IReadOnlyList<Layer> stack, int w, int h, int start, int limit,
+            Rectangle? sourceWindow = null
 #if GMPDT_UNIFIED
             , LayerFolderAncestor scope = null
 #endif
@@ -458,7 +492,7 @@ namespace PaintClone
                         if (appearance.Opacity > 0)
                         {
                             // One temporary surface per active level (max eight), never per sibling.
-                            using var pixels = ComposeRange(stack, w, h, first, i, folder);
+                            using var pixels = ComposeRange(stack, w, h, first, i, sourceWindow, folder);
                             DrawLayer(result, new Layer(pixels, folder.Name)
                                 { Opacity = appearance.Opacity, Blend = appearance.Blend }, w, h);
                         }
@@ -471,6 +505,10 @@ namespace PaintClone
                     while (end < limit && stack[end].IsClipped) end++;
                     if (basis.Visible && basis.Opacity > 0)
                     {
+                        // Crop one live layer at a time, so scratch memory depends on the
+                        // damaged area and nesting depth rather than the layer count.
+                        using var crop = sourceWindow is { } area ? Px.CloneRegion(basis.Bmp, area) : null;
+                        if (crop != null) basis = basis.View(crop, sourceWindow);
                         if (basis.Settings.Adjustment != null)
                             ApplyAdjustment(result, basis, w, h, false);
                         else if (!basis.Settings.HasLayerEffects &&
@@ -479,12 +517,14 @@ namespace PaintClone
                         else
                         {
                             using var prepared = MakeLayerEffect(basis, w, h);
-                            using var group = prepared == null ? Px.Clone(basis.Bmp) : null;
-                            var isolated = prepared ?? group;
+                            using var group = prepared == null && crop == null ? Px.Clone(basis.Bmp) : null;
+                            var isolated = prepared ?? crop ?? group;
                             for (int k = i; k < end; k++)
                             {
                                 var clipped = stack[k];
                                 if (!clipped.Visible || clipped.Opacity <= 0) continue;
+                                using var childCrop = sourceWindow is { } childArea ? Px.CloneRegion(clipped.Bmp, childArea) : null;
+                                if (childCrop != null) clipped = clipped.View(childCrop, sourceWindow);
                                 if (clipped.HasClippedCoverage) ApplyClippedCoverage(isolated, clipped);
                                 else if (clipped.Settings.Adjustment != null) ApplyAdjustment(isolated, clipped, w, h, true);
                                 else
@@ -775,7 +815,14 @@ namespace PaintClone
 
         void TrimHistory(List<Snapshot> discarded)
         {
-            const long bitmapBudget = 1024L * 1024 * 1024;
+            int removeCount = OldestRetainedHistoryIndex(1024L * 1024 * 1024);
+            if (removeCount <= 0) return;
+            discarded.AddRange(Hist.GetRange(0, removeCount));
+            Hist.RemoveRange(0, removeCount);
+        }
+
+        internal int OldestRetainedHistoryIndex(long bitmapBudget)
+        {
             var seen = new HashSet<Bitmap>();
             var masksSeen = new HashSet<byte[]>();
             var inkSeen = new HashSet<object>();
@@ -785,6 +832,8 @@ namespace PaintClone
             for (; oldest >= 0 && Hist.Count - oldest <= 60; oldest--)
             {
                 if (Hist[oldest].PrintProfile is { } profile && profilesSeen.Add(profile)) bytes += profile.Data.Length;
+                // The native history journal charges each distinct selection or layer mask once.
+                if (Hist[oldest].Mask is { } selection && masksSeen.Add(selection)) bytes += selection.LongLength;
                 foreach (var layer in Hist[oldest].Ls)
                 {
                     if (layer.Img != null && seen.Add(layer.Img)) bytes += (long)layer.Img.Width * layer.Img.Height * 4;
@@ -793,10 +842,7 @@ namespace PaintClone
                 }
                 if (bytes > bitmapBudget && Hist.Count - oldest > 2) break;
             }
-            int removeCount = oldest + 1;
-            if (removeCount <= 0) return;
-            discarded.AddRange(Hist.GetRange(0, removeCount));
-            Hist.RemoveRange(0, removeCount);
+            return oldest + 1;
         }
 
         public void Dispose()
