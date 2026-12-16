@@ -7,6 +7,12 @@ This document covers the source and Windows/Linux packages built from it.
 
 ## Original code and assets
 
+The [illustration starter screenshot](user-guide/images/illustration-start.png)
+is a headless Avalonia capture of GMPDT's New Image dialog. Choose the
+Illustration 3:4 preset and the eight-layer illustration stack to reproduce
+the view. The screenshot contains no imported artwork and is distributed
+under GPL-3.0-or-later.
+
 The [Sunrise example](user-guide/examples/Sunrise.gmpdt) is original synthetic
 line art drawn from geometric paths for the bucket guide. The [bucket
 screenshot](user-guide/images/line-art-bucket.png) shows that artwork filled

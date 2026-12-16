@@ -1,5 +1,7 @@
 # Brushes, inking, and flat color
 
+Start with [the layered illustration workflow](illustration.md) for transparent brush erasing, closed fills, color hints and brush QR sharing.
+
 Choose **Studio → Illustration Workspace** for compact stroke previews above
 **Size**, **Opacity**, **Stabilization**, and a row of quick sizes in the brush
 pane. Select Paintbrush to see the controls. The row uses your saved favorite

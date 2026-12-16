@@ -6,6 +6,8 @@ A visual quick start for the unified Windows and Linux app.
 
 ## Get started
 
+For a drawing from scratch, follow [From a sketch to a colored illustration](illustration.md). It covers the optional eight-layer starter, pen controls, flats from hints and finishing effects.
+
 1. Get GMPDT from [Downloads](../../README.md#downloads). On **Windows**, run the
    installer, then open **GMPDT** from Start. On **Linux**, get the archive labeled
    **with .NET included**, extract it into a fresh folder, and run the top-level
