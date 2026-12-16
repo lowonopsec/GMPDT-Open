@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -610,6 +611,129 @@ public class SelectionOptionsTests
         RasterRegion.Bucket(doc, unchecked((int)0xFFFF0000), mask, pixels[0]);
         Assert.Equal(new[] { unchecked((int)0xFFFF0000), unchecked((int)0xFFAA0000), pixels[2], pixels[3], -1 },
             Px.Get(doc.Active.Bmp));
+    }
+
+    [AvaloniaFact]
+    public void Hidden_Layer_Cannot_Make_All_Visible_Expansion_Overpaint_The_Ink()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        for (int y = 0; y < doc.H; y++) doc.Active.Bmp.SetPixel(130, y, System.Drawing.Color.Black);
+        doc.Commit("Ink on paper");
+        doc.AddLayer(false);
+        doc.Active.Visible = false;
+        doc.Cur = 0;
+        doc.Commit("Hidden sketch");
+        doc.MarkSaved();
+        Execute(s.Window, "set_editor", new { tool = "Paint Bucket", primary = "#FFFF0000" });
+        SetCombo(s.Window, "SamplingMode", 1);
+        s.Window.FindControl<NumericUpDown>("Tolerance").Value = 0;
+        BucketSetting(s.Window, "Expand fill (pixels)").Value = 1;
+        ClickCanvas(s.Window, s.View, 110.5f, 130.5f);
+        Assert.Equal(System.Drawing.Color.Red.ToArgb(), doc.Active.Bmp.GetPixel(129, 130).ToArgb());
+        Assert.Equal(System.Drawing.Color.Black.ToArgb(), doc.Active.Bmp.GetPixel(130, 130).ToArgb());
+        Assert.Equal(-1, doc.Active.Bmp.GetPixel(131, 130).ToArgb());
+        doc.Undo();
+        Assert.False(doc.Dirty);
+    }
+
+    private static void DrawDividedBox(Document doc)
+    {
+        var pixels = Px.Get(doc.Active.Bmp);
+        for (int i = 100; i <= 160; i++)
+        {
+            if (i != 115) pixels[100 * doc.W + i] = -1;
+            pixels[160 * doc.W + i] = -1;
+            pixels[i * doc.W + 100] = pixels[i * doc.W + 130] = pixels[i * doc.W + 160] = -1;
+        }
+        Px.Set(doc.Active.Bmp, pixels);
+        doc.Commit("Ink");
+    }
+
+    [AvaloniaFact]
+    public async Task Unpainted_Only_Protects_Soft_Color_For_Bucket_And_Enclosed_Fill()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        doc.AddLayer(false);
+        var soft = System.Drawing.Color.FromArgb(1, 0, 0, 255);
+        doc.Active.Bmp.SetPixel(110, 125, soft);
+        doc.AddLayer(false);
+        DrawDividedBox(doc);
+        doc.Cur = 1;
+        doc.Commit("Flats", pixels: false);
+        doc.MarkSaved();
+        int history = doc.HI;
+        Execute(s.Window, "set_editor", new { tool = "Paint Bucket", primary = "#FFFF0000" });
+        SetCombo(s.Window, "SamplingMode", 3);
+        var only = s.Window.GetVisualDescendants().OfType<CheckBox>()
+            .Single(box => AutomationProperties.GetName(box) == "Unpainted only");
+        Assert.True(only.IsVisible);
+        Assert.False(only.IsChecked == true);
+        only.IsChecked = true;
+        ClickCanvas(s.Window, s.View, 115.5f, 125.5f);
+        Assert.Equal(soft.ToArgb(), doc.Active.Bmp.GetPixel(110, 125).ToArgb());
+        Assert.Equal(System.Drawing.Color.Red.ToArgb(), doc.Active.Bmp.GetPixel(111, 125).ToArgb());
+        Assert.Equal(0, doc.Active.Bmp.GetPixel(145, 125).A);
+        doc.Undo();
+        await s.Window.FillInkEnclosuresAsync(false);
+        Assert.Equal(history + 1, doc.HI);
+        Assert.Equal(soft.ToArgb(), doc.Active.Bmp.GetPixel(110, 125).ToArgb());
+        Assert.Equal(System.Drawing.Color.Red.ToArgb(), doc.Active.Bmp.GetPixel(145, 125).ToArgb());
+        Assert.Equal(255, doc.Active.Bmp.GetPixel(115, 100).A);
+        Assert.Equal(0, doc.Active.Bmp.GetPixel(115, 99).A);
+        Assert.Equal(0, doc.Layers[2].Bmp.GetPixel(115, 100).A);
+        doc.Undo();
+        Assert.False(doc.Dirty);
+    }
+
+    [AvaloniaFact]
+    public async Task Hints_Use_Reference_Folder_Preserve_Marks_And_Create_One_Undoable_Flats_Layer()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        doc.AddLayer(false);
+        var marks = doc.Active;
+        marks.Bmp.SetPixel(110, 125, System.Drawing.Color.FromArgb(32, 255, 0, 0));
+        marks.Bmp.SetPixel(123, 125, System.Drawing.Color.Blue);
+        marks.Bmp.SetPixel(99, 125, System.Drawing.Color.Green);
+        doc.AddLayer(false);
+        doc.Active.Settings = doc.Active.Settings with { FolderId = "ink", FolderName = "Inks" };
+        DrawDividedBox(doc);
+        ClickTool(s.Window, "Paint Bucket");
+        SetCombo(s.Window, "SamplingMode", 2);
+        s.Window.SetActiveFloodReference(folder: true);
+        doc.Cur = 1;
+        doc.Mask = new byte[doc.W * doc.H];
+        Array.Fill(doc.Mask, (byte)255);
+        doc.Mask[124 * doc.W + 110] = 128;
+        doc.Commit("Hint layer", pixels: false);
+        doc.MarkSaved();
+        int history = doc.HI;
+        var original = Px.Get(marks.Bmp);
+        s.Window.FindControl<NumericUpDown>("Tolerance").Value = 0;
+        BucketSetting(s.Window, "Expand fill (pixels)").Value = 1;
+        // Without closing the break on the left, no hinted shape is enclosed.
+        await s.Window.FillInkEnclosuresAsync(true);
+        Assert.Equal(history, doc.HI);
+        BucketSetting(s.Window, "Close gaps (pixels)").Value = 1;
+        await s.Window.FillInkEnclosuresAsync(true);
+        Assert.Equal(history + 1, doc.HI);
+        Assert.Equal("Flats", doc.Active.Name);
+        Assert.Equal(1, doc.Cur);
+        Assert.Equal(original, Px.Get(doc.Layers[2].Bmp));
+        Assert.True(doc.Layers[3].Settings.FloodReferenceFolder);
+        var result = Px.Get(doc.Active.Bmp);
+        Assert.Equal(unchecked((int)0x80FF0000), result[124 * doc.W + 110]);
+        Assert.Equal(System.Drawing.Color.Red.ToArgb(), result[125 * doc.W + 100]);
+        Assert.Equal(System.Drawing.Color.Blue.ToArgb(), result[125 * doc.W + 129]);
+        Assert.Equal(0, result[125 * doc.W + 145]);
+        Assert.Equal(0, result[125 * doc.W + 99]);
+        doc.Undo();
+        Assert.False(doc.Dirty);
+        Assert.Equal(original, Px.Get(doc.Active.Bmp));
+        doc.Redo();
+        Assert.Equal(result, Px.Get(doc.Active.Bmp));
     }
 
     [Fact]

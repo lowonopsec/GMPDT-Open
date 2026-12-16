@@ -41,13 +41,18 @@ internal static class RasterRegion
         (color & 0xFFFFFF) | (((color >>> 24) * amount / 255) << 24);
 
     // Buckets composite over the destination. Edit > Fill replaces the selected pixels.
-    internal static bool Bucket(Document document, int? color, byte[] region, int? layerBackground = null) =>
-        Apply(document, color, region, color.HasValue ? "Paint Bucket" : "Eraser Bucket", layerBackground);
+    internal static bool Bucket(Document document, int? color, byte[] region, int? layerBackground = null,
+        bool unpaintedOnly = false) =>
+        Apply(document, color, region, color.HasValue ? "Paint Bucket" : "Eraser Bucket", layerBackground, unpaintedOnly);
+
+    internal static bool FillEnclosed(Document document, int color, byte[] region, bool unpaintedOnly) =>
+        Apply(document, color, region, "Fill Enclosed Areas", null, unpaintedOnly);
 
     internal static bool Replace(Document document, int color, string name) =>
         Apply(document, color, null, name);
 
-    private static bool Apply(Document document, int? color, byte[] region, string name, int? layerBackground = null)
+    private static bool Apply(Document document, int? color, byte[] region, string name, int? layerBackground = null,
+        bool unpaintedOnly = false)
     {
         var layer = document.Active;
         bool locked = layer.Settings.AlphaLock;
@@ -78,6 +83,7 @@ internal static class RasterRegion
                     int amount = mask == null ? 255 : mask[i];
                     if (amount == 0) continue;
                     int before = row[x];
+                    if (unpaintedOnly && (before >>> 24) != 0) continue;
                     int after;
                     if (region == null) after = ReplacePixel(before, ink, amount);
                     else if (color == null) after = WithCoverage(before, 255 - amount);

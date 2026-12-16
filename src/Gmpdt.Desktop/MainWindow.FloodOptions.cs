@@ -86,6 +86,7 @@ namespace PaintClone
                     Orientation = Orientation.Horizontal, Spacing = 5,
                     Children = { designateFloodReference, designateFloodFolder, floodReferenceLabel },
                 });
+                AddFlatColorTools(toolbar, toolbar.Children.IndexOf(panel) + 2);
                 mode.SelectionChanged += (_, _) =>
                 {
                     bool next = ReferenceEquals(mode.SelectedItem, lineArtMode);
@@ -145,6 +146,7 @@ namespace PaintClone
             closeGaps.IsEnabled = FloodContiguous;
             expandLabel.IsVisible = expandFill.IsVisible = tool == PaintTool.PaintBucket;
             bool useReference = CanSampleReference && SamplesReference;
+            SyncFlatColorTools();
             var reference = FindFloodReference(doc);
             var active = doc?.Active;
             var activeFolder = active?.Settings.Folder;
@@ -238,7 +240,8 @@ namespace PaintClone
             {
                 bool sameLayer = SamplesReference
                     ? FindFloodReference(document) == document.Active && !document.Active.Settings.FloodReferenceFolder
-                    : !SampleImage || document.Layers.Count == 1;
+                    : !SampleImage || document.Layers.All(layer =>
+                        layer == document.Active || !layer.Visible || layer.Opacity <= 0);
                 if (sameLayer) layerBackground = pixels[y * document.W + x];
             }
 

@@ -1286,7 +1286,7 @@ namespace PaintClone
             var region = CreateToolFloodMask(doc, x, y, out int? layerBackground);
             if (region == null) return;
             int color = SColor.FromArgb((int)Math.Round(255 * opacity), swatch.R, swatch.G, swatch.B).ToArgb();
-            if (RasterRegion.Bucket(doc, color, region, layerBackground)) view.Refresh();
+            if (RasterRegion.Bucket(doc, color, region, layerBackground, unpaintedOnly.IsChecked == true)) view.Refresh();
         }
 
         private void SampleColor(SD.PointF at)

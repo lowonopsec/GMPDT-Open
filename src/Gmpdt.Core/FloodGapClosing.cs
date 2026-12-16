@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
+using System.Collections.Generic;
 
 namespace PaintClone;
 
@@ -37,6 +38,93 @@ internal static class FloodGapClosing
             Px.FloodRuns(mask, width, start);
         }
 
+        return Finish(mask, pixels, width, expansion, seed, lineArt, paint, gapSize, null);
+    }
+
+    // Both ink sources use alpha on transparent layers. Flood the exterior once,
+    // including any pocket the selection cuts open. The selection is a limit,
+    // never a substitute for missing ink. Hints is a private working copy of
+    // the marks layer, reused for output to avoid another canvas-sized array.
+    internal static byte[] FindEnclosed(int[] pixels, int width, int height, int tolerance,
+        int gapSize, int expansion, byte[] selection, int[] hints = null)
+    {
+        int count = checked(width * height);
+        if (width <= 0 || height <= 0 || pixels.Length != count ||
+            selection != null && selection.Length != count || hints != null && hints.Length != count)
+            throw new ArgumentException("Ink, selection and hint dimensions must agree.");
+        var mask = new byte[count];
+        int threshold = Px.ToleranceThreshold(tolerance);
+        for (int i = 0; i < count; i++)
+            if ((pixels[i] >>> 24) > threshold) mask[i] = Wall;
+        if (!mask.AsSpan().Contains(Wall)) return null;
+        gapSize = Math.Clamp(gapSize, 0, 32);
+        if (gapSize > 0) CloseBreaks(mask, width, height, gapSize, -1);
+
+        void Exterior(int i)
+        {
+            if (mask[i] == 0) Px.FloodRuns(mask, width, i);
+        }
+        for (int x = 0; x < width; x++) { Exterior(x); Exterior(count - width + x); }
+        for (int y = 0; y < count; y += width) { Exterior(y); Exterior(y + width - 1); }
+        if (selection != null)
+            for (int i = 0; i < count; i++)
+                if (selection[i] == 0) Exterior(i);
+
+        const byte Outside = 3;
+        var pending = hints == null ? null : new Queue<int>();
+        for (int i = 0; i < count; i++)
+        {
+            if (mask[i] == Inside) mask[i] = Outside;
+            if (mask[i] != 0) continue;
+            if (hints != null)
+            {
+                if ((hints[i] >>> 24) == 0) continue;
+                // Pressure and antialiasing should not leave translucent bands.
+                hints[i] |= unchecked((int)0xFF000000);
+                // Even a fully painted region needs no queue entries except at
+                // transitions to clear pixels. Canvas borders are all exterior.
+                if ((hints[i - 1] >>> 24) == 0 || (hints[i + 1] >>> 24) == 0 ||
+                    (hints[i - width] >>> 24) == 0 || (hints[i + width] >>> 24) == 0)
+                    pending.Enqueue(i);
+            }
+            mask[i] = Inside;
+        }
+
+        // Multi-source breadth-first fill. Only hints inside a closed component
+        // participate. Ties go to the first mark in scan order.
+        if (hints != null)
+        {
+            while (pending.TryDequeue(out int i))
+            {
+                int x = i % width;
+                if (x > 0) Spread(i - 1, hints[i]);
+                if (x + 1 < width) Spread(i + 1, hints[i]);
+                if (i >= width) Spread(i - width, hints[i]);
+                if (i + width < count) Spread(i + width, hints[i]);
+            }
+            void Spread(int i, int color)
+            {
+                if (mask[i] != 0) return;
+                hints[i] = color;
+                mask[i] = Inside;
+                pending.Enqueue(i);
+            }
+        }
+        mask.AsSpan().Replace(Outside, (byte)0);
+        if (!mask.AsSpan().Contains(Inside)) return null;
+        Finish(mask, pixels, width, Math.Clamp(expansion, 0, 8), 0, true, true, gapSize, hints);
+        if (hints != null)
+            for (int i = 0; i < count; i++)
+            {
+                int coverage = selection == null ? 255 : selection[i];
+                hints[i] = mask[i] == 0 || coverage == 0 ? 0 : (hints[i] & 0xFFFFFF) | (coverage << 24);
+            }
+        return mask;
+    }
+
+    private static byte[] Finish(byte[] mask, int[] pixels, int width, int expansion,
+        int seed, bool lineArt, bool paint, int gapSize, int[] colors)
+    {
         // Grow only into real line pixels. Never dilate into matching background
         // across a thin stroke, or flood again from the other side of a bridge.
         for (int step = 1; step <= expansion; step++)
@@ -80,8 +168,16 @@ internal static class FloodGapClosing
                 {
                     outside |= mask[k] == 0 || mask[k] == Bridge;
                     if (mask[k] != tag) continue;
-                    if (!checkSlope || strength >= Contrast(pixels[k])) return true;
-                    softNeighbor |= lineArt && (pixels[k] >>> 24) < 128;
+                    if (!checkSlope || strength >= Contrast(pixels[k]))
+                    {
+                        if (colors != null) colors[index] = colors[k];
+                        return true;
+                    }
+                    if (lineArt && (pixels[k] >>> 24) < 128)
+                    {
+                        softNeighbor = true;
+                        if (colors != null) colors[index] = colors[k];
+                    }
                 }
             // A tiny opacity dip at a pinched corner can otherwise leave a
             // bright speck. Keep the descending edge next to open space intact.
