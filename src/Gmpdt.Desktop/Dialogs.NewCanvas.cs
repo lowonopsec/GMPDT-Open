@@ -12,7 +12,7 @@ using SD = System.Drawing;
 namespace PaintClone;
 
 internal readonly record struct NewCanvasOptions(int Width, int Height, SD.Color Background,
-    int? Dpi, bool OpenExisting = false);
+    int? Dpi, bool OpenExisting = false, bool Illustration = false);
 
 internal sealed record NewCanvasPreset(string Group, string Name, int Width, int Height, bool Paper = false)
 {
@@ -52,7 +52,7 @@ internal static partial class Dialogs
 {
     public static async Task<NewCanvasOptions?> NewImage(Window owner)
     {
-        var window = Shell("New Image", 592, 433);
+        var window = Shell("New Image", 592, 467);
         window.CanResize = true;
         window.MinWidth = 490;
         window.MinHeight = 340;
@@ -85,6 +85,10 @@ internal static partial class Dialogs
         fields.Children.Add(swap);
         fields.Children.Add(Field("Background", background));
         fields.Children.Add(color);
+        var illustration = new ComboBox { Name = "NewIllustrationLayers", ItemsSource = new[] { "Single layer", "Illustration (8 layers)" }, SelectedIndex = 0 };
+        AutomationProperties.SetName(illustration, "Starting layers");
+        ToolTip.SetTip(illustration, "Start on a faint sketch. Includes a coloring folder, clipped shadows, line art and lights.");
+        fields.Children.Add(Field("Layers", illustration));
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,145"), ColumnSpacing = 18 };
         Grid.SetColumn(sample, 1);
         body.Children.Add(fields);
@@ -126,6 +130,10 @@ internal static partial class Dialogs
                 (Print() ? $"\n{width / (double)Dpi() * 2.54:0.##} × {height / (double)Dpi() * 2.54:0.##} cm at {Dpi()} DPI" : "") +
                 (fill.A == 0 ? "\nTransparent" : "");
             color.IsVisible = background.SelectedIndex == 3;
+            ok.IsEnabled = illustration.SelectedIndex == 0 || IllustrationLayers.Fits(width, height);
+            if (!ok.IsEnabled) hint.Text += "\nReduce the canvas to 6 MP or less to save all 8 layers.";
+            else if (illustration.SelectedIndex == 1 && (long)width * height * 8 > RecoveryStore.MaxLayerPixels)
+                hint.Text += "\nToo large for recovery copies. Save regularly as .gmpdt.";
         }
         void ApplyPreset()
         {
@@ -160,7 +168,9 @@ internal static partial class Dialogs
                 Refresh();
             }
         };
-        ok.Click += (_, _) => { result = new(Width(), Height(), Background(), Print() ? Dpi() : null); window.Close(); };
+        illustration.SelectionChanged += (_, _) => Refresh();
+        ok.Click += (_, _) => { result = new(Width(), Height(), Background(), Print() ? Dpi() : null,
+            Illustration: illustration.SelectedIndex == 1); window.Close(); };
         import.Click += (_, _) => { result = new(0, 0, default, null, OpenExisting: true); window.Close(); };
         cancel.Click += (_, _) => window.Close();
         SetGroup();

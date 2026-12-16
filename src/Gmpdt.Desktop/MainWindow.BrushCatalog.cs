@@ -52,11 +52,14 @@ namespace PaintClone
 
         private static BrushFavorite FavoriteFor(BrushPreset preset) => new(preset.Name, !IsBuiltInBrush(preset));
 
-        private BrushPreset[] FavoriteBrushPresets()
+        private readonly List<BrushFavorite> recentBrushes = new();
+        private BrushPreset[] FavoriteBrushPresets() => ResolveBrushes(ReadBrushFavorites());
+
+        private BrushPreset[] ResolveBrushes(IEnumerable<BrushFavorite> entries)
         {
             var custom = CustomBrushPresets;
             var builtins = BrushPreset.Builtins.Concat(BuiltInBrushFamilies.All).ToArray();
-            return ReadBrushFavorites().Select(favorite => (favorite.Custom ? custom : builtins)
+            return entries.Select(favorite => (favorite.Custom ? custom : builtins)
                 .FirstOrDefault(item => StringComparer.OrdinalIgnoreCase.Equals(favorite.Name, item.Name)))
                 .OfType<BrushPreset>().ToArray();
         }
@@ -274,6 +277,16 @@ namespace PaintClone
             var duplicate = CatalogAction("Duplicate selected brush", () => { if (selected != null) DuplicateBrush(selected); });
             duplicate.IsEnabled = selected != null;
             menu.Items.Add(duplicate);
+            var recent = new MenuItem { Header = "Recent brushes" };
+            foreach (var preset in ResolveBrushes(recentBrushes))
+                recent.Items.Add(CatalogAction(preset.Name, () =>
+                {
+                    SelectTool((int)PaintTool.Brush);
+                    SelectCustomBrushPreset(preset);
+                    RevealSelectedBrush(preset);
+                }));
+            recent.IsEnabled = recent.Items.Count > 0;
+            menu.Items.Add(recent);
             var delete = CatalogAction("Delete custom brush…", async () =>
             {
                 if (custom && await Dialogs.Confirm(this, "Delete custom brush?", $"Permanently remove “{selected.Name}” from this brush library?"))
@@ -301,6 +314,10 @@ namespace PaintClone
             menu.Items.Add(new Separator());
             menu.Items.Add(CatalogAction("Export GMPDT brush pack…", () => PickBrushPack(save: true)));
             menu.Items.Add(CatalogAction("Import GMPDT brush pack…", () => PickBrushPack(save: false)));
+            var share = CatalogAction("Share selected brush as QR…", () => ShowBrushQrAsync(selected));
+            share.IsEnabled = selected != null;
+            menu.Items.Add(share);
+            menu.Items.Add(CatalogAction("Import brush code…", ImportBrushCodeAsync));
             return menu;
         }
 

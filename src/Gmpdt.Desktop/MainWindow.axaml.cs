@@ -572,6 +572,10 @@ namespace PaintClone
 
         private void OnBrushPresetSelected(BrushPreset preset)
         {
+            var recent = FavoriteFor(preset);
+            recentBrushes.RemoveAll(recent.Matches);
+            recentBrushes.Insert(0, recent);
+            if (recentBrushes.Count > 12) recentBrushes.RemoveAt(12);
             if (tool != PaintTool.Brush) return;
             if (preset.DefaultHardness >= 0) brushHardness = preset.DefaultHardness;
             if (preset.DefaultSize >= 0.25f)
@@ -1752,7 +1756,9 @@ namespace PaintClone
             if (target.OpenExisting) { await OpenAsync(); return; }
             try
             {
-                var document = new Document(target.Width, target.Height, target.Background);
+                var document = target.Illustration
+                    ? IllustrationLayers.Create(target.Width, target.Height, target.Background)
+                    : new Document(target.Width, target.Height, target.Background);
                 if (target.Dpi is { } dpi)
                 {
                     var guides = placedDrawingGuides.GetValue(document, static _ => new CanvasDrawingGuides());

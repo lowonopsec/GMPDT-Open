@@ -121,6 +121,18 @@ public class PaletteTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void AppendingShadingColorsKeepsExistingSwatchesAndShowsTheNewRamp()
+    {
+        using var s = new Session(root);
+        var original = s.Window.PaletteSwatches.ToArray();
+        s.Preset("Append shading and harmony colors").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal(original, s.Window.PaletteSwatches.Take(original.Length));
+        Assert.Equal(original.Length + 12, s.Window.PaletteSwatches.Count);
+        Assert.Equal(1, s.Window.PalettePage);
+        Assert.Equal("Base", s.Window.PaletteSwatches[original.Length + 3].Name);
+    }
+
+    [AvaloniaFact]
     public void ShadePickerAndPaletteShareThePrimaryColor()
     {
         using var session = new Session(root);

@@ -79,6 +79,13 @@ public sealed class BrushCatalogTests
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(new[] { custom.Name, "Watercolor" }, BrushRows(list));
                 Assert.True(string.IsNullOrEmpty(search.Text));
+                var recent = window.CreateBrushCatalogMenu().Items.OfType<MenuItem>()
+                    .Single(item => Equals(item.Header,"Recent brushes")).Items.OfType<MenuItem>().ToArray();
+                Assert.Equal("Watercolor",recent[0].Header);
+                Assert.Equal(custom.Name,recent[1].Header);
+                recent[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.Equal(custom.Name,window.CurrentBrush.Name);
+                Assert.Equal(33m,size.Value);
                 Assert.Equal(history, document.HI);
             });
 

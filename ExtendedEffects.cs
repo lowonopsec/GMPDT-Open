@@ -12,6 +12,9 @@ namespace PaintClone
 
         static IEnumerable<Effect> ExtendedEffects()
         {
+#if GMPDT_UNIFIED
+            foreach (var effect in IllustrationTools()) yield return effect;
+#endif
             yield return new Effect
             {
                 Name = "Morphological Anti-alias", Cat = "Artistic",

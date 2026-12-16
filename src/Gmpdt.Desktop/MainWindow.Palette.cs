@@ -285,6 +285,7 @@ namespace PaintClone
             items.Add(imported);
 
             items.Add(new Separator());
+            items.Add(CreateActionItem("Append shading and harmony colors", AppendShadingColors));
             items.Add(CreateActionItem("Import palette…", () => ImportPaletteAsync(append: false)));
             items.Add(CreateActionItem("Append swatches…", () => ImportPaletteAsync(append: true)));
             items.Add(CreateActionItem("Export palette…", ExportPaletteAsync));
@@ -358,6 +359,20 @@ namespace PaintClone
             palettePage = 0;
             RefreshPalettePage();
             SyncPaletteChooserChecks();
+        }
+
+        private async System.Threading.Tasks.Task AppendShadingColors()
+        {
+            var ramp = PaletteFiles.IllustrationRamp(primary);
+            int start = paletteColors.Count;
+            if (start + ramp.Length > PaletteFiles.MaxColors)
+            {
+                await Dialogs.Info(this, "Palette full", "Choose a palette with room for 12 more colors.");
+                return;
+            }
+            SetPalette(paletteName, ramp, append: true, null);
+            palettePage = start / PalettePageSize;
+            RefreshPalettePage();
         }
 
         private void ChangePage(int delta)

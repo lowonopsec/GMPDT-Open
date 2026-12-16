@@ -241,6 +241,27 @@ namespace PaintClone
         private static Color Rgb(double r, double g, double b, double a = 1) => Color.FromArgb(Byte(a), Byte(r), Byte(g), Byte(b));
         private static Color Cmyk(double c, double m, double y, double k) => Rgb((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k));
 
+        internal static Swatch[] IllustrationRamp(Color color)
+        {
+            double max = Math.Max(color.R, Math.Max(color.G, color.B));
+            double min = Math.Min(color.R, Math.Min(color.G, color.B));
+            double s = max == 0 ? 0 : 1 - min/max, v = max/255, h = color.GetHue()/360d;
+            Swatch Shade(string name, double angle, double saturation, double value) =>
+                new(Hsv(h+angle/360, Math.Clamp(saturation,0,1), Math.Clamp(value,0,1)), name);
+            return new[]
+            {
+                Shade("Deep shadow", -22, s*1.3, v*.45),
+                Shade("Shadow", -12, s*1.15, v*.68),
+                Shade("Half tone", -5, s*1.05, v*.86),
+                new Swatch(Color.FromArgb(color.R,color.G,color.B), "Base"),
+                Shade("Light", 6, s*.74, v+(1-v)*.45),
+                Shade("Highlight", 12, s*.32, v+(1-v)*.86),
+                Shade("Analogous left", -30, s, v), Shade("Analogous right", 30, s, v),
+                Shade("Triad left", -120, s, v), Shade("Triad right", 120, s, v),
+                Shade("Complement", 180, s, v), Shade("Reflected light", 180, s*.48, .65+.35*v)
+            };
+        }
+
         private static Color Hsv(double h, double s, double v, double a = 1)
         {
             h = (h - Math.Floor(h)) * 6;
