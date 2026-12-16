@@ -134,6 +134,9 @@ public sealed partial class MainWindow
             case "add-layer": OnAddLayer(this, null); break;
             case "duplicate-layer": OnDuplicateLayer(this, null); break;
             case "merge-layer": OnMergeDown(this, null); break;
+            case "quick-eraser": ToggleQuickEraser(); break;
+            case "transparent-ink": ToggleTransparentInk(); break;
+            case "tool-wheel": _ = ShowToolWheelAsync(); break;
             case "brush": SelectTool((int)PaintTool.Brush); break;
             case "eraser": SelectTool((int)PaintTool.Eraser); break;
             case "pencil": SelectTool((int)PaintTool.Pencil); break;

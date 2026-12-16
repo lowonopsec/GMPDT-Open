@@ -179,6 +179,136 @@ public class UiTests
     }
 
     [AvaloniaFact]
+    public void Artist_Panels_Select_Hidden_Refs_Without_Changing_Visibility_And_Link_The_Toolbar()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var doc = s.View.Document;
+        doc.Active.Settings = new LayerSettings(FloodReference: true);
+        doc.Active.Name = "Ink";
+        doc.Active.Visible = false;
+        doc.AddLayer();
+        var history = doc.HI;
+        void Open(string name) => window.FindControl<MenuItem>(name).RaiseEvent(
+            new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Open("LayerFinder");
+        var dialog = OpenDialog(window,"Find Layer");
+        var controls = dialog.GetVisualDescendants().ToArray();
+        controls.OfType<TextBox>().Single(box => AutomationProperties.GetName(box) == "Search layers").Text = "ink";
+        controls.OfType<ComboBox>().Single(box => AutomationProperties.GetName(box) == "Filter layers").SelectedItem = "Reference";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1,controls.OfType<ListBox>().Single(list => list.GetType() == typeof(ListBox)).ItemCount);
+        ClickDialogButton(dialog,"Select layer");
+        Assert.Equal("Ink",doc.Active.Name);
+        Assert.False(doc.Active.Visible);
+        Open("LayerFinder");
+        ClickDialogButton(OpenDialog(window,"Find Layer"),"Cancel");
+        Assert.Equal("Ink",doc.Active.Name);
+
+        Open("FloatBrushControls");
+        var floating = OpenDialog(window,"Brush Controls");
+        var tracks = floating.GetVisualDescendants().OfType<Slider>().ToArray();
+        Assert.Equal(2,tracks.Length);
+        tracks[1].SetCurrentValue(Slider.ValueProperty,42d);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(42,window.FindControl<Slider>("OpacitySlider").Value);
+        window.FindControl<NumericUpDown>("BrushSize").Value = 33m;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(window.FindControl<Slider>("BrushSizeSlider").Value,tracks[0].Value);
+        floating.Close();
+        Assert.Equal(history,doc.HI);
+    }
+
+    [AvaloniaFact]
+    public void Oriented_Canvas_Maps_Pencil_And_Resets_Without_Editing_The_Image()
+    {
+        using var s = new Session();
+        var view = s.View;
+        var window = s.Window;
+        void Orient(string command)
+        {
+            window.FindControl<MenuItem>(command).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            using var frame = window.CaptureRenderedFrame();
+        }
+        window.KeyPressQwerty(PhysicalKey.P, RawInputModifiers.None);
+        using (window.CaptureRenderedFrame()) { }
+        var size = view.Bounds.Size;
+        view.RestoreViewport((1, size.Width/2-400, size.Height/2-300));
+        var original = ToWindow(view,window,430.5f,310.5f);
+        Orient("MirrorCanvasView");
+        var mirrored = ToWindow(view,window,430.5f,310.5f);
+        Assert.True(mirrored.X < original.X, $"Original {original}, mirrored {mirrored}, transform {view.RenderTransform}, size {size}");
+        Orient("TurnViewRight");
+        Assert.Equal(size.Width,view.Bounds.Height,1);
+        Assert.Equal(size.Height,view.Bounds.Width,1);
+        Assert.Single(view.Document.Hist);
+        var point = ToWindow(view,window,430.5f,310.5f);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Orient("ResetCanvasView");
+        Assert.Equal(original, ToWindow(view,window,430.5f,310.5f));
+        Assert.Equal(2,view.Document.Hist.Count);
+        Assert.Equal(System.Drawing.Color.Black.ToArgb(),PixelAt(view,430,310));
+    }
+
+    [AvaloniaFact]
+    public void New_Canvas_Illustration_Uses_One_Undo_Base_And_Honors_The_Storage_Limit()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        window.KeyPressQwerty(PhysicalKey.N, RawInputModifiers.Control);
+        var dialog = OpenDialog(window, "New Image");
+        var controls = dialog.GetVisualDescendants().ToArray();
+        var template = controls.OfType<ComboBox>().Single(c => c.Name == "NewIllustrationLayers");
+        var ok = controls.OfType<Button>().Single(b => Equals(b.Content, "OK"));
+        Assert.Equal("Single layer", template.SelectedItem);
+        template.SelectedItem = "Illustration (8 layers)";
+        Assert.Equal(1, template.SelectedIndex);
+        controls.OfType<ComboBox>().Single(c => c.Name == "NewCanvasPreset").SelectedIndex = 2;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+            label => label.Text?.Contains("Too large for recovery copies") == true);
+        controls.OfType<NumericUpDown>().Single(c => c.Name == "NewCanvasHeight").Value = 600;
+        var width = controls.OfType<NumericUpDown>().Single(c => c.Name == "NewCanvasWidth");
+        width.Value = 16000;
+        Assert.False(ok.IsEnabled);
+        width.Value = 800;
+        ClickDialogButton(dialog, "OK");
+        var doc = s.View.Document;
+        Assert.Single(doc.Hist);
+        Assert.Equal(8, doc.Layers.Count);
+        Assert.Equal("Sketch", doc.Active.Name);
+        Assert.True(doc.Layers[5].Settings.FloodReference);
+        Assert.False(doc.Dirty);
+    }
+
+    [AvaloniaFact]
+    public void Brush_Transparent_Ink_Paints_Alpha_And_Quick_Eraser_Restores_The_Brush()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        window.ApplyEditorShortcuts(new());
+        var toggle = window.FindControl<ToggleButton>("TransparentInk");
+        window.KeyPressQwerty(PhysicalKey.X, RawInputModifiers.None);
+        Assert.True(toggle.IsChecked);
+        window.FindControl<NumericUpDown>("BrushSize").Value = 14;
+        var point = ToWindow(s.View, window, 400, 300);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Assert.True((PixelAt(s.View,400,300) >>> 24) < 255);
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(-1, PixelAt(s.View,400,300));
+        ClickControl(window,toggle);
+        Assert.False(toggle.IsChecked);
+        window.KeyPressQwerty(PhysicalKey.Q, RawInputModifiers.None);
+        Assert.False(toggle.IsVisible);
+        window.KeyPressQwerty(PhysicalKey.Q, RawInputModifiers.None);
+        Assert.True(toggle.IsVisible);
+        Assert.Equal(14, window.FindControl<NumericUpDown>("BrushSize").Value);
+    }
+
+    [AvaloniaFact]
     public void New_Canvas_Print_Preset_Uses_Dpi_And_Orientation_And_Creates_One_Snapshot()
     {
         using var s = new Session();

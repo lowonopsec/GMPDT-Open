@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Drawing.Imaging;
 using Avalonia.Controls;
-using Avalonia.Input;
 using SD = System.Drawing;
 
 namespace PaintClone;
@@ -13,7 +12,6 @@ namespace PaintClone;
 public sealed partial class MainWindow
 {
     private AllLayerEraseStroke allLayerErase;
-    private IPointer allLayerErasePointer;
 
     private bool ThroughLayerErasing => this.FindControl<CheckBox>("EraseAllLayers")?.IsChecked == true;
 

@@ -63,6 +63,7 @@ public sealed partial class MainWindow
             view.RestoreViewport((view.Zoom,
                 view.Bounds.Width / 2 - (x + .5) * view.Zoom,
                 view.Bounds.Height / 2 - (y + .5) * view.Zoom));
+            RefreshDraftAfterNavigation();
             UpdateStatus();
             SyncNavigator();
         };

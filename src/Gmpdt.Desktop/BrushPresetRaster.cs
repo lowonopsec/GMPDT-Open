@@ -97,10 +97,12 @@ namespace PaintClone
         private const int MaxTaperSamples = 4096, MaxTaperTiles = 2048;
         private readonly Dictionary<(int, int), Tile> tiles = new();
         private readonly float radius, hardness, spacing, strokeOpacity;
-        private readonly bool aa;
+        private readonly bool aa, eraseInk;
         private readonly int color, secondaryColor;
         private readonly RecolorOptions recolor;
         private readonly Action<SD.Rectangle> touch;
+        private readonly SelectedStroke deferredSelection;
+        private readonly byte[] liveSelection;
         private readonly PenPressureSettings pressure;
         private readonly AutomationOptions automation;
         private readonly int recolorTolerance;
@@ -128,10 +130,15 @@ namespace PaintClone
             SD.Color primary, SD.Color secondary, double diameter, double hardnessPercent, double opacity, bool antialias,
             RecolorOptions recolor = null, AutomationOptions automation = null, PenPressureSettings pressure = default,
             bool usePresetPressure = false, bool allowEndTaper = true, byte[] pigmentSelection = null,
-            Action<SD.Rectangle> touch = null)
+            Action<SD.Rectangle> touch = null, bool eraseInk = false, int postCorrectionPercent = 0,
+            byte[] liveSelection = null, SelectedStroke deferredSelection = null)
         {
             bitmap = target ?? throw new ArgumentNullException(nameof(target));
             this.recolor = recolor;
+            this.eraseInk = eraseInk;
+            this.liveSelection = liveSelection;
+            this.deferredSelection = deferredSelection;
+            postCorrection = Math.Clamp(postCorrectionPercent, 0, 100) / 100f;
             this.touch = touch ?? recolor?.Touch;
             this.automation = automation;
             preset = recolor != null ? BrushPreset.Builtins[0] : preset;
@@ -179,7 +186,7 @@ namespace PaintClone
             usesOutline = advanced is { Outline: > 0 } && preset.Tip == null && !(preset.Materials is { Length: > 0 }) &&
                 recolor == null && automation?.Erase != true;
             speedEnabled = advanced != null && (advanced.SpeedWidth != 0 || advanced.SpeedSpacing != 0 || advanced.SpeedOpacity != 0 || curves?.HasSpeed == true);
-            if (allowEndTaper && advanced is { EndTaper: > 0 })
+            if (allowEndTaper && (advanced is { EndTaper: > 0 } || postCorrection > 0))
                 taperSamples = new List<StrokeReplaySample>();
             this.width = Math.Min(width, target.Width);
             this.height = Math.Min(height, target.Height);
@@ -219,8 +226,9 @@ namespace PaintClone
 
         internal bool UsesSpeed => speedEnabled || scriptProgram != null;
 
-        internal void Add(SD.PointF point, float rawPressure = 1f, float speed = 0)
+        internal void Add(SD.PointF point, float rawPressure = 1f, float speed = 0, PenOrientation orientation = default)
         {
+            BeginOrientation(point, orientation);
             if (passRasters == null) { AddBase(point, rawPressure, speed); return; }
             if (!float.IsFinite(point.X) || !float.IsFinite(point.Y)) return;
             bool first = !started;
@@ -248,7 +256,7 @@ namespace PaintClone
             }
             if (taperSamples != null)
             {
-                RecordStrokeSample(new StrokeReplaySample(point, rawPressure, speed));
+                RecordStrokeSample(new StrokeReplaySample(point, rawPressure, speed, Orientation: pose));
             }
             if (ribbonMaterial != null)
             {
@@ -257,7 +265,7 @@ namespace PaintClone
                 return;
             }
             if (started && tipDirection != null) tipDirection.BeginSegment(last, point, traveled);
-            if (pressure.Enabled || usesRawPressure || UsesSpeed || replayEnd >= 0)
+            if (pressure.Enabled || usesRawPressure || UsesSpeed || replayEnd >= 0 || pose != default || priorPose != default)
             {
                 AddDynamicSample(point, MapInputPressure(rawPressure),
                     float.IsFinite(speed) ? Math.Clamp(speed, 0f, 1f) : 0);
@@ -296,6 +304,8 @@ namespace PaintClone
             if (samples is not { Count: >= 2 } || traveled <= .5f || !Modified || tiles.Count > MaxTaperTiles)
                 return;
 
+            if (advanced is not { EndTaper: > 0 } && samples.Count < 3) return;
+            float length = postCorrection > 0 ? CorrectPath(samples) : traveled;
             foreach (var entry in tiles)
             {
                 int left = entry.Key.Item1 * 64, top = entry.Key.Item2 * 64;
@@ -314,6 +324,7 @@ namespace PaintClone
                     }
                 }
                 finally { bitmap.UnlockBits(data); }
+                if (postCorrection > 0) touch?.Invoke(region);
             }
 
             // Keep Modified true: a live preview was invalidated even if its tapered
@@ -325,7 +336,7 @@ namespace PaintClone
             wetPigment?.Reset();
             tipDirection?.Reset();
             materialCursor = 0;
-            replayEnd = traveled;
+            replayEnd = length;
             started = false; last = default; traveled = 0; remaining = 0; ribbonArc = 0;
             lastPressure = 1; lastSpeed = 0;
             try
@@ -333,7 +344,7 @@ namespace PaintClone
                 foreach (var sample in samples)
                 {
                     if (sample.DwellMilliseconds > 0) ApplyInkDwell(sample.DwellMilliseconds);
-                    else Add(sample.Point, sample.Pressure, sample.Speed);
+                    else Add(sample.Point, sample.Pressure, sample.Speed, sample.Orientation);
                 }
             }
             finally { replayEnd = -1; }
@@ -406,7 +417,8 @@ namespace PaintClone
                 }
                 remaining = d - distance;
             }
-            else if ((sample != lastPressure || speed != lastSpeed) && StationaryMarkGrows(sample, speed))
+            else if (pose.WidthGain > priorPose.WidthGain || pose.Rotation != priorPose.Rotation ||
+                ((sample != lastPressure || speed != lastSpeed) && StationaryMarkGrows(sample, speed)))
             {
                 Stamp(point, 0, traveled, sample, speed);
             }
@@ -467,7 +479,7 @@ namespace PaintClone
                 float tail = Math.Clamp((replayEnd - distance) / length, 0, 1);
                 value *= 1 - advanced.EndTaper * (1 - tail * tail * (3 - 2 * tail));
             }
-            return value;
+            return value * (1 + TiltGain(distance));
         }
 
         private void Stamp(SD.PointF p, float heading, float distance, float sample = 1f, float speed = 0)
@@ -486,7 +498,7 @@ namespace PaintClone
             }
             float rotation = (preset.Rotation + (2 * random.NextSingle() - 1) * preset.RotationJitter) * MathF.PI / 180;
             if (preset.FollowStroke) rotation += tipDirection?.At(distance, heading) ?? heading;
-            rotation += script.Angle * MathF.PI / 180;
+            rotation += (script.Angle + TipRotation(distance)) * MathF.PI / 180;
             BrushMaterial material = null;
             if (renderMaterials is { Length: > 0 } materials)
                 material = materials[preset.MaterialOrder == BrushMaterialOrder.SeededRandom
@@ -566,6 +578,7 @@ namespace PaintClone
 
             var region = new SD.Rectangle(x0, y0, x1 - x0, y1 - y0);
             bool changed = false;
+            deferredSelection?.Capture(region);
             var data = bitmap.LockBits(region, Imaging.ImageLockMode.ReadWrite, Imaging.PixelFormat.Format32bppArgb);
             float dx = b.X - a.X, dy = b.Y - a.Y, len = dx * dx + dy * dy;
             try
@@ -598,6 +611,8 @@ namespace PaintClone
                             if (d >= pixelReach * pixelReach) continue;
                             pixelFade = Math.Max(1f, (1 - hardness) * pixelRadius + .5f);
                         }
+                        int selected = liveSelection?[y * width + x] ?? 255;
+                        if (selected == 0) continue;
                         int selection = 255;
                         if ((recolor?.Selection ?? automation?.Selection) is { } mask)
                         {
@@ -759,11 +774,12 @@ namespace PaintClone
                             float alphaScale = strokeOpacity * preset.Opacity *
                                 (automation == null ? 1f : (color >>> 24) / 255f);
                             int alpha = (int)((painted >>> 24) * alphaScale + .5f);
-                            result = Px.Over(original, (painted & 0xFFFFFF) | (alpha << 24));
+                            result = eraseInk ? EraseCoverage(original, alpha) :
+                                Px.Over(original, (painted & 0xFFFFFF) | (alpha << 24));
                         }
                         else
                         {
-                            result = recolor == null ? Px.Over(original, (source & 0xFFFFFF) | (coverage << 24))
+                            result = eraseInk ? EraseCoverage(original, coverage) : recolor == null ? Px.Over(original, (source & 0xFFFFFF) | (coverage << 24))
                                 : Px.Lerp(original, (original & unchecked((int)0xFF000000)) | (source & 0xFFFFFF), coverage);
                             if (automation?.Erase == true)
                                 result = (original & 0xFFFFFF) | (((original >>> 24) * (255 - coverage) / 255) << 24);
@@ -771,6 +787,9 @@ namespace PaintClone
                                 result = Px.Over(original, (source & 0xFFFFFF) | (((source >>> 24) * coverage / 255) << 24));
                         }
                         if (automation?.AlphaLock == true) result = Px.WithOriginalAlpha(original, result);
+                        // Always interpolate from the original pixel so overlapping dabs
+                        // cannot accumulate beyond a feathered selection.
+                        if (selected < 255) result = Px.Lerp(original, result, selected);
                         if (row[col] == result) continue;
                         row[col] = result;
                         changed = true;
@@ -783,6 +802,14 @@ namespace PaintClone
                 Modified = true;
                 touch?.Invoke(region);
             }
+        }
+
+        // Erase against the pre-stroke alpha. Overlapping dabs use the same
+        // coverage, flow and opacity rules as a colored stroke.
+        private static int EraseCoverage(int original, int coverage)
+        {
+            int alpha = ((original >>> 24) * (255 - coverage) + 127) / 255;
+            return (original & 0xFFFFFF) | (alpha << 24);
         }
 
         private int ComposeBrushPasses(int[][] components, int index)

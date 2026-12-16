@@ -95,6 +95,74 @@ public sealed class PenPressureTests
         Assert.NotEqual(White, s.Sample(475, 307));
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PencilAndEraserRejectOtherPointersAndPaintTheReleaseSegment(bool erase)
+    {
+        using var s = new Session(PenPressureSettings.Default);
+        using var pen = new Pointer(Pointer.GetNextFreeId(), PointerType.Pen, isPrimary: true);
+        using var other = new Pointer(Pointer.GetNextFreeId(), PointerType.Touch, isPrimary: false);
+        s.Window.KeyPressQwerty(erase ? PhysicalKey.E : PhysicalKey.P, RawInputModifiers.None);
+        int before = s.Document.HI;
+        s.Press(pen, 300, 300, 1);
+        Assert.Same(s.View, pen.Captured);
+        s.Move(other, 300, 390, 1);
+        s.Press(other, 320, 390, 1);
+        s.Release(other, 320, 390, 0);
+        Assert.Equal(before, s.Document.HI);
+        Assert.Equal(White, s.Sample(300, 380));
+        Assert.Equal(White, s.Sample(320, 390));
+        s.Release(pen, 400, 300, 0);
+        Assert.Null(pen.Captured);
+        Assert.Equal(before + 1, s.Document.HI);
+        Assert.Equal(erase ? "Eraser" : "Pencil", s.Document.Hist[s.Document.HI].Name);
+        Assert.NotEqual(White, s.Sample(350, 300));
+        Assert.NotEqual(White, s.Sample(399, 300));
+        s.Document.Undo();
+        Assert.Equal(White, s.Sample(350, 300));
+    }
+
+    [AvaloniaFact]
+    public void SwitchingAwayFromEraserFinishesTheStrokeAndRestoresBrushSize()
+    {
+        using var s = new Session(PenPressureSettings.Default);
+        using var pen = new Pointer(Pointer.GetNextFreeId(), PointerType.Pen, isPrimary: true);
+        var size = s.Window.FindControl<NumericUpDown>("BrushSize");
+        size.Value = 6;
+        s.Window.KeyPressQwerty(PhysicalKey.E, RawInputModifiers.None);
+        size.Value = 32;
+        s.Press(pen, 300, 300, 1);
+        s.Window.KeyPressQwerty(PhysicalKey.B, RawInputModifiers.None);
+        Assert.Equal(6m, size.Value);
+        Assert.Null(pen.Captured);
+        s.Move(pen, 450, 300, 1);
+        s.Release(pen, 450, 300, 0);
+        Assert.Equal("Eraser", s.Document.Hist[s.Document.HI].Name);
+        Assert.Equal(0, s.Sample(300, 300) >>> 24);
+        Assert.Equal(White, s.Sample(400, 300));
+        s.Window.KeyPressQwerty(PhysicalKey.E, RawInputModifiers.None);
+        Assert.Equal(32m, size.Value);
+    }
+
+    [AvaloniaFact]
+    public void TransparentPaintbrushUsesPenWidthAndUndo()
+    {
+        using var s = new Session(PenPressureSettings.Default);
+        using var pen = new Pointer(Pointer.GetNextFreeId(), PointerType.Pen, isPrimary: true);
+        typeof(MainWindow).GetField("transparentInk", Private)!.SetValue(s.Window, true);
+        s.Press(pen, 300, 300, .25f);
+        s.Move(pen, 340, 300, .25f);
+        s.Move(pen, 410, 300, 1);
+        s.Release(pen, 460, 300, 0);
+        Assert.Equal(0, s.Sample(320, 300) >>> 24);
+        Assert.Equal(White, s.Sample(320, 307));
+        Assert.NotEqual(White, s.Sample(430, 307));
+        Assert.Equal("Eraser", s.Document.Hist[s.Document.HI].Name);
+        s.Document.Undo();
+        Assert.Equal(White, s.Sample(320, 300));
+    }
+
     [AvaloniaFact]
     public void Deselect_During_Pen_Stroke_Clips_Using_The_Starting_Selection()
     {
@@ -120,6 +188,37 @@ public sealed class PenPressureTests
         Assert.NotEqual(White, s.Sample(350, 300));
         s.Document.Undo();
         Assert.Equal(White, s.Sample(350, 300));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(PhysicalKey.B)]
+    [InlineData(PhysicalKey.E)]
+    [InlineData(PhysicalKey.P)]
+    public void FeatheredSelectionClipsOnceAcrossTileEdgesAndUndoes(PhysicalKey key)
+    {
+        using var s = new Session(PenPressureSettings.Default);
+        using var pen = new Pointer(Pointer.GetNextFreeId(), PointerType.Pen, isPrimary: true);
+        s.Window.KeyPressQwerty(key, RawInputModifiers.None);
+        var mask = new byte[s.Document.W * s.Document.H];
+        mask[300 * s.Document.W + 319] = 128;
+        mask[300 * s.Document.W + 320] = 255;
+        s.Document.SetSelection(mask, SelMode.Replace);
+        s.Document.Commit("Select", pixels: false, selectionOnly: true);
+        int history = s.Document.HI;
+        s.Press(pen, 300, 300, 1);
+        s.Move(pen, 350, 300, 1);
+        if (key == PhysicalKey.B) Assert.Equal(White, s.Sample(328, 300));
+        s.Move(pen, 300, 300, 1);
+        s.Release(pen, 350, 300, 0);
+        Assert.Equal(history + 1, s.Document.HI);
+        Assert.Equal(White, s.Sample(318, 300));
+        Assert.Equal(White, s.Sample(321, 300));
+        int channel = key == PhysicalKey.E ? 24 : 0;
+        Assert.InRange((s.Sample(319, 300) >>> channel) & 255, 126, 128);
+        Assert.Equal(0, (s.Sample(320, 300) >>> channel) & 255);
+        s.Document.Undo();
+        Assert.Equal(White, s.Sample(319, 300));
+        Assert.Equal(White, s.Sample(320, 300));
     }
 
     [AvaloniaFact]
@@ -250,9 +349,11 @@ public sealed class PenPressureTests
         Assert.Equal(PenPressureSettings.Default, PenPressureSettings.Load(path));
         try
         {
-            var options = new PenPressureSettings(false, true, 2);
+            var options = new PenPressureSettings(false, true, 2, TiltWidth: true, RotateTip: true, PostCorrection: 70);
             options.Save(path);
             Assert.Equal(options, PenPressureSettings.Load(path));
+            File.WriteAllText(path, """{"Version":1,"Size":false,"Opacity":true,"Curve":2}""");
+            Assert.Equal(new PenPressureSettings(false, true, 2), PenPressureSettings.Load(path));
             File.WriteAllText(path, """{"Version":1,"Size":true,"Opacity":true,"Curve":99}""");
             Assert.Equal(PenPressureSettings.Default, PenPressureSettings.Load(path));
             File.WriteAllText(path, new string(' ', 1025));

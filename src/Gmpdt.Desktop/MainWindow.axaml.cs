@@ -54,24 +54,28 @@ namespace PaintClone
         private SColor primary = SColor.Black;
         private SColor secondary = SColor.White;
         private double brushSize = 4;
+        private decimal? eraserSize, sizeBeforeEraser;
         private bool syncingBrushSizeSlider;
         private double opacity = 1;
         private bool syncing;
         private float? layerOpacityBeforeEdit;
 
         private bool painting;
+        private IPointer strokeOwner;
+        private PointerUpdateKind strokeRelease;
+        private PaintTool strokeTool;
+        private bool strokeErases;
         private SD.Graphics strokeGraphics;
         private SD.PointF lastPaint;
         private SD.PointF brushFiltered;
         private SColor strokeColor = SColor.Black;
-        private int[] strokeOriginal;
-        private byte[] strokeSelection;
+        private SelectedStroke deferredSelection;
         private Document strokeDocument;
         private Layer strokeLayer;
         private SD.Bitmap strokeBitmap;
         private BrushPresetRaster brushRaster;
         private BrushDwellTimer brushDwell;
-        private long brushRateTime;
+        private ulong brushRateTime;
         private SD.PointF brushRatePoint;
         private float brushRate;
         private DrawingRulerStroke strokeRuler;
@@ -150,13 +154,13 @@ namespace PaintClone
             InitializeCompactInkLayers();
             view.PointerCaptureLost += (_, capture) =>
             {
+                if (ReleaseNavigationTouch(capture.Pointer)) return;
                 if (ReferenceEquals(brushSizeDragPointer, capture.Pointer))
                 {
                     brushSizeDragPointer = null;
                     return;
                 }
-                if (penStrokePointer != null && capture.Pointer != penStrokePointer ||
-                    allLayerErasePointer != null && capture.Pointer != allLayerErasePointer) return;
+                if (strokeOwner != null && capture.Pointer != strokeOwner) return;
                 CancelVectorInk(capture.Pointer);
                 CancelAreaPainting(capture.Pointer);
                 ReleaseTextPointerCapture();
@@ -166,14 +170,8 @@ namespace PaintClone
                 ReleaseShape();
                 EndInteractions();
             };
-            view.SizeChanged += (_, _) =>
-            {
-                if (placement != null) RefreshPlacementPreview();
-                else if (selectionTransform != null) RefreshSelectionTransformPreview();
-                else if (HasTextDraft) RefreshTextDraft();
-                else if (HasWarp) RefreshWarpPreview();
-                else CancelCanvasDraft();
-            };
+            view.SizeChanged += (_, _) => RefreshDraftAfterNavigation();
+            view.FitCompleted += RefreshDraftAfterNavigation;
 
             var layerOpacity = this.FindControl<Slider>("LayerOpacity");
             layerOpacity.AddHandler(PointerReleasedEvent, (_, _) => CommitLayerOpacity(), RoutingStrategies.Bubble, handledEventsToo: true);
@@ -186,6 +184,7 @@ namespace PaintClone
             }, RoutingStrategies.Bubble, handledEventsToo: true);
 
             InitializeCustomShortcuts();
+            InstallArtistWorkspace();
             AddHandler(KeyDownEvent, OnDocumentCycleKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
             KeyDown += OnWindowKeyDown;
             KeyUp += OnWindowKeyUp;
@@ -197,7 +196,7 @@ namespace PaintClone
             };
             Deactivated += (_, _) =>
             {
-                if (allLayerErase != null) FinishStroke();
+                if (painting) FinishStroke();
                 CancelAreaPainting();
             };
             Closing += OnEditorClosing;
@@ -263,7 +262,7 @@ namespace PaintClone
             HideBrushSizePreview();
             EndBrushSizeDrag();
             CancelVectorInk();
-            if (allLayerErase != null) FinishStroke();
+            if (painting) FinishStroke();
             EndMaskStroke(false);
             CancelDrawingGuidePlacement();
             CancelCanvasDraft();
@@ -410,7 +409,7 @@ namespace PaintClone
 
         private void UpdateBrushSize()
         {
-            view.BrushRadius = brushSize / 2;
+            view.BrushRadius = tool == PaintTool.Pencil ? .5 : brushSize / 2;
             view.RefreshCursor();
         }
 
@@ -429,15 +428,29 @@ namespace PaintClone
             {
                 EndBrushSizeDrag();
                 CancelVectorInk();
-                if (allLayerErase != null) FinishStroke();
+                if (painting) FinishStroke();
                 CancelAreaPainting();
                 FinishRetouch();
                 FinishRecolor();
                 FinishCloneStamp();
                 CancelSelectionGesture();
                 FinishCanvasDraft();
+                // Keep the familiar first-use size. A broad eraser should never
+                // replace the diameter of a fine inking pen when switching back.
+                var size = this.FindControl<NumericUpDown>("BrushSize");
+                if (ToolValues[index] == PaintTool.Eraser)
+                {
+                    sizeBeforeEraser = size.Value;
+                    if (eraserSize.HasValue) size.Value = eraserSize;
+                }
+                else if (tool == PaintTool.Eraser)
+                {
+                    eraserSize = size.Value;
+                    if (sizeBeforeEraser.HasValue) size.Value = sizeBeforeEraser;
+                }
             }
             tool = ToolValues[index];
+            this.FindControl<ToggleButton>("TransparentInk").IsVisible = tool == PaintTool.Brush;
             this.FindControl<TextBlock>("CurrentTool").Text = ToolNames[index];
             this.FindControl<SkinGlyph>("CurrentToolIcon").Source = workspaceIcons[ToolNames[index]];
             bool hasAntialias = HasWidthOptions || tool is PaintTool.LassoFill or PaintTool.LassoEraser;
@@ -470,7 +483,7 @@ namespace PaintClone
             SyncBrushDrawerVisibility();
             UpdateIllustrationBrushControlsVisibility();
             view.ShowBrushCursor = IsRetouchTool || tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Pencil or PaintTool.PaintBucket or PaintTool.SelectionBrush or PaintTool.CloneStamp or PaintTool.Recolor;
-            view.RefreshCursor();
+            UpdateBrushSize();
             UpdateStatus();
             if (IsVisible) view.Focus();
         }
@@ -608,14 +621,13 @@ namespace PaintClone
         // ------------------------------------------------------------ pointer input
         private void OnViewPointerPressed(object sender, PointerPressedEventArgs e)
         {
-            if (doc == null || penStrokePointer != null || allLayerErasePointer != null || vectorInkDraft != null || brushSizeDragPointer != null) return;
+            if (doc == null || painting || vectorInkDraft != null || brushSizeDragPointer != null) return;
             var point = e.GetPosition(view);
             var properties = e.GetCurrentPoint(view).Properties;
             if (tool != PaintTool.Zoom || properties.IsMiddleButtonPressed || spaceDown)
                 view.StopZoomAnimation();
             if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed) || tool == PaintTool.Pan)
             {
-                if (placement == null && selectionTransform == null && !HasTextDraft && !HasWarp) CancelCanvasDraft();
                 panning = true;
                 panStart = point;
                 panOriginX = view.PanX;
@@ -683,32 +695,18 @@ namespace PaintClone
                     StartSelectionTransform(e, at, rightEdit, pixels: false);
                     break;
                 case PaintTool.Brush:
-                    if (e.Pointer.Type == PointerType.Pen && !painting)
-                    {
-                        penStrokePointer = e.Pointer;
-                        penRawPressure = properties.Pressure;
-                    }
-                    if (!painting)
-                    {
-                        BeginStroke(at);
-                        if (penStrokePointer != null)
-                        {
-                            e.PreventGestureRecognition();
-                            e.Pointer.Capture(view);
-                        }
-                    }
-                    break;
                 case PaintTool.Eraser:
-                    if (ThroughLayerErasing)
-                    {
-                        allLayerErasePointer = e.Pointer;
-                        e.PreventGestureRecognition();
-                        e.Pointer.Capture(view);
-                    }
-                    BeginStroke(at);
-                    break;
                 case PaintTool.Pencil:
+                    strokeOwner = e.Pointer;
+                    strokeRelease = pencilRight ? PointerUpdateKind.RightButtonReleased : PointerUpdateKind.LeftButtonReleased;
+                    strokeErases = tool == PaintTool.Brush && (transparentInk ||
+                        (strokeOwner.Type == PointerType.Pen && (properties.IsEraser || properties.IsInverted)));
+                    if (tool == PaintTool.Brush && strokeOwner.Type == PointerType.Pen)
+                        ReadPenSample(properties);
+                    brushRateTime = e.Timestamp;
                     BeginStroke(at, pencilRight);
+                    e.PreventGestureRecognition();
+                    e.Pointer.Capture(view);
                     break;
                 case PaintTool.PaintBucket:
                     FloodFill(at, rightEdit ? secondary : primary);
@@ -764,6 +762,7 @@ namespace PaintClone
 
         private void OnViewPointerMoved(object sender, PointerEventArgs e)
         {
+            if (strokeOwner != null && e.Pointer != strokeOwner) return;
             var point = e.GetPosition(view);
             view.TrackPointer(point, view.ImageRect.Contains(point));
             UpdateCursorStatus(point);
@@ -815,22 +814,21 @@ namespace PaintClone
             {
                 view.PanX = panOriginX + (point.X - panStart.X);
                 view.PanY = panOriginY + (point.Y - panStart.Y);
-                if (selectionTransform != null) RefreshSelectionTransformPreview();
-                else if (placement != null) RefreshPlacementPreview();
-                else if (HasTextDraft) RefreshTextDraft();
-                else if (HasWarp) RefreshWarpPreview();
+                RefreshDraftAfterNavigation();
+                view.RefreshCursor();
                 e.Handled = true;
                 return;
             }
             if (painting)
             {
-                if (allLayerErasePointer != null && e.Pointer != allLayerErasePointer) return;
-                if (penStrokePointer != null)
-                {
-                    if (e.Pointer != penStrokePointer) return;
+                if (brushRaster != null && strokeOwner?.Type == PointerType.Pen)
                     PaintPenSamples(e);
+                else
+                {
+                    var at = view.ToImageUnclamped(point);
+                    if (brushRaster != null) UpdateBrushRate(at, BrushInterval(e.Timestamp));
+                    PaintTo(at);
                 }
-                else PaintTo(view.ToImageUnclamped(point));
                 e.Handled = true;
                 return;
             }
@@ -875,10 +873,8 @@ namespace PaintClone
                 return;
             }
             if (FinishVectorInk(e)) { e.Handled = true; return; }
-            var strokePointer = penStrokePointer ?? allLayerErasePointer;
-            if (strokePointer != null &&
-                (e.Pointer != strokePointer || e.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonReleased))
-                return;
+            if (strokeOwner != null && (e.Pointer != strokeOwner ||
+                (strokeOwner.Type != PointerType.Touch && e.Properties.PointerUpdateKind != strokeRelease))) return;
             if (ReleaseTextPointer(e) || ReleaseAreaPainting(e) || ReleaseRetouch(e, view.ToImageUnclamped(e.GetPosition(view))) || ReleaseRecolor(e, view.ToImageUnclamped(e.GetPosition(view))))
             {
                 e.Handled = true;
@@ -924,12 +920,20 @@ namespace PaintClone
                 lassoPoints ??= new List<SD.PointF>();
                 if (lassoPoints.Count == 0 || lassoPoints[^1] != final) lassoPoints.Add(final);
             }
-            if (painting && brushRaster != null)
-                AddBrushReleasePoint(view.ToImageUnclamped(e.GetPosition(view)));
-            else if (painting && eraserPassPoints != null && HasCurrentStrokeTarget())
-                PaintRulerEraser(view.ToImageUnclamped(e.GetPosition(view)));
-            else if (allLayerErase != null)
-                PaintEraserSegment(lastPaint, view.ToImageUnclamped(e.GetPosition(view)));
+            if (painting)
+            {
+                var end = view.ToImageUnclamped(e.GetPosition(view));
+                if (brushRaster != null)
+                {
+                    UpdateBrushRate(end, BrushInterval(e.Timestamp));
+                    AddBrushReleasePoint(end);
+                }
+                else if (eraserPassPoints != null && HasCurrentStrokeTarget()) PaintRulerEraser(end);
+                // The last movement may arrive only in the release event. Avoid darkening
+                // a translucent pencil dab if the pointer stayed in the same pixel.
+                else if (strokeTool == PaintTool.Pencil ? PencilPixel(lastPaint) != PencilPixel(end) : lastPaint != end)
+                    PaintTo(end);
+            }
             EndInteractions();
         }
 
@@ -946,7 +950,7 @@ namespace PaintClone
 
         private void OnViewWheel(object sender, PointerWheelEventArgs e)
         {
-            if (doc == null || (HasCanvasDraft && placement == null && selectionTransform == null && !HasTextDraft && !HasWarp)) return;
+            if (doc == null) return;
             var point = e.GetPosition(view);
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
@@ -962,10 +966,7 @@ namespace PaintClone
                 view.StopZoomAnimation();
                 view.PanY += e.Delta.Y * 60;
             }
-            if (selectionTransform != null) RefreshSelectionTransformPreview();
-            else if (placement != null) RefreshPlacementPreview();
-            else if (HasTextDraft) RefreshTextDraft();
-            else if (HasWarp) RefreshWarpPreview();
+            RefreshDraftAfterNavigation();
             view.RefreshCursor();
             UpdateStatus();
             e.Handled = true;
@@ -976,26 +977,32 @@ namespace PaintClone
         {
             HideBrushSizePreview();
             painting = true;
+            strokeTool = tool;
             strokeDocument = doc;
             strokeLayer = doc.Active;
             strokeBitmap = strokeLayer.Bmp;
-            bool eraseAcrossLayers = tool == PaintTool.Eraser && allLayerErasePointer != null;
+            bool eraseAcrossLayers = tool == PaintTool.Eraser && ThroughLayerErasing;
             // Document selection operations replace this buffer instead of mutating it.
-            strokeSelection = eraseAcrossLayers ? null : doc.Mask;
-            strokeOriginal = strokeSelection != null ? Px.Get(strokeLayer.Bmp) : null;
+            byte[] strokeSelection = eraseAcrossLayers ? null : doc.Mask;
             strokeColor = tool == PaintTool.Pencil ? PencilColor(rightButton, primary, secondary) : primary;
             brushFiltered = at;
             if (tool is PaintTool.Brush or PaintTool.Eraser)
                 strokeRuler = CreatePaintGuideStroke(at);
+            if (strokeSelection != null && (tool != PaintTool.Brush || strokeRuler?.Passes > 1 ||
+                brushPreset.Advanced?.WetPigment != null))
+                deferredSelection = new SelectedStroke(strokeBitmap, strokeSelection);
             if (tool == PaintTool.Brush)
             {
+                bool pen = strokeOwner?.Type == PointerType.Pen;
                 BrushPresetRaster MakeRaster() => new(strokeLayer.Bmp, doc.W, doc.H, brushPreset, primary, secondary,
                     brushSize, brushHardness, opacity, this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true,
-                    pressure: penStrokePointer != null ? penPressureSettings : default,
-                    usePresetPressure: penStrokePointer != null, allowEndTaper: strokeRuler == null || strokeRuler.Passes <= 1,
-                    pigmentSelection: strokeSelection, touch: strokeDocument.Touch);
+                    pressure: pen ? penPressureSettings : default,
+                    usePresetPressure: pen, allowEndTaper: strokeRuler == null || strokeRuler.Passes <= 1,
+                    pigmentSelection: strokeSelection, touch: strokeDocument.Touch, eraseInk: strokeErases,
+                    postCorrectionPercent: strokeRuler == null ? penPressureSettings.PostCorrection : 0,
+                    liveSelection: deferredSelection == null ? strokeSelection : null, deferredSelection: deferredSelection);
                 brushRaster = MakeRaster();
-                brushRateTime = 0;
+                brushRatePoint = at;
                 brushRate = 0;
                 if (strokeRuler?.Passes > 1)
                 {
@@ -1051,7 +1058,7 @@ namespace PaintClone
                 view.RefreshFromDocument();
                 return;
             }
-            if (tool == PaintTool.Pencil)
+            if (strokeTool == PaintTool.Pencil)
             {
                 PencilDab(lastPaint, at);
                 lastPaint = at;
@@ -1119,27 +1126,14 @@ namespace PaintClone
         private void AddMappedBrushPoint(SD.PointF raw)
         {
             if (brushRaster == null || !HasCurrentStrokeTarget()) return;
-            if (brushRaster.UsesSpeed)
-            {
-                long now = System.Diagnostics.Stopwatch.GetTimestamp();
-                if (brushRateTime != 0 && raw != brushRatePoint)
-                {
-                    float dx = raw.X - brushRatePoint.X, dy = raw.Y - brushRatePoint.Y;
-                    double ms = Math.Max(8, System.Diagnostics.Stopwatch.GetElapsedTime(brushRateTime, now).TotalMilliseconds);
-                    float relative = Math.Clamp(MathF.Sqrt(dx * dx + dy * dy) / (float)ms, 0, 1);
-                    brushRate = brushRate * .4f + relative * .6f;
-                }
-                brushRateTime = now;
-                brushRatePoint = raw;
-            }
-            if (strokeRuler?.TraceCurve(raw, point => brushRaster.Add(point, penRawPressure, brushRate)) == true) return;
+            if (strokeRuler?.TraceCurve(raw, point => brushRaster.Add(point, penRawPressure, brushRate, penOrientation)) == true) return;
             var main = strokeRuler?.Point(raw, 0) ?? raw;
-            brushRaster.Add(main, penRawPressure, brushRate);
+            brushRaster.Add(main, penRawPressure, brushRate, penOrientation);
             if (rulerBrushRasters == null) return;
             for (int i = 0; i < rulerBrushRasters.Length; i++)
             {
                 var point = strokeRuler.Point(raw, i + 1);
-                if (point != main) rulerBrushRasters[i].Add(point, penRawPressure, brushRate);
+                if (point != main) rulerBrushRasters[i].Add(point, penRawPressure, brushRate, penOrientation);
             }
         }
 
@@ -1190,11 +1184,13 @@ namespace PaintClone
         {
             if (strokeGraphics == null) return;
             int alpha = (int)Math.Round(strokeColor.A * opacity);
-            PencilSegment(strokeGraphics, a, b, SColor.FromArgb(alpha, strokeColor.R, strokeColor.G, strokeColor.B));
             var start = PencilPixel(a);
             var end = PencilPixel(b);
-            doc.Touch(SD.Rectangle.FromLTRB(Math.Min(start.X, end.X), Math.Min(start.Y, end.Y),
-                Math.Max(start.X, end.X) + 1, Math.Max(start.Y, end.Y) + 1));
+            var bounds = SD.Rectangle.FromLTRB(Math.Min(start.X, end.X), Math.Min(start.Y, end.Y),
+                Math.Max(start.X, end.X) + 1, Math.Max(start.Y, end.Y) + 1);
+            deferredSelection?.Capture(bounds);
+            PencilSegment(strokeGraphics, a, b, SColor.FromArgb(alpha, strokeColor.R, strokeColor.G, strokeColor.B));
+            doc.Touch(bounds);
         }
 
         private void AddBrushReleasePoint(SD.PointF at)
@@ -1213,32 +1209,21 @@ namespace PaintClone
             }
             if (strokeGraphics == null) return;
             float radius = (float)(brushSize / 2);
-            float reach = radius;
-            int alpha = (int)Math.Round(255 * opacity);
-            SColor color = tool == PaintTool.Eraser
-                ? SColor.FromArgb(0, 0, 0, 0)
-                : SColor.FromArgb(alpha, primary.R, primary.G, primary.B);
-            if (brushSize >= 6 && tool != PaintTool.Eraser)
-            {
-                SColor softColor = SColor.FromArgb((int)(alpha * 0.3), primary.R, primary.G, primary.B);
-                using var soft = new SD.SolidBrush(softColor);
-                float outer = radius * 1.35f;
-                strokeGraphics.FillEllipse(soft, at.X - outer, at.Y - outer, outer * 2, outer * 2);
-                reach = outer;
-            }
-            using var brush = new SD.SolidBrush(color);
+            float reach = radius + 1; // Include the antialiased edge.
+            var bounds = SD.Rectangle.FromLTRB((int)MathF.Floor(at.X - reach), (int)MathF.Floor(at.Y - reach),
+                (int)MathF.Ceiling(at.X + reach), (int)MathF.Ceiling(at.Y + reach));
+            deferredSelection?.Capture(bounds);
+            using var brush = new SD.SolidBrush(SColor.FromArgb(0, 0, 0, 0));
             strokeGraphics.FillEllipse(brush, at.X - radius, at.Y - radius, radius * 2, radius * 2);
-            // Include the antialiased edge of both ellipses.
-            reach += 1;
-            doc.Touch(SD.Rectangle.FromLTRB((int)MathF.Floor(at.X - reach), (int)MathF.Floor(at.Y - reach),
-                (int)MathF.Ceiling(at.X + reach), (int)MathF.Ceiling(at.Y + reach)));
+            doc.Touch(bounds);
         }
 
         private void FinishStroke()
         {
-            var pen = penStrokePointer;
-            penStrokePointer = null;
+            var owner = strokeOwner;
+            strokeOwner = null;
             penRawPressure = 1f;
+            penOrientation = default;
             painting = false;
             bool currentTarget = HasCurrentStrokeTarget();
             if (currentTarget)
@@ -1263,52 +1248,33 @@ namespace PaintClone
             strokeLayer = null;
             strokeBitmap = null;
             var throughStroke = allLayerErase;
-            var throughPointer = allLayerErasePointer;
             allLayerErase = null;
-            allLayerErasePointer = null;
             bool trackedCommit = false;
             if (throughStroke != null)
             {
                 throughStroke.Finish();
-                if (throughPointer?.Captured == view) throughPointer.Capture(null);
             }
             else if (currentTarget)
             {
-                if (strokeOriginal != null && (!isBrushStroke || changed))
+                if (deferredSelection != null && (!isBrushStroke || changed))
+                    changed = deferredSelection.Finish(doc.Touch);
+                if ((!isBrushStroke && deferredSelection == null) || changed)
                 {
-                    var current = Px.Get(layer.Bmp);
-                    bool restored = false;
-                    changed = false;
-                    for (int i = 0; i < current.Length; i++)
-                    {
-                        int m = strokeSelection[i], before = strokeOriginal[i], painted = current[i];
-                        int clipped = m == 255 ? painted : m == 0 ? before : Px.Lerp(before, painted, m);
-                        restored |= clipped != painted;
-                        changed |= clipped != before;
-                        current[i] = clipped;
-                    }
-                    if (restored)
-                    {
-                        Px.Set(layer.Bmp, current);
-                        doc.Touch();
-                    }
-                }
-                if (!isBrushStroke || changed)
-                {
-                    // Ordinary dabs report their bounds. Selection reconciliation, alpha lock,
-                    // compact ink and editable metadata can still change pixels outside those bounds.
+                    // Dabs and selection clipping report their bounds. Alpha lock, compact
+                    // ink and editable metadata can still change pixels outside those bounds.
                     var settings = layer.Settings;
-                    trackedCommit = strokeOriginal == null && layer.Ink == null && !layer.IsClipped && !settings.AlphaLock &&
+                    trackedCommit = layer.Ink == null && !layer.IsClipped && !settings.AlphaLock &&
                         settings.Text == null && settings.Shape == null && settings.ComicPanels == null &&
                         settings.VectorInk == null;
                     if (!trackedCommit) doc.Touch();
-                    doc.Commit(tool == PaintTool.Eraser ? "Eraser" : tool == PaintTool.Pencil ? "Pencil" : "Brush",
+                    doc.Commit(strokeErases || strokeTool == PaintTool.Eraser ? "Eraser" : strokeTool == PaintTool.Pencil ? "Pencil" : "Brush",
                         brushRegionsTracked: trackedCommit);
+                    drawingStats.GetOrCreateValue(doc).Strokes++;
                 }
             }
-            strokeOriginal = null;
-            strokeSelection = null;
-            if (pen?.Captured == view) pen.Capture(null);
+            deferredSelection = null;
+            strokeErases = false;
+            if (owner?.Captured == view) owner.Capture(null);
             if (trackedCommit) view.RefreshFromDocument();
             else view.Refresh();
         }
@@ -2005,23 +1971,22 @@ namespace PaintClone
 
         private void Zoom(double factor)
         {
-            CancelCanvasDraft();
-            view.ZoomAt(new Point(view.Bounds.Width / 2, view.Bounds.Height / 2), factor, allowAnimation: true);
+            view.ZoomAt(new Point(view.Bounds.Width / 2, view.Bounds.Height / 2), factor, allowAnimation: !HasCanvasDraft);
+            RefreshDraftAfterNavigation();
             view.RefreshCursor();
             UpdateStatus();
         }
 
         private void OnFit(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
-            CancelCanvasDraft();
             view.Fit();
             UpdateStatus();
         }
 
         private void OnActualSize(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
-            CancelCanvasDraft();
             view.SetActualSize(new Point(view.Bounds.Width / 2, view.Bounds.Height / 2));
+            RefreshDraftAfterNavigation();
             view.RefreshCursor();
             UpdateStatus();
         }
@@ -2063,6 +2028,14 @@ namespace PaintClone
                 return;
             }
             if (e.Source is TextBox) return;
+            if (e.Key is Key.F2 or Key.Q or Key.X && e.KeyModifiers == KeyModifiers.None && !ShortcutFocusIsTextInput(e.Source))
+            {
+                e.Handled = true;
+                if (e.Key == Key.F2) await ShowToolWheelAsync();
+                else if (e.Key == Key.Q) ToggleQuickEraser();
+                else ToggleTransparentInk();
+                return;
+            }
             bool control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
             if (HasWidthOptions && e.Key is Key.OemOpenBrackets or Key.OemCloseBrackets)
             {
@@ -2085,6 +2058,9 @@ namespace PaintClone
             {
                 switch (e.KeyModifiers, e.Key)
                 {
+                    case (KeyModifiers.Control | KeyModifiers.Shift, Key.Z):
+                        if (ShortcutFocusIsTextInput(e.Source)) return;
+                        Redo(); e.Handled = true; return;
                     case (KeyModifiers.Control | KeyModifiers.Shift, Key.P):
                         if (ShortcutFocusIsTextInput(e.Source)) return;
                         e.Handled = true; await ShowCommandSearchAsync(); return;

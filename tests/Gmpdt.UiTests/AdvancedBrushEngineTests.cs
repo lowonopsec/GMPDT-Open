@@ -45,6 +45,53 @@ public sealed class AdvancedBrushEngineTests
     }
 
     [Fact]
+    public void TiltAndTwistChangeTipPixelsOnlyWhenEnabled()
+    {
+        var brush = new BrushPreset("Flat", TipWidth: 3, TipHeight: 1, Tip: new byte[] { 0, 255, 0 });
+        var settings = PenPressureSettings.Default with { TiltWidth = true, RotateTip = true };
+        var pose = PenOrientation.From(settings, 90, 0, 90);
+        using var bitmap = Px.Make(40, 40);
+        var at = new SD.PointF(20.5f, 20.5f);
+        Raster(bitmap, brush).Add(at, orientation: pose);
+        Assert.Equal(255, bitmap.GetPixel(29, 20).A);
+        Assert.Equal(0, bitmap.GetPixel(20, 25).A);
+        Assert.Equal(default, PenOrientation.From(PenPressureSettings.Default, 90, 0, 90));
+        Assert.Equal(default, PenOrientation.From(settings, double.NaN, 0, double.PositiveInfinity));
+    }
+
+    [Fact]
+    public void PostCorrectionRestoresOldPixelsAndPreservesEndpoints()
+    {
+        using var bitmap = Px.Make(66, 48);
+        bitmap.SetPixel(32, 35, SD.Color.Lime);
+        var raster = new BrushPresetRaster(bitmap, 66, 48, new BrushPreset("Smooth"),
+            SD.Color.Blue, SD.Color.Orange, 4, 100, 1, false, postCorrectionPercent: 100);
+        raster.Add(new SD.PointF(8.5f, 21.5f));
+        raster.Add(new SD.PointF(32.5f, 35.5f));
+        raster.Add(new SD.PointF(56.5f, 21.5f));
+        Assert.Equal(SD.Color.Blue.ToArgb(), bitmap.GetPixel(32, 35).ToArgb());
+        raster.Finish();
+        Assert.Equal(SD.Color.Lime.ToArgb(), bitmap.GetPixel(32, 35).ToArgb());
+        Assert.Equal(SD.Color.Blue.ToArgb(), bitmap.GetPixel(32, 29).ToArgb());
+        Assert.Equal(SD.Color.Blue.ToArgb(), bitmap.GetPixel(8, 21).ToArgb());
+        Assert.Equal(SD.Color.Blue.ToArgb(), bitmap.GetPixel(56, 21).ToArgb());
+    }
+
+    [Fact]
+    public void TransparentTipUsesCoverageAndPreservesOriginalPigment()
+    {
+        using var bitmap = Px.Make(40, 40);
+        using (var graphics = SD.Graphics.FromImage(bitmap)) graphics.Clear(SD.Color.Red);
+        var brush = new BrushPreset("Flat", TipWidth: 3, TipHeight: 1, Tip: new byte[] { 0, 255, 0 });
+        var raster = new BrushPresetRaster(bitmap, 40, 40, brush, SD.Color.Blue, SD.Color.Orange,
+            12, 100, .5, false, eraseInk: true);
+        raster.Add(new SD.PointF(20.5f, 20.5f));
+        Assert.InRange(bitmap.GetPixel(20, 21).A, 127, 128);
+        Assert.Equal(255, bitmap.GetPixel(20, 21).R);
+        Assert.Equal(255, bitmap.GetPixel(24, 20).A);
+    }
+
+    [Fact]
     public void Flow_Builds_With_Overlapping_Dabs_Without_Exceeding_Stroke_Opacity()
     {
         var brush = new BrushPreset("Flow", Advanced: new BrushAdvancedSettings(Flow: .25f));

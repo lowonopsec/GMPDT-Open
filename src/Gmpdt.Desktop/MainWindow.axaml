@@ -184,6 +184,8 @@
         <MenuItem Header="Select _All" InputGesture="Ctrl+A" Click="OnSelectAll" />
         <MenuItem Header="_Deselect All" InputGesture="Ctrl+D" Click="OnDeselect" />
         <MenuItem Header="_Invert Selection" InputGesture="Ctrl+I" Click="OnInvertSelection" />
+        <MenuItem Header="Switch Brush / Eraser" InputGesture="Q" Click="OnQuickEraser" />
+        <MenuItem x:Name="TransparentInkMenu" Header="Erase with Brush" ToggleType="CheckBox" InputGesture="X" Click="OnTransparentInk" />
         <MenuItem Header="Illustration _selection">
           <MenuItem Header="Color Range…" Click="OnSelectColorRange" />
           <MenuItem Header="Expand Selection…" Click="OnExpandSelection" />
@@ -199,12 +201,19 @@
         <MenuItem Header="Zoom _Out" InputGesture="Ctrl+OemMinus" Click="OnZoomOut" />
         <MenuItem Header="_Best Fit" InputGesture="Ctrl+B" Click="OnFit" />
         <MenuItem Header="_Actual Size" InputGesture="Ctrl+0" Click="OnActualSize" />
+        <MenuItem Header="Canvas Orientation">
+          <MenuItem x:Name="MirrorCanvasView" Header="Mirror View" ToggleType="CheckBox" Click="OnMirrorCanvasView" />
+          <MenuItem x:Name="TurnViewLeft" Header="Rotate View Left 90°" Click="OnTurnViewLeft" />
+          <MenuItem x:Name="TurnViewRight" Header="Rotate View Right 90°" Click="OnTurnViewRight" />
+          <MenuItem x:Name="ResetCanvasView" Header="Reset View Orientation" Click="OnResetCanvasView" />
+        </MenuItem>
         <Separator />
         <MenuItem x:Name="PixelGridMenu" Header="_Pixel Grid" InputGesture="Ctrl+OemTilde"
                   ToggleType="CheckBox" Click="OnTogglePixelGrid" />
         <MenuItem x:Name="WorkspacePanelsMenu" Header="Show _Workspace Panels" InputGesture="F6"
                   ToggleType="CheckBox" IsChecked="True" Click="OnToggleWorkspacePanels" />
         <MenuItem Header="Open _Reference Image…" Click="OnOpenReferenceImage" />
+        <MenuItem x:Name="FloatBrushControls" Header="Floating Brush Controls…" Click="OnFloatBrushControls" />
         <MenuItem Header="_Drawing ruler">
           <MenuItem Header="_Configure Ruler…" Click="OnConfigureRuler" />
           <MenuItem Header="_Set Ruler Anchor on Canvas" Click="OnSelectRulerAnchor" />
@@ -216,6 +225,7 @@
         <MenuItem Header="_Crop to Selection" InputGesture="Ctrl+Shift+X" Click="OnCropSelection" />
         <MenuItem Header="_Resize…" InputGesture="Ctrl+R" Click="OnResize" />
         <MenuItem Header="Canvas _Size…" InputGesture="Ctrl+Shift+R" Click="OnCanvasSize" />
+        <MenuItem Header="Drawing Statistics…" Click="OnDrawingStatistics" />
         <Separator />
         <MenuItem Header="_Flip Horizontal" Click="OnFlipH" />
         <MenuItem Header="Flip _Vertical" Click="OnFlipV" />
@@ -226,6 +236,7 @@
         <MenuItem Header="_Flatten" InputGesture="Ctrl+Shift+F" Click="OnFlatten" />
       </MenuItem>
       <MenuItem Header="_Layers">
+        <MenuItem x:Name="LayerFinder" Header="Find Layer…" Click="OnFindLayer" />
         <MenuItem Header="_Add New Layer" InputGesture="Ctrl+Shift+N" Click="OnAddLayer" />
         <MenuItem Header="_Delete Layer" InputGesture="Ctrl+Shift+Delete" Click="OnDeleteLayer" />
         <MenuItem Header="D_uplicate Layer" InputGesture="Ctrl+Shift+D" Click="OnDuplicateLayer" />
@@ -251,6 +262,8 @@
           <MenuItem Header="_Set Editable Effect on Layer…" Click="OnSetEditableLayerEffect" />
           <MenuItem Header="_Remove Editable Layer Effect" Click="OnRemoveEditableLayerEffect" />
           <MenuItem Header="Toggle _Clip to Layer Below" Click="OnToggleClipping" />
+          <MenuItem Header="New Clipped Shadow" Click="OnClippedShadow" />
+          <MenuItem Header="New Clipped Highlight" Click="OnClippedHighlight" />
           <MenuItem Header="Layer _Mask">
             <MenuItem x:Name="AddLayerMaskMenu" Header="_Add Mask from Selection or White" Click="OnAddLayerMask" />
             <MenuItem x:Name="EditLayerMaskMenu" Header="_Edit Mask with Brush" ToggleType="CheckBox" Click="OnToggleEditLayerMask" />
@@ -381,6 +394,8 @@
           </ComboBox>
         </StackPanel>
         <StackPanel x:Name="BrushOptions" Orientation="Horizontal" Spacing="2">
+          <ToggleButton x:Name="TransparentInk" Content="Erase with brush" Height="25" MinHeight="25" Click="OnTransparentInk"
+                        ToolTip.Tip="Use the current brush tip and dynamics to remove paint." />
           <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
           <TextBlock x:Name="BrushWidthLabel" Text="Brush size" VerticalAlignment="Center" />
           <Button x:Name="BrushSizeDecrease" Classes="workspaceAction" Width="22" Content="−" Click="OnDecreaseBrushSize"
@@ -606,7 +621,9 @@
                    AutomationProperties.Name="Brush presets" SelectionChanged="OnBrushPresetSelectionChanged" />
         </DockPanel>
         <Grid>
-          <local:DocumentView x:Name="View" CanvasBackground="{DynamicResource GmpdtThemeCanvas}" />
+          <LayoutTransformControl x:Name="RasterOrientation">
+            <local:DocumentView x:Name="View" CanvasBackground="{DynamicResource GmpdtThemeCanvas}" />
+          </LayoutTransformControl>
           <ContentControl x:Name="PrecisionTabHost" IsVisible="False" />
           <!-- Float the grip over the workspace rather than reserving a docked strip. -->
           <ToggleButton x:Name="BrushDrawerToggle" Classes="brushOption" Width="23" Height="32" MinWidth="0" Padding="0"

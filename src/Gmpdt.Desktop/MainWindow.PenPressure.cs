@@ -9,7 +9,8 @@ using Avalonia.Layout;
 
 namespace PaintClone
 {
-    internal readonly record struct PenPressureSettings(bool Size, bool Opacity, double Curve)
+    internal readonly record struct PenPressureSettings(bool Size, bool Opacity, double Curve,
+        bool TiltWidth = false, bool RotateTip = false, int PostCorrection = 0)
     {
         internal static PenPressureSettings Default => new(true, false, 1);
         internal const decimal MinimumCurve = .25m;
@@ -41,7 +42,11 @@ namespace PaintClone
                     !node.TryGetProperty(nameof(Curve), out var curve) ||
                     !curve.TryGetDouble(out double exponent) || exponent < (double)MinimumCurve || exponent > (double)MaximumCurve)
                     return Default;
-                return new PenPressureSettings(size.GetBoolean(), opacity.GetBoolean(), exponent);
+                return new PenPressureSettings(size.GetBoolean(), opacity.GetBoolean(), exponent,
+                    node.TryGetProperty(nameof(TiltWidth), out var tilt) && tilt.ValueKind == JsonValueKind.True,
+                    node.TryGetProperty(nameof(RotateTip), out var twist) && twist.ValueKind == JsonValueKind.True,
+                    node.TryGetProperty(nameof(PostCorrection), out var smoothing) && smoothing.ValueKind == JsonValueKind.Number &&
+                        smoothing.TryGetInt32(out int value) && value is >= 0 and <= 100 ? value : 0);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
                 InvalidOperationException or FormatException or ArgumentException or NotSupportedException)
@@ -58,7 +63,7 @@ namespace PaintClone
             try
             {
                 using (var stream = new FileStream(temporary, FileMode.CreateNew))
-                    JsonSerializer.Serialize(stream, new { Version = 1, Size, Opacity, Curve });
+                    JsonSerializer.Serialize(stream, new { Version = 1, Size, Opacity, Curve, TiltWidth, RotateTip, PostCorrection });
                 File.Move(temporary, path, overwrite: true);
             }
             finally
@@ -73,19 +78,49 @@ namespace PaintClone
     {
         private PenPressureSettings penPressureSettings;
         internal PenPressureSettings CurrentPenPressureSettings => penPressureSettings;
-        private IPointer penStrokePointer;
         private float penRawPressure = 1;
+        private PenOrientation penOrientation;
         private string penPressurePath;
+
+        private void ReadPenSample(PointerPointProperties properties)
+        {
+            penRawPressure = properties.Pressure;
+            penOrientation = PenOrientation.From(penPressureSettings, properties.XTilt, properties.YTilt, properties.Twist);
+        }
+
+        // Avalonia timestamps an entire batch together. Divide its interval among
+        // samples, independently of frame time or the cost of painting a dab.
+        private double BrushInterval(ulong timestamp)
+        {
+            double elapsed = timestamp > brushRateTime ? timestamp - brushRateTime : 0;
+            brushRateTime = Math.Max(brushRateTime, timestamp);
+            return elapsed;
+        }
+
+        private void UpdateBrushRate(System.Drawing.PointF point, double elapsed)
+        {
+            if (brushRaster.UsesSpeed && elapsed > 0 && point != brushRatePoint)
+            {
+                float dx = point.X - brushRatePoint.X, dy = point.Y - brushRatePoint.Y;
+                float relative = Math.Clamp(MathF.Sqrt(dx * dx + dy * dy) / (float)Math.Max(8, elapsed), 0, 1);
+                brushRate = brushRate * .4f + relative * .6f;
+            }
+            brushRatePoint = point;
+        }
 
         private void PaintPenSamples(PointerEventArgs e)
         {
             if (brushRaster == null || !HasCurrentStrokeTarget()) return;
             // Avalonia appends the current point to the intermediate points; render
             // every pressure sample in sequence, then invalidate the preview once.
-            foreach (var sample in e.GetIntermediatePoints(view))
+            var samples = e.GetIntermediatePoints(view);
+            double interval = BrushInterval(e.Timestamp) / Math.Max(1, samples.Count);
+            foreach (var sample in samples)
             {
-                penRawPressure = sample.Properties.Pressure;
-                UpdateBrushPath(view.ToImageUnclamped(sample.Position));
+                ReadPenSample(sample.Properties);
+                var at = view.ToImageUnclamped(sample.Position);
+                UpdateBrushRate(at, interval);
+                UpdateBrushPath(at);
             }
             view.RefreshFromDocument();
         }
@@ -108,6 +143,20 @@ namespace PaintClone
                 ClipValueToMinMax = true, Width = 110, HorizontalAlignment = HorizontalAlignment.Left,
             };
             AutomationProperties.SetName(curve, "Pressure curve");
+            var tilt = new CheckBox { Content = "Tilt widens the brush", IsChecked = penPressureSettings.TiltWidth };
+            var twist = new CheckBox { Content = "Barrel rotation turns image tips", IsChecked = penPressureSettings.RotateTip };
+            var correction = new NumericUpDown
+            {
+                Value = penPressureSettings.PostCorrection, Minimum = 0, Maximum = 100, Increment = 5, FormatString = "0",
+                ClipValueToMinMax = true, Width = 110, HorizontalAlignment = HorizontalAlignment.Left,
+            };
+            AutomationProperties.SetName(correction, "Post-correction in percent");
+            var guidance = new TextBlock
+            {
+                Text = "Tilt can double the brush width. Tilt and rotation need a compatible pen. Flip the pen to erase with the current brush. " +
+                    "Post-correction smooths freehand Paintbrush strokes on release, including mouse input. Set it to 0 to keep the live stroke.",
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            };
             var prompt = new TextBlock
             {
                 Text = "Applies to the Paintbrush, not mouse or touch input. A curve of 1 is linear. Lower values produce thicker or more opaque marks with light pressure.",
@@ -121,9 +170,10 @@ namespace PaintClone
             AutomationProperties.SetName(status, "Pen settings status");
             apply.Click += (_, _) =>
             {
-                if (windowClosed || curve.Value is not decimal exponent) return;
+                if (windowClosed || curve.Value is not decimal exponent || correction.Value is not decimal amount) return;
                 var updated = new PenPressureSettings(size.IsChecked == true, opacity.IsChecked == true,
-                    (double)Math.Clamp(exponent, PenPressureSettings.MinimumCurve, PenPressureSettings.MaximumCurve));
+                    (double)Math.Clamp(exponent, PenPressureSettings.MinimumCurve, PenPressureSettings.MaximumCurve),
+                    tilt.IsChecked == true, twist.IsChecked == true, (int)Math.Clamp(Math.Round(amount), 0, 100));
                 penPressureSettings = updated;
                 try
                 {
@@ -140,7 +190,8 @@ namespace PaintClone
             return new StackPanel
             {
                 Spacing = 8,
-                Children = { prompt, size, opacity, new TextBlock { Text = "Pressure curve" }, curve, apply, status },
+                Children = { prompt, size, opacity, new TextBlock { Text = "Pressure curve" }, curve, tilt, twist,
+                    new TextBlock { Text = "Post-correction (%)" }, correction, guidance, apply, status },
             };
         }
     }

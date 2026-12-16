@@ -30,6 +30,7 @@ internal sealed class BrushLabSurface : Control, IDisposable
     private double diameter, hardness;
     private SD.PointF previous, filtered;
     private float speed, lastPressure;
+    private PenOrientation orientation;
     private ulong previousTimestamp;
 
     internal BrushLabSurface(int width, int height, bool interactive)
@@ -90,7 +91,8 @@ internal sealed class BrushLabSurface : Control, IDisposable
     internal int[] ReadPixels() => Px.Get(pixels);
 
     private BrushPresetRaster CreateRaster() => new(pixels, pixelWidth, pixelHeight, preset,
-        Ink, SecondaryInk, diameter, hardness, opacity: 1, antialias: true, pressure: pressure, usePresetPressure: true);
+        Ink, SecondaryInk, diameter, hardness, opacity: 1, antialias: true, pressure: pressure, usePresetPressure: true,
+        postCorrectionPercent: pressure.PostCorrection);
 
     private void DrawSample()
     {
@@ -152,7 +154,9 @@ internal sealed class BrushLabSurface : Control, IDisposable
         previousTimestamp = e.Timestamp;
         speed = 0;
         lastPressure = e.Pointer.Type == PointerType.Pen ? e.Properties.Pressure : MousePressure;
-        stroke.Add(point, lastPressure, 0);
+        orientation = e.Pointer.Type == PointerType.Pen
+            ? PenOrientation.From(pressure, e.Properties.XTilt, e.Properties.YTilt, e.Properties.Twist) : default;
+        stroke.Add(point, lastPressure, 0, orientation);
         if (stroke.UsesInkDwell)
             dwell = new BrushDwellTimer(point, stroke.InkDwellLimit, elapsed =>
             {
@@ -174,7 +178,11 @@ internal sealed class BrushLabSurface : Control, IDisposable
             var samples = e.GetIntermediatePoints(this);
             double interval = elapsed / samples.Count;
             foreach (var sample in samples)
-                AddMoveSample(sample.Position, sample.Properties.Pressure, interval);
+            {
+                var properties = sample.Properties;
+                orientation = PenOrientation.From(pressure, properties.XTilt, properties.YTilt, properties.Twist);
+                AddMoveSample(sample.Position, properties.Pressure, interval);
+            }
         }
         else
         {
@@ -196,7 +204,7 @@ internal sealed class BrushLabSurface : Control, IDisposable
         }
         lastPressure = samplePressure;
         filtered = MainWindow.BrushFilterPoint(filtered, point, preset, smoothing: true);
-        stroke.Add(filtered, lastPressure, speed);
+        stroke.Add(filtered, lastPressure, speed, orientation);
         dwell?.Observe(point);
         previous = point;
     }
@@ -207,7 +215,7 @@ internal sealed class BrushLabSurface : Control, IDisposable
         if (stroke == null || e.Pointer != strokePointer ||
             (e.Pointer.Type == PointerType.Pen && e.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonReleased)) return;
         var point = ToImage(e.GetPosition(this));
-        if (point != filtered) stroke.Add(point, lastPressure, speed);
+        if (point != filtered) stroke.Add(point, lastPressure, speed, orientation);
         FinishStroke();
         Refresh();
         e.Handled = true;

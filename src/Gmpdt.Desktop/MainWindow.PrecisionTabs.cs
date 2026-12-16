@@ -69,6 +69,7 @@ public sealed partial class MainWindow
         if (!ReferenceEquals(host.Content, pane)) host.Content = pane;
         host.IsVisible = pane != null;
         view.IsVisible = pane == null;
+        if (brushControlsWindow != null) brushControlsWindow.IsEnabled = doc != null && pane == null;
         SyncBrushDrawerVisibility();
         this.FindControl<TextBlock>("EmptyDocumentStrip")!.IsVisible = workspaceTabs.Count == 0;
         if (pane == null)
@@ -150,5 +151,5 @@ public sealed partial class MainWindow
 
     private static bool IsPrecisionSharedShortcut(KeyEventArgs e) =>
         (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.N or Key.O or Key.S or Key.W or Key.Z or Key.Y)
-        || (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) && e.Key == Key.S);
+        || (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) && e.Key is Key.S or Key.Z);
 }

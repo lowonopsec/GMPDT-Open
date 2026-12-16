@@ -177,7 +177,6 @@ namespace PaintClone
             options.Children.Add(canvasTextInput);
             textOptionsHost.Content = options;
             view.RenderTextGuide = DrawTextGuide;
-            view.FitCompleted += RefreshTextDraft;
             UpdateTextToolVisibility();
         }
 

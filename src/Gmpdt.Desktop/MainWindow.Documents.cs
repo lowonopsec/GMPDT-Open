@@ -46,6 +46,8 @@ namespace PaintClone
             public override bool Dirty => Document.Dirty;
             public override Control PrimarySymbol => Thumbnail;
             public (double Zoom, double PanX, double PanY)? Viewport { get; set; }
+            public bool Mirrored { get; set; }
+            public int QuarterTurns { get; set; }
             public long ThumbnailRevision { get; set; } = -1;
 
             public override Control CreateOverflowSymbol()
@@ -147,6 +149,7 @@ namespace PaintClone
             // Clear the existing raster target before enabling precision input;
             // SetDocument also unhooks changes from the previous raster tab.
             SetDocument(activeTab?.Document);
+            ApplyCanvasOrientation();
             RefreshOnionNeighbours();
             if (tab != null) tab.Container.Classes.Add("selected");
             MountPrecisionWorkspace();

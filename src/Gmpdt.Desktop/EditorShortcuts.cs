@@ -61,6 +61,9 @@ internal static class EditorShortcuts
         S("add-layer", "Layer: Add", Key.N, CtrlShift),
         S("duplicate-layer", "Layer: Duplicate", Key.D, CtrlShift),
         S("merge-layer", "Layer: Merge down", Key.M, Ctrl),
+        S("quick-eraser", "Tool: Quick eraser", Key.Q),
+        S("transparent-ink", "Tool: Transparent ink", Key.X),
+        S("tool-wheel", "View: Tool wheel", Key.F2),
         S("brush", "Tool: Paintbrush", Key.B, menu: false),
         S("eraser", "Tool: Eraser", Key.E, menu: false),
         S("pencil", "Tool: Pencil", Key.P, menu: false),
@@ -90,8 +93,15 @@ internal static class EditorShortcuts
         new(Key.H, Ctrl), new(Key.J, Ctrl), new(Key.K, Ctrl),
     };
 
-    internal static EditorChord? Effective(EditorShortcut command, IReadOnlyDictionary<string, EditorChord?> overrides) =>
-        overrides.TryGetValue(command.Id, out var chord) ? chord : command.Default;
+    internal static EditorChord? Effective(EditorShortcut command, IReadOnlyDictionary<string, EditorChord?> overrides)
+    {
+        if (overrides.TryGetValue(command.Id, out var chord)) return chord;
+        // These keys were free in earlier versions. Existing preferences take
+        // precedence, including profiles opened in the shortcut editor.
+        if (command.Id is "quick-eraser" or "transparent-ink" or "tool-wheel" &&
+            overrides.Values.Contains(command.Default)) return null;
+        return command.Default;
+    }
 
     internal static bool TryStage(Dictionary<string, EditorChord?> staged, EditorShortcut command, EditorChord? chord, out string error)
     {
@@ -153,6 +163,7 @@ internal static class EditorShortcuts
     internal static string LegacyCommand(EditorChord chord)
     {
         if (ByDefault.TryGetValue(chord, out var exact)) return exact.Id;
+        if (chord == new EditorChord(Key.Z, CtrlShift)) return "redo";
         // Some WinForms-era keyboard actions intentionally accepted extra modifiers.
         if (chord.Modifiers.HasFlag(Ctrl))
         {

@@ -8,7 +8,8 @@ namespace PaintClone;
 
 internal sealed partial class BrushPresetRaster
 {
-    private readonly record struct StrokeReplaySample(SD.PointF Point, float Pressure, float Speed, float DwellMilliseconds = 0);
+    private readonly record struct StrokeReplaySample(SD.PointF Point, float Pressure, float Speed, float DwellMilliseconds = 0,
+        PenOrientation Orientation = default);
 
     internal const int InkDwellGrowthMilliseconds = 280;
 
