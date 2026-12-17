@@ -359,8 +359,29 @@ namespace System.Drawing
             using (var data = image.Encode(SKEncodedImageFormat.Png, 100))
                 png = data.ToArray();
             using var magick = new MagickImage(png) { Format = format };
-            if (format == MagickFormat.Gif) magick.ColorSpace = ColorSpace.sRGB;
+            if (format == MagickFormat.Gif)
+            {
+                magick.ColorSpace = ColorSpace.sRGB;
+                // Default GIF dithering can merge adjacent colors even when every
+                // pixel fits the palette. Leave photos and alpha handling to Magick.
+                if (FitsOpaqueGifPalette(bitmap))
+                    magick.Quantize(new QuantizeSettings { Colors = 256, TreeDepth = 8, DitherMethod = DitherMethod.No });
+            }
             magick.Write(stream, format);
+        }
+
+        private static unsafe bool FitsOpaqueGifPalette(SKBitmap bitmap)
+        {
+            var colors = new System.Collections.Generic.HashSet<uint>(257);
+            var pixels = (byte*)bitmap.GetPixels();
+            for (int y = 0; y < bitmap.Height; y++)
+            {
+                var row = new ReadOnlySpan<uint>(pixels + (long)y * bitmap.RowBytes, bitmap.Width);
+                foreach (uint pixel in row)
+                    if ((pixel >> 24) != 255 || (colors.Add(pixel) && colors.Count > 256))
+                        return false;
+            }
+            return true;
         }
 #endif
     }
