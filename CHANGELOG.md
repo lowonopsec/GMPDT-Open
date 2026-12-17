@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.0
+
+- Start an illustration on an eight-layer canvas, with comic finishes, shading swatches, and offline brush sharing.
+- Build editable flats beneath line art using Fill Enclosed or multiple color hints. Control gap closing separately from expanding color under soft ink edges, and protect existing paint.
+- Keep pen strokes and pending edits intact while switching tools or navigating. Save editable artwork more safely and organize layers with grouping, reordering, and visibility presets.
+- Bucket fills, clipped brush strokes, and large-canvas compositing do less redraw work. Selection masks now count toward the undo memory budget.
+
 ## 2.4.0
 
 - Add full skins with distinctive controls, textures, popup styling, and consistent fonts, separate from color-only presets.
