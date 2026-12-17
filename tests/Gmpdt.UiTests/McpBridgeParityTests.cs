@@ -189,6 +189,16 @@ public class McpBridgeParityTests
         Assert.Equal(64, created.GetProperty("width").GetInt32());
         Assert.Equal(48, created.GetProperty("height").GetInt32());
 
+        // This suite hosts the unified Avalonia editor. The legacy Windows smoke
+        // still tests its own API, without assuming newer editor-only features.
+        var catalog = await ToolValueAsync(bridge, "get_editor", new { });
+        Assert.Contains(catalog.GetProperty("toolCommands").EnumerateArray(),
+            command => command.GetProperty("id").GetString() == "tool.brush");
+        var brush = await ToolValueAsync(bridge, "set_editor", new { tool = "tool.brush" });
+        Assert.Equal("tool.brush", brush.GetProperty("toolId").GetString());
+        var untouched = await ToolValueAsync(bridge, "edit_selection", new { action = "erase" });
+        Assert.False(untouched.GetProperty("changed").GetBoolean());
+
         JsonElement added = await ToolValueAsync(bridge, "add_layer", new { name = "Ink" });
         Assert.Equal(1, added.GetProperty("index").GetInt32());
 
