@@ -33,8 +33,9 @@ namespace PaintClone
         private TextBlock brushListEmpty;
         private bool syncingBrushList;
 
-        private static readonly Geometry ShowBrushDrawerChevron = Geometry.Parse("M2.5,2.5 L6.5,7 L2.5,11.5");
-        private static readonly Geometry HideBrushDrawerChevron = Geometry.Parse("M6.5,2.5 L2.5,7 L6.5,11.5");
+        // Avalonia geometries belong to the dispatcher that created them.
+        private readonly Geometry showBrushDrawerChevron = Geometry.Parse("M2.5,2.5 L6.5,7 L2.5,11.5");
+        private readonly Geometry hideBrushDrawerChevron = Geometry.Parse("M6.5,2.5 L2.5,7 L6.5,11.5");
         private bool brushDrawerCollapsed;
 
         private void OnBrushDrawerToggle(object sender, RoutedEventArgs e)
@@ -55,7 +56,7 @@ namespace PaintClone
                 toggle.IsVisible = paintbrush;
                 toggle.IsChecked = !brushDrawerCollapsed;
                 if (toggle.Content is Avalonia.Controls.Shapes.Path chevron)
-                    chevron.Data = brushDrawerCollapsed ? ShowBrushDrawerChevron : HideBrushDrawerChevron;
+                    chevron.Data = brushDrawerCollapsed ? showBrushDrawerChevron : hideBrushDrawerChevron;
                 ToolTip.SetTip(toggle, brushDrawerCollapsed ? "Show Brushes drawer" : "Hide Brushes drawer");
             }
         }
