@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -43,8 +44,8 @@ namespace PaintClone
         internal event Action PluginsRefreshed;
 
         /// <summary>
-        /// Optional audited transport for "Open Plugins Folder" / "Plugin Development Guide".
-        /// The argument is an absolute path to an existing plugins root or guide file. When
+        /// Optional audited transport for "Open Plugins Folder".
+        /// The argument is an absolute path to an existing plugins root. When
         /// null, the manager opens no process and only reports the path.
         /// </summary>
         internal Func<string, Task> PluginPathLauncher { get; set; }
@@ -84,18 +85,25 @@ namespace PaintClone
         internal static string PluginPackageLabel(PluginHost.Package package) =>
             package?.Manifest?.Name ?? Path.GetFileName(package?.Folder ?? "");
 
-        /// <summary>Same fields and order as the WinForms status box.</summary>
+        /// <summary>Read catalog metadata only. Never review, reload or run an effect to inspect it.</summary>
         internal static string DescribePluginPackage(PluginHost.Package package)
         {
             if (package == null) return "";
-            return string.Join(Environment.NewLine, new[]
+            var lines = new List<string> { package.Status, package.RenderError };
+            if (package.Manifest is { } manifest)
             {
-                package.Manifest?.Id,
-                package.Manifest?.Version,
-                package.Status,
-                package.Manifest?.Description,
-                package.RenderError,
-            }.Where(line => !string.IsNullOrEmpty(line)));
+                lines.Add($"{manifest.Name} {manifest.Version} ({manifest.Id})");
+                lines.Add($"API {manifest.ApiVersion} · {manifest.Assembly} · {manifest.EntryType}");
+            }
+            lines.Add("Folder: " + Path.GetFileName(package.Folder));
+            foreach (var effect in package.Effects.OrderBy(fx => fx.Cat).ThenBy(fx => fx.Name))
+            {
+                lines.Add($"Effects → {package.Manifest.Name} → {effect.Cat} → {effect.Name}");
+                string live = effect.SupportsLiveLayers ? " · live layers" : "";
+                lines.Add($"{effect.Key} · {effect.PluginKind}{live}");
+            }
+            lines.Add(package.Manifest?.Description);
+            return string.Join(Environment.NewLine, lines.Where(line => !string.IsNullOrEmpty(line)));
         }
 
         // ------------------------------------------------------------ refresh hook
@@ -236,6 +244,35 @@ namespace PaintClone
 
         // ------------------------------------------------------------ manager dialog
 
+        // Show the matching build's SDK contract offline, including on systems with no Markdown viewer.
+        private static Task ShowPluginGuideAsync(Window owner)
+        {
+            using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("Gmpdt.PluginGuide.md")
+                ?? throw new FileNotFoundException("The plugin guide is missing from this build.");
+            using var reader = new StreamReader(stream);
+            var text = new TextBox
+            {
+                IsReadOnly = true, AcceptsReturn = true, Text = reader.ReadToEnd(),
+                TextWrapping = TextWrapping.Wrap, VerticalContentAlignment = VerticalAlignment.Top
+            };
+            AutomationProperties.SetName(text, "Plugin SDK guide");
+            var close = new Button { Content = "Close", IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right };
+            Grid.SetRow(close, 1);
+            var dialog = new Window
+            {
+                Title = "Plugin Development Guide", Width = 700, Height = 540, MinWidth = 320, MinHeight = 240,
+                ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = new Grid
+                {
+                    RowDefinitions = new RowDefinitions("*,Auto"), Margin = new Thickness(12), RowSpacing = 8,
+                    Children = { text, close }
+                }
+            };
+            close.Click += (_, _) => dialog.Close();
+            InheritDialogSkin(owner, dialog);
+            return dialog.ShowDialog(owner);
+        }
+
         internal Task ShowManagePluginsAsync() => ShowManagePluginsAsync(DefaultPluginManagerContext());
 
         internal async Task ShowManagePluginsAsync(PluginManagerContext context, Window owner = null)
@@ -248,7 +285,9 @@ namespace PaintClone
                 Title = PluginManagerTitle,
                 Width = 560,
                 Height = 600,
-                CanResize = false,
+                MinWidth = 360,
+                MinHeight = 440,
+                CanResize = true,
                 ShowInTaskbar = false,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Background = new SolidColorBrush(Color.Parse("#252525")),
@@ -260,7 +299,7 @@ namespace PaintClone
             var rowsHost = new StackPanel { Spacing = 2 };
             var list = new ScrollViewer
             {
-                Height = 150,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 Content = rowsHost,
             };
 
@@ -269,17 +308,16 @@ namespace PaintClone
                 IsReadOnly = true,
                 AcceptsReturn = true,
                 TextWrapping = TextWrapping.Wrap,
-                Height = 96,
+                VerticalContentAlignment = VerticalAlignment.Top,
             };
             AutomationProperties.SetName(details, "Plugin details");
 
             var detect = new Button { Content = "Detect Plugins", MinWidth = 110 };
             var open = new Button { Content = "Open Plugins Folder", MinWidth = 150 };
             var guide = new Button { Content = "Plugin Development Guide", MinWidth = 170 };
-            var actions = new StackPanel
+            var actions = new WrapPanel
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 6,
+                ItemSpacing = 6, LineSpacing = 4,
                 Children = { detect, open, guide },
             };
 
@@ -308,23 +346,34 @@ namespace PaintClone
                 Children = { cancel, apply },
             };
 
-            var body = new StackPanel { Spacing = 8, Margin = new Thickness(18) };
-            body.Children.Add(new TextBlock { Text = "Folder", FontSize = 12 });
-            body.Children.Add(path);
-            body.Children.Add(new TextBlock { Text = "Packages", FontSize = 12 });
-            body.Children.Add(list);
-            body.Children.Add(new TextBlock { Text = "Details", FontSize = 12 });
-            body.Children.Add(details);
-            body.Children.Add(actions);
-            body.Children.Add(note);
-            body.Children.Add(buttons);
+            var body = new Grid
+            {
+                RowSpacing = 6, Margin = new Thickness(14),
+                RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto,*,Auto,Auto,Auto")
+            };
+            void AddRow(Control control)
+            {
+                Grid.SetRow(control, body.Children.Count);
+                body.Children.Add(control);
+            }
+            AddRow(new TextBlock { Text = "Folder", FontSize = 12 });
+            AddRow(path);
+            AddRow(new TextBlock { Text = "Packages", FontSize = 12 });
+            AddRow(list);
+            AddRow(new TextBlock { Text = "Details", FontSize = 12 });
+            AddRow(details);
+            AddRow(actions);
+            AddRow(new ScrollViewer { MaxHeight = 52, Content = note, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            AddRow(buttons);
             window.Content = body;
+            InheritDialogSkin(owner ?? this, window);
 
             var packages = Array.Empty<PluginHost.Package>();
             var previous = new List<bool>();
             var baseline = new List<bool>();
             var edits = new Dictionary<string, string>(StringComparer.Ordinal);
             bool populating = false;
+            string inspectedFolder = null;
 
             bool CanToggle(int index) => CanTogglePackage(packages[index], usePreferences);
 
@@ -336,7 +385,9 @@ namespace PaintClone
             void ShowDetails(int index)
             {
                 if (index < 0 || index >= packages.Length) { details.Text = ""; return; }
+                inspectedFolder = packages[index].Folder;
                 details.Text = DescribePluginPackage(packages[index]);
+                details.CaretIndex = 0;
             }
 
             void Populate()
@@ -382,20 +433,34 @@ namespace PaintClone
 
                     var box = new CheckBox
                     {
-                        Content = PluginPackageLabel(package),
+                        Content = new TextBlock { Text = PluginPackageLabel(package), TextWrapping = TextWrapping.Wrap },
                         IsChecked = isChecked,
                         Tag = index,
                     };
                     AutomationProperties.SetName(box, PluginPackageLabel(package));
                     box.Click += (_, _) => OnRowClicked(box, index);
                     previous.Add(isChecked);
-                    rowsHost.Children.Add(box);
+
+                    // Inspecting another package must not change its staged approval.
+                    var inspect = new Button { Content = "Details", VerticalAlignment = VerticalAlignment.Center };
+                    AutomationProperties.SetName(inspect, "Details for " + PluginPackageLabel(package));
+                    inspect.Click += (_, _) => ShowDetails(index);
+                    var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
+                    row.Children.Add(box);
+                    Grid.SetColumn(inspect, 1);
+                    row.Children.Add(inspect);
+                    rowsHost.Children.Add(row);
                 }
                 edits = keptEdits;
                 populating = false;
 
-                if (packages.Length > 0) ShowDetails(0);
-                else details.Text = "No plugin packages were found.";
+                if (packages.Length > 0)
+                    ShowDetails(Math.Max(0, Array.FindIndex(packages, package => package.Folder == inspectedFolder)));
+                else
+                {
+                    inspectedFolder = null;
+                    details.Text = "No plugin packages were found. Use Settings → Plugins → Install Plugin From Folder… for a trusted local package.";
+                }
 
                 note.Text = (context.CatalogError() ?? PluginDetectHint) +
                     (usePreferences ? "" : " Startup overrides are active.");
@@ -485,11 +550,7 @@ namespace PaintClone
             {
                 try
                 {
-                    string file = Path.Combine(AppContext.BaseDirectory, "PAINTCLONE-PLUGIN-SDK.md");
-                    if (PluginPathLauncher != null) await PluginPathLauncher(file);
-                    else await Dialogs.Info(window, "Plugin Development Guide",
-                        file + Environment.NewLine + Environment.NewLine +
-                        (File.Exists(file) ? "Open this file to read the SDK guide." : "The SDK guide is not installed."));
+                    await ShowPluginGuideAsync(window);
                 }
                 catch (Exception error)
                 {

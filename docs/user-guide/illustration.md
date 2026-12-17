@@ -48,11 +48,43 @@ From the palette dropdown choose **Append shading and harmony colors**. The twel
 
 In **Effects → Comic**, use **Line Weight** on transparent ink, with negative values to thin lines. **Sticker Outline** adds a colored border behind a cutout. **Cel Shadow** darkens the inside edge toward the chosen angle. **Chromatic Edge Light** lights opposite edges with two colors. Both rely on a transparent silhouette. **Hair Highlight** fits a broken arc across the painted bounds. Put hair on its own layer first. Use **Iris** on a clear layer and adjust the center, radius, width, pupil, color and catchlights. Try a selection or an editable layer effect to keep control over the result.
 
-- **Layers → Find Layer** searches names, folder paths, color labels and blend modes. Filter for reference, masked, clipped, visible, hidden or alpha-locked layers. Selecting a hidden layer leaves it hidden.
+- **Layers → Find Layer** searches names, folder paths, color labels, blend modes,
+  recipe names and individual effects. Filter for reference, masked, clipped,
+  visible, hidden or alpha-locked layers. Selecting a hidden layer leaves it hidden.
+- To find a look you used earlier, filter by **Effects** and type a step name
+  such as *Film Grain*. Even disabled steps match. Choose **Edit effects…** to
+  select the layer and open its [stack](layers-and-effects.md#reuse-a-nondestructive-effect-recipe),
+  single effect or adjustment. The Layers panel shows the number of enabled
+  steps out of the total (for example, **FX 2/3**). Hover for the full line.
 - Ctrl-click or Shift-click adjacent siblings and choose **Layers → Selected Layers → Create Folder from Selection**. Drag rows to reorder within a folder. Include the base and all its clips when moving a clipping group. Escape cancels a drag.
 - When a folder offset would crop paint or mask details, review the warning. Cancel and enlarge the canvas to keep those details. Selected-layer transforms stop before cutting off mask coverage.
 - Use **Layers → Visibility Presets → Save Current Visibility** to capture up to 16 variants. Apply a named look, update it or delete it. New layers keep their current visibility when you apply an older look. Use `.gmpdt` or `.ora` for these states. Third-party editors may discard GMPDT-specific settings.
 - Use **File → Export** for the final PNG. Save asks for a layered format when a single layer has hidden artwork, transparency settings or other editable data.
+
+## Export character expressions together
+
+Keep the body, clothes and ink on shared layers. Make a layer or folder for
+each expression, then hide the background if you need transparent sprites.
+
+1. Show just the first expression over the shared art. Choose **Layers →
+   Visibility Presets → Save Current Visibility…** and name it **Smile**.
+2. Switch to another expression and save it as **Blink**. Repeat as needed.
+   Presets remember visibility, not old pixels: touching up the shared line
+   art updates every look. Layers added later use their current visibility
+   until you update a preset.
+3. Choose **Layers → Visibility Presets → Export PNGs to ZIP…**. Uncheck
+   any looks you don't want to share, then choose **Save ZIP…**. Extract
+   the ZIP to get full-canvas PNGs such as `01 Blink.png` and `02 Smile.png`.
+   The numbers keep filenames distinct even if names contain characters
+   that must be replaced. The checklist shows the exact output filenames.
+   Exporting just **Smile** still gives you `02 Smile.png` as long as the
+   list of saved preset names hasn't changed. Every PNG has the same origin
+   and dimensions.
+
+Unlike **Export All Layers as PNG**, this renders the combined artwork with
+layer masks, clips, folder blending and effects. Draft layers stay out.
+Exporting doesn't apply a preset to your canvas or add undo or timelapse
+steps. Cancel between looks to discard the staged archive.
 
 ## Share a brush
 

@@ -8,6 +8,7 @@ using Avalonia.Input;
 
 namespace PaintClone;
 
+[method: System.Text.Json.Serialization.JsonConstructor]
 internal readonly record struct EditorChord(Key Key, KeyModifiers Modifiers)
 {
     internal KeyGesture Gesture => new(Key, Modifiers);
@@ -108,6 +109,13 @@ internal static class EditorShortcuts
         var trial = new Dictionary<string, EditorChord?>(staged, StringComparer.Ordinal);
         if (chord == command.Default) trial.Remove(command.Id);
         else trial[command.Id] = chord;
+        // A conflict must name the *other* command even if it appears later in the list.
+        if (chord is EditorChord key &&
+            Commands.FirstOrDefault(c => c.Id != command.Id && Effective(c, trial) == key) is EditorShortcut owner)
+        {
+            error = $"{key} is already assigned to {owner.Label}. Unassign it there first.";
+            return false;
+        }
         if (!Validate(trial, out error)) return false;
         if (chord == command.Default) staged.Remove(command.Id);
         else staged[command.Id] = chord;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Text.Json;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Automation;
@@ -154,6 +155,152 @@ public sealed class CommandSearchTests
             window.Close();
         }
     }
+
+    [AvaloniaFact]
+    public void SearchToolsByAliasIdAndCustomShortcutWithoutCreatingHistory()
+    {
+        var window = new MainWindow();
+        window.Show();
+        var view = window.FindControl<DocumentView>("View")!;
+        try
+        {
+            int history = view.Document.HI;
+            window.ApplyEditorShortcuts(new Dictionary<string, EditorChord?>
+            {
+                ["picker"] = new EditorChord(Key.F7, KeyModifiers.None),
+                ["brush"] = null,
+            });
+            foreach (var (query, expected) in new[]
+            {
+                ("eyedropper", "Color Picker"), ("tool.cloud-callout", "Cloud Callout"),
+                ("F7", "Color Picker"), ("tools paintbrush", "Paintbrush"),
+            })
+            {
+                var dialog = Open(window, view);
+                Search(dialog).Text = query;
+                Dispatcher.UIThread.RunJobs();
+                Assert.NotEmpty(Results(dialog).Items);
+                dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(expected, window.FindControl<TextBlock>("CurrentTool")!.Text);
+                Assert.Equal(history, view.Document.HI);
+            }
+            view.Focus();
+            window.KeyPressQwerty(PhysicalKey.F7, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Color Picker", window.FindControl<TextBlock>("CurrentTool")!.Text);
+            var tools = Editor(window).GetProperty("toolCommands").EnumerateArray().ToDictionary(
+                row => row.GetProperty("id").GetString()!, row => row.GetProperty("shortcut").GetString());
+            Assert.Equal("F7", tools["tool.picker"]);
+            Assert.Equal("", tools["tool.brush"]);
+            Assert.Equal("", tools["tool.cloud-callout"]); // cycle-shapes is not a direct shortcut
+        }
+        finally
+        {
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            view.Document.MarkSaved();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void SearchByCurrentMenuShortcutCommitsOnceAndUndoRestoresTheDocument()
+    {
+        var window = new MainWindow();
+        window.Show();
+        var view = window.FindControl<DocumentView>("View")!;
+        try
+        {
+            int history = view.Document.HI;
+            var dialog = Open(window, view);
+            Search(dialog).Text = "ctrl+shift+d";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, Results(dialog).ItemCount);
+            dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(history + 1, view.Document.HI);
+            Assert.Equal(2, view.Document.Layers.Count);
+            view.Focus();
+            window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(history, view.Document.HI);
+            Assert.Single(view.Document.Layers);
+        }
+        finally
+        {
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            view.Document.MarkSaved();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void EveryToolIdRoundTripsAndUnknownOrInvalidRequestsDoNotSwitchTool()
+    {
+        var window = new MainWindow();
+        window.Show();
+        var view = window.FindControl<DocumentView>("View")!;
+        try
+        {
+            var initial = Editor(window);
+            var commands = initial.GetProperty("toolCommands").EnumerateArray().ToDictionary(
+                row => row.GetProperty("id").GetString()!, row => row.GetProperty("name").GetString());
+            Assert.Equal(Enum.GetValues<PaintTool>().Length, commands.Count);
+            Assert.Equal(initial.GetProperty("tools").EnumerateArray().Select(t => t.GetString()).Order(),
+                commands.Values.Order());
+            foreach (var (id, name) in commands)
+            {
+                var selected = Editor(window, new { tool = id });
+                Assert.Equal(id, selected.GetProperty("toolId").GetString());
+                Assert.Equal(name, window.FindControl<TextBlock>("CurrentTool")!.Text);
+            }
+            Editor(window, new { tool = "Paintbrush", brushSize = 2.5 });
+            Editor(window, new { tool = "tool.eraser", brushSize = 84 });
+            Assert.Throws<ArgumentException>(() => Editor(window, new { tool = "tool.unknown", brushSize = 4 }));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Editor(window, new { tool = "tool.brush", brushSize = 900 }));
+            Assert.Equal("tool.eraser", Editor(window).GetProperty("toolId").GetString());
+            Assert.Equal(2.5, Editor(window, new { tool = "tool.brush" }).GetProperty("brushSize").GetDouble());
+            Assert.Equal(84, Editor(window, new { tool = "Eraser" }).GetProperty("brushSize").GetDouble());
+            Assert.Equal(84m, window.FindControl<NumericUpDown>("BrushSize")!.Value);
+        }
+        finally
+        {
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            view.Document.MarkSaved();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void ImmediateEnterUsesLatestTextNotPreviouslyHighlightedAction()
+    {
+        var window = new MainWindow();
+        window.Show();
+        var view = window.FindControl<DocumentView>("View")!;
+        try
+        {
+            var dialog = Open(window, view);
+            Search(dialog).Text = "duplicate layer";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, Results(dialog).ItemCount);
+            // A second key event may arrive before the deferred TextChanged notification.
+            Search(dialog).Text = "tool.heart";
+            Search(dialog).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(view.Document.Layers);
+            Assert.Equal("Heart", window.FindControl<TextBlock>("CurrentTool")!.Text);
+        }
+        finally
+        {
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            view.Document.MarkSaved();
+            window.Close();
+        }
+    }
+
+    private static JsonElement Editor(MainWindow window, object settings = null) =>
+        JsonSerializer.SerializeToElement(window.ExecuteAutomation(settings == null ? "get_editor" : "set_editor",
+            JsonSerializer.SerializeToElement(settings ?? new { })));
 
     private static Window Open(MainWindow owner, DocumentView view)
     {

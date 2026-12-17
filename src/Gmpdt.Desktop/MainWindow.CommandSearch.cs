@@ -21,9 +21,21 @@ public sealed partial class MainWindow
 {
     private bool commandSearchOpen;
 
-    private sealed record SearchCommand(MenuItem Menu, string Title, string Category)
+    private sealed record SearchCommand(MenuItem Menu, string Title, string Category, string Shortcut,
+        ToolCommand DirectTool = null)
     {
-        public string Shortcut => Menu.InputGesture?.ToString() ?? "";
+        internal string Keywords => DirectTool?.Aliases ?? AutomationProperties.GetName(Menu) ?? "";
+    }
+
+    private IEnumerable<SearchCommand> SearchableCommands(Menu menu)
+    {
+        foreach (var command in CommandSearchItems(menu.Items.OfType<MenuItem>(), ""))
+            yield return command;
+
+        if (this.FindControl<ListBox>("ToolBox") is not { IsEffectivelyEnabled: true }) yield break;
+        foreach (var direct in ToolCommands)
+            yield return new SearchCommand(null, direct.Name, ShapeKind(direct.Tool) >= 0 ? "Tools / Shapes" : "Tools",
+                ToolCommandShortcut(direct), direct);
     }
 
     private async void OnFindCommand(object sender, RoutedEventArgs e) => await ShowCommandSearchAsync();
@@ -38,9 +50,11 @@ public sealed partial class MainWindow
             var selected = await ChooseCommandAsync(editorMenu);
             if (selected == null || windowClosed || ActivePrecisionPane != null) return;
             // Re-resolve before invoking: a plugin refresh can replace menu items while searching.
-            var current = CommandSearchItems(editorMenu.Items.OfType<MenuItem>(), "").FirstOrDefault(entry =>
-                ReferenceEquals(entry.Menu, selected));
-            if (current != null && ControlAutomationPeer.CreatePeerForElement(selected) is IInvokeProvider invoke)
+            var current = SearchableCommands(editorMenu).FirstOrDefault(entry => selected.DirectTool != null
+                ? entry.DirectTool == selected.DirectTool : ReferenceEquals(entry.Menu, selected.Menu));
+            if (current?.DirectTool is { } direct)
+                SelectTool((int)direct.Tool);
+            else if (current?.Menu is { } item && ControlAutomationPeer.CreatePeerForElement(item) is IInvokeProvider invoke)
                 invoke.Invoke();
         }
         finally { commandSearchOpen = false; }
@@ -61,18 +75,19 @@ public sealed partial class MainWindow
                     yield return entry;
             }
             else if (item.Command?.CanExecute(item.CommandParameter) != false)
-                yield return new SearchCommand(item, title, category.Length > 0 ? category : "Editor");
+                yield return new SearchCommand(item, title, category.Length > 0 ? category : "Editor",
+                    item.InputGesture is KeyGesture key ? new EditorChord(key.Key, key.KeyModifiers).ToString() : "");
         }
     }
 
-    private async Task<MenuItem> ChooseCommandAsync(Menu editorMenu)
+    private async Task<SearchCommand> ChooseCommandAsync(Menu editorMenu)
     {
         var picker = new Window
         {
             Title = "Find Command", Width = 520, Height = 480, MinWidth = 350, MinHeight = 300,
             ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
-        var search = new TextBox { PlaceholderText = "Search commands by name or menu", MaxLength = 96 };
+        var search = new TextBox { PlaceholderText = "Search commands, tools or shortcuts", MaxLength = 96 };
         AutomationProperties.SetName(search, "Search commands");
         var results = new ListBox
         {
@@ -96,7 +111,8 @@ public sealed partial class MainWindow
                 row.Children.Add(label);
                 row.Children.Add(shortcut);
                 Grid.SetColumn(shortcut, 1);
-                AutomationProperties.SetName(row, $"{entry.Title}, {entry.Category}");
+                AutomationProperties.SetName(row, entry.Shortcut.Length == 0 ? $"{entry.Title}, {entry.Category}" :
+                    $"{entry.Title}, {entry.Category}, {entry.Shortcut}");
                 return row;
             }),
         };
@@ -108,10 +124,13 @@ public sealed partial class MainWindow
             var query = (search.Text ?? "").Trim();
             var terms = query.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             static bool Contains(string value, string term) => value.Contains(term, StringComparison.OrdinalIgnoreCase);
-            var matches = CommandSearchItems(editorMenu.Items.OfType<MenuItem>(), "")
+            var matches = SearchableCommands(editorMenu)
                 .Where(entry => terms.All(term => Contains(entry.Title, term) || Contains(entry.Category, term) ||
-                    Contains(AutomationProperties.GetName(entry.Menu) ?? "", term)))
-                .OrderBy(entry => query.Length == 0 || entry.Title.Equals(query, StringComparison.OrdinalIgnoreCase) ? 0 :
+                    Contains(entry.Keywords, term) || entry.Shortcut.Equals(term, StringComparison.OrdinalIgnoreCase) ||
+                    (entry.DirectTool != null && Contains(entry.DirectTool.Id, term))))
+                .OrderBy(entry => query.Length == 0 || entry.Title.Equals(query, StringComparison.OrdinalIgnoreCase) ||
+                    entry.Shortcut.Equals(query, StringComparison.OrdinalIgnoreCase) ||
+                    query.Equals(entry.DirectTool?.Id, StringComparison.OrdinalIgnoreCase) ? 0 :
                     entry.Title.StartsWith(query, StringComparison.OrdinalIgnoreCase) ? 1 :
                     terms.All(term => Contains(entry.Title, term)) ? 2 : 3)
                 .ThenBy(entry => entry.Title, StringComparer.OrdinalIgnoreCase)
@@ -124,10 +143,11 @@ public sealed partial class MainWindow
         }
         void Activate()
         {
-            if (results.SelectedItem is SearchCommand entry) picker.Close(entry.Menu);
+            if (results.SelectedItem is SearchCommand entry) picker.Close(entry);
         }
 
-        search.TextChanged += (_, _) => Refresh();
+        // TextChanged is deferred. A fast Enter could still invoke the previous result.
+        search.TextChanging += (_, _) => Refresh();
         run.Click += (_, _) => Activate();
         results.DoubleTapped += (_, e) =>
         {
@@ -169,6 +189,6 @@ public sealed partial class MainWindow
         layout.Children.Add(results);
         picker.Content = layout;
         Refresh();
-        return await picker.ShowDialog<MenuItem>(this);
+        return await picker.ShowDialog<SearchCommand>(this);
     }
 }

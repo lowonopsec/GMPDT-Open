@@ -9,6 +9,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -27,6 +29,112 @@ namespace Gmpdt.UiTests;
 public class PluginManagementParityTests
 {
     // ------------------------------------------------------------------ listing
+
+    [AvaloniaFact]
+    public void InspectingPackagesDoesNotStageReviewOrRunCode_AndRefreshKeepsTheSameFolder()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            WriteManifest(root, "one", "demo.one", name: "One");
+            WriteManifest(root, "two", "demo.two", name: "Two");
+            LoadRoot(root);
+            using var session = new Session();
+            var context = Context(usePreferences: true, refresh: RefreshCatalog);
+            var task = session.Window.ShowManagePluginsAsync(context);
+            var dialog = PumpForDialog(session.Window, MainWindow.PluginManagerTitle);
+            var inspect = dialog.GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetName(button) == "Details for Two");
+            Assert.True(inspect.Focus());
+            dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+
+            var details = TextBoxByName(dialog, "Plugin details");
+            Assert.Contains("demo.two", details.Text);
+            Assert.Contains("API 1", details.Text);
+            Assert.Contains("Gmpdt.Test.Plugin", details.Text);
+            Assert.Empty(dialog.OwnedWindows);
+            Assert.All(DialogCheckBoxes(dialog), box => Assert.False(box.IsChecked));
+            Assert.All(PluginHost.Packages, package =>
+            {
+                Assert.Null(package.ReviewDigest);
+                Assert.Null(package.Context);
+            });
+            Assert.False(ButtonByContent(dialog, "Apply").IsEnabled);
+
+            // Insert a row ahead of the selected package, then change its manifest.
+            WriteManifest(root, "first", "demo.first");
+            WriteManifest(root, "two", "demo.two", name: "Two", apiVersion: 9);
+            Click(dialog, "Detect Plugins");
+            Assert.Contains("demo.two", details.Text);
+            Assert.Contains("Invalid package", details.Text);
+            Assert.Contains("API 9", details.Text);
+            Assert.False(ButtonByContent(dialog, "Apply").IsEnabled);
+            Assert.False(File.Exists(Path.Combine(root, "enabled.json")));
+            Click(dialog, "Cancel");
+            PumpUntil(() => task.IsCompleted, "inspection must close without edits");
+        }
+        finally { ResetCatalog(); Cleanup(root); }
+    }
+
+    [Fact]
+    public void PackageDetailsListMenuLocationsAndStableEffectIdsWithoutRendering()
+    {
+        var package = new PluginHost.Package("sample")
+        {
+            Manifest = new PluginHost.Manifest("demo.sample", "My Pack", "1.0", PluginHost.ApiVersion,
+                "sample.dll", "Demo.Entry", "Demo effects"),
+            Status = "Loaded",
+            Effects =
+            [
+                new Effect { Name = "Clouds", Cat = "Render", PluginEffectId = "demo.sample/clouds",
+                    PluginKind = "generator", SupportsLiveLayers = false },
+                new Effect { Name = "Tint", Cat = "Color", PluginEffectId = "demo.sample/tint",
+                    PluginKind = "filter", SupportsLiveLayers = true }
+            ]
+        };
+
+        string text = MainWindow.DescribePluginPackage(package);
+        Assert.Contains("Effects → My Pack → Color → Tint", text);
+        Assert.Contains("demo.sample/tint · filter · live layers", text);
+        Assert.Contains("Effects → My Pack → Render → Clouds", text);
+        Assert.Contains("demo.sample/clouds · generator", text);
+        Assert.DoesNotContain("generator · live layers", text);
+    }
+
+    [AvaloniaFact]
+    public void DevelopmentGuideOpensOfflineInTheManagerWithoutAnExternalLauncher()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            LoadRoot(root);
+            using var session = new Session();
+            bool launched = false;
+            session.Window.PluginPathLauncher = _ => { launched = true; return Task.CompletedTask; };
+            var task = session.Window.ShowManagePluginsAsync(Context(usePreferences: true, refresh: RefreshCatalog));
+            var dialog = PumpForDialog(session.Window, MainWindow.PluginManagerTitle);
+            Assert.True(dialog.CanResize);
+            dialog.Width = dialog.MinWidth;
+            dialog.Height = dialog.MinHeight;
+            Dispatcher.UIThread.RunJobs();
+            dialog.CaptureRenderedFrame().Dispose();
+            Assert.True(TextBoxByName(dialog, "Plugin details").Bounds.Height > 0);
+            Assert.True(ButtonByContent(dialog, "Plugin Development Guide").Bounds.Width > 0);
+            Assert.Contains("Install Plugin From Folder", TextBoxByName(dialog, "Plugin details").Text);
+            Click(dialog, "Plugin Development Guide");
+            var guide = PumpForDialog(dialog, "Plugin Development Guide");
+            var text = TextBoxByName(guide, "Plugin SDK guide");
+            Assert.True(text.IsReadOnly);
+            Assert.Contains("IPaintClonePlugin", text.Text);
+            Assert.Contains("example.starter/tint", text.Text);
+            Assert.False(launched);
+            Click(guide, "Close");
+            Click(dialog, "Cancel");
+            PumpUntil(() => task.IsCompleted, "closing the guide should return to the manager");
+        }
+        finally { ResetCatalog(); Cleanup(root); }
+    }
 
     [AvaloniaFact]
     public void CatalogListing_PreservesStatus_Details_And_DisablesApplyOnOverrides()

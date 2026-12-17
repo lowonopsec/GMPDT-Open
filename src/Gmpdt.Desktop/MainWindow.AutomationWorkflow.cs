@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -23,24 +24,25 @@ namespace PaintClone
             switch (command)
             {
                 case "get_editor":
-                    result = EditorOptions();
+                    result = EditorOptions(includeToolCommands: true);
                     return true;
                 case "set_editor":
                 {
-                    string requested = String(args, "tool", ToolNames[(int)tool]);
-                    int index = Array.FindIndex(ToolNames, name =>
-                        name.Equals(requested, StringComparison.OrdinalIgnoreCase));
-                    if (index < 0) throw new ArgumentException("Unknown tool. Use get_editor.");
-                    float size = Number(args, "brushSize", 0.25f, 500, (float)brushSize);
-                    int hardness = Integer(args, "hardness", 0, 100, (int)Math.Round(brushHardness));
+                    var target = args.TryGetProperty("tool", out _) ? ResolveToolCommand(String(args, "tool")) : null;
+                    float? size = args.TryGetProperty("brushSize", out _) ? Number(args, "brushSize", .25f, 500) : null;
+                    int? hardness = args.TryGetProperty("hardness", out _) ? Integer(args, "hardness", 0, 100) : null;
                     var wantedPrimary = SD.Color.FromArgb(ColorValue(args, "primary", primary.ToArgb()));
                     var wantedSecondary = SD.Color.FromArgb(ColorValue(args, "secondary", secondary.ToArgb()));
-                    SelectTool(index);
-                    var width = this.FindControl<NumericUpDown>("BrushSize");
-                    if (width != null)
-                        width.Value = Math.Clamp((decimal)size, width.Minimum, width.Maximum);
-                    brushSize = size;
-                    brushHardness = hardness;
+                    // Validate the entire request first. Tool changes restore the brush or eraser's
+                    // own size; only an explicit size should override that restored value.
+                    if (target != null) SelectTool((int)target.Tool);
+                    if (size is float requestedSize)
+                        this.FindControl<NumericUpDown>("BrushSize").Value = (decimal)requestedSize;
+                    if (hardness is int requestedHardness)
+                    {
+                        brushHardness = requestedHardness;
+                        if (tool == PaintTool.Recolor) SetRecolorOptionsVisible(true);
+                    }
                     primary = wantedPrimary;
                     secondary = wantedSecondary;
                     UpdateSwatches();
@@ -135,12 +137,14 @@ namespace PaintClone
                 case "invert": document.InvertSelection(); break;
                 case "fill":
                     int fill = ColorValue(args, "color", primary.ToArgb());
-                    EditSelectionPixels("Fill Selection", fill);
-                    result = new { changed = true };
+                    result = new { changed = EditSelectionPixels("Fill Selection", fill) };
                     return true;
                 case "erase":
-                    EditSelectionPixels("Erase Selection", 0);
-                    result = EditorOptions();
+                    // Keep the existing response fields for clients that read editor state here.
+                    var erased = EditSelectionPixels("Erase Selection", 0);
+                    var options = EditorOptions();
+                    options["changed"] = erased;
+                    result = options;
                     return true;
                 default: throw new ArgumentException("Unknown selection action.");
             }
@@ -244,13 +248,23 @@ namespace PaintClone
             return true;
         }
 
-        private object EditorOptions() => new
+        private Dictionary<string, object> EditorOptions(bool includeToolCommands = false)
         {
-            tool = ToolNames[(int)tool], tools = ToolNames,
-            brush = brushPreset.Name, brushSize, hardness = (int)Math.Round(brushHardness),
-            spacing = brushPreset.DefaultSpacing,
-            brushBrowserOpen = this.FindControl<Control>("BrushPane")?.IsVisible == true,
-            primary = $"#{(uint)primary.ToArgb():X8}", secondary = $"#{(uint)secondary.ToArgb():X8}",
-        };
+            var options = new Dictionary<string, object>
+            {
+                ["tool"] = ToolNames[(int)tool], ["tools"] = ToolNames,
+                ["toolId"] = ToolCommands.First(command => command.Tool == tool).Id,
+                ["brush"] = brushPreset.Name, ["brushSize"] = brushSize, ["hardness"] = (int)Math.Round(brushHardness),
+                ["spacing"] = brushPreset.DefaultSpacing,
+                ["brushBrowserOpen"] = this.FindControl<Control>("BrushPane")?.IsVisible == true,
+                ["primary"] = $"#{(uint)primary.ToArgb():X8}", ["secondary"] = $"#{(uint)secondary.ToArgb():X8}",
+            };
+            if (includeToolCommands)
+                options["toolCommands"] = ToolCommands.Select(command => new
+                {
+                    id = command.Id, name = command.Name, shortcut = ToolCommandShortcut(command),
+                }).ToArray();
+            return options;
+        }
     }
 }

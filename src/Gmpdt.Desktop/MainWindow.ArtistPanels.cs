@@ -53,7 +53,7 @@ public sealed partial class MainWindow
         window.Show(this);
     }
 
-    private sealed record LayerMatch(Layer Layer, string Label)
+    private sealed record LayerMatch(Layer Layer, string Label, bool CanEditEffects)
     {
         public override string ToString() => Label;
     }
@@ -62,11 +62,11 @@ public sealed partial class MainWindow
     {
         var target = doc;
         if (target == null || CanvasGestureActive) return;
-        var query = new TextBox { Watermark = "Name, folder, label or blend mode" };
+        var query = new TextBox { Watermark = "Name, folder, label, blend mode or effect" };
         AutomationProperties.SetName(query, "Search layers");
         var filter = new ComboBox
         {
-            ItemsSource = new[] { "All", "Visible", "Hidden", "Clipped", "Alpha locked", "Reference", "Masked" },
+            ItemsSource = new[] { "All", "Visible", "Hidden", "Clipped", "Alpha locked", "Reference", "Masked", "Effects" },
             SelectedIndex = 0,
             MinWidth = 125
         };
@@ -77,10 +77,21 @@ public sealed partial class MainWindow
             for (var folder = layer.Settings.Folder; folder != null; folder = folder.Parent)
                 path = folder.Name + " / " + path;
             string label = layer.Settings.ColorLabel == LayerColorLabel.None ? "" : " · " + layer.Settings.ColorLabel;
+            // Index once per search dialog, never while refreshing brush strokes or on each keystroke.
+            var stack = layer.Settings.EffectStack;
+            var single = layer.Settings.Adjustment ?? layer.Settings.LayerEffect;
+            var resolved = single?.Resolve();
+            string effects = stack != null
+                ? $" · {stack.Name}: " + string.Join(", ", stack.Steps.Select(step => step.Effect + (step.Enabled ? "" : " (off)")))
+                : single != null ? $" · {resolved?.Name ?? single.Effect}" : "";
             return new LayerMatch(layer, $"{target.Layers.Count - i}   {path} · {layer.Blend}{label}" +
-                (layer.Visible ? "" : " · Hidden"));
+                (layer.Visible ? "" : " · Hidden") + effects,
+                !layer.HasClippedCoverage && (stack != null || resolved?.SupportsLiveLayers == true));
         }).ToArray();
         var results = new ListBox();
+        bool editEffects = false;
+        var edit = new Button { Content = "Edit effects…", IsVisible = false };
+        results.SelectionChanged += (_, _) => edit.IsVisible = results.SelectedItem is LayerMatch { CanEditEffects: true };
         var select = new Button { Content = "Select layer", IsDefault = true };
         var cancel = new Button { Content = "Cancel", IsCancel = true };
         var fields = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
@@ -92,7 +103,7 @@ public sealed partial class MainWindow
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
             Spacing = 8,
-            Children = { cancel, select }
+            Children = { edit, cancel, select }
         };
         var body = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10, Margin = new Thickness(14) };
         body.Children.Add(fields);
@@ -122,6 +133,7 @@ public sealed partial class MainWindow
                 4 => layer.Settings.AlphaLock,
                 5 => layer.Settings.FloodReference,
                 6 => layer.RasterMask != null,
+                7 => layer.Settings.EffectStack != null || layer.Settings.LayerEffect != null || layer.Settings.Adjustment != null,
                 _ => true
             };
             var matches = rows.Where(r => Match(r.Layer) && r.Label.Contains(text, StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -140,6 +152,12 @@ public sealed partial class MainWindow
             results.SelectedIndex = Math.Clamp(results.SelectedIndex + (args.Key == Key.Up ? -1 : 1), 0, results.ItemCount - 1);
             results.ScrollIntoView(results.SelectedIndex);
         };
+        edit.Click += (_, _) =>
+        {
+            if (results.SelectedItem is not LayerMatch { CanEditEffects: true }) return;
+            editEffects = true;
+            Choose();
+        };
         select.Click += (_, _) => Choose();
         cancel.Click += (_, _) => dialog.Close();
         dialog.Opened += (_, _) => query.Focus();
@@ -153,5 +171,8 @@ public sealed partial class MainWindow
         ApplyLayerRowSelection(list, new HashSet<long> { id }, id);
         list.ScrollIntoView(list.SelectedIndex);
         view.Focus();
+        if (!editEffects || target != doc || target.Active != selected) return;
+        if (selected.Settings.Adjustment != null) await EditAdjustment(false);
+        else if (selected.Settings.EffectStack != null || selected.Settings.LayerEffect != null) await EditLayerEffect();
     }
 }

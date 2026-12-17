@@ -23,6 +23,10 @@ public sealed partial class MainWindow
         presets.Items.Add(apply);
         presets.Items.Add(update);
         presets.Items.Add(delete);
+        var export = new MenuItem { Header = "_Export PNGs to ZIP…", IsEnabled = false };
+        AutomationProperties.SetName(export, "Export visibility presets as PNGs to ZIP");
+        export.Click += async (_, _) => await ShowPresetExportAsync();
+        presets.Items.Add(export);
         layersMenu.Items.Add(presets);
         layersMenu.SubmenuOpened += (_, e) =>
         {
@@ -30,6 +34,7 @@ public sealed partial class MainWindow
             var target = doc;
             presets.IsEnabled = target != null;
             var names = target == null ? Array.Empty<string>() : LayerVisibilityPresets.Names(target);
+            export.IsEnabled = names.Length > 0;
             Populate(apply, LayerVisibilityPresets.Apply);
             Populate(update, LayerVisibilityPresets.Capture);
             Populate(delete, LayerVisibilityPresets.Delete);

@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PaintClone;
@@ -139,6 +140,78 @@ public sealed class LayerPanelRefreshTests
             Assert.Equal(caption.Text, ToolTip.GetTip(caption));
         }
         finally { doc.MarkSaved(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task FindDisabledEffectByStepAndEditItsStackWithoutUnhidingLayer()
+    {
+        var window = new MainWindow();
+        window.Show();
+        var doc = window.FindControl<DocumentView>("View")!.Document;
+        try
+        {
+            doc.CanvasSize(48, 32, 0, 0);
+            var recipe = EffectRecipe.VhsCover;
+            doc.Active.Settings = doc.Active.Settings with
+            {
+                EffectStack = recipe with { Steps = recipe.Steps.SetItem(2, recipe.Steps[2] with { Enabled = false }) }
+            };
+            doc.Active.Visible = false;
+            doc.Commit("Look", pixels: false);
+            doc.AddLayer();
+            int history = doc.HI;
+            var list = window.FindControl<ListBox>("LayerList")!;
+            Render(window);
+            var row = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(1));
+            var caption = Assert.Single(row.GetVisualDescendants().OfType<TextBlock>(), b => b.Text?.Contains("FX 2/3") == true);
+            Assert.Contains("VHS Cover", caption.Text);
+            Assert.Equal(caption.Text, ToolTip.GetTip(caption));
+            window.FindControl<MenuItem>("LayerFinder")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var finder = Assert.Single(window.OwnedWindows);
+            Render(finder);
+            var controls = finder.GetVisualDescendants().ToArray();
+            var results = Assert.Single(controls.OfType<ListBox>(), box => box.GetType() == typeof(ListBox));
+            var query = Assert.Single(controls.OfType<TextBox>(), b => Avalonia.Automation.AutomationProperties.GetName(b) == "Search layers");
+            var edit = Assert.Single(controls.OfType<Button>(), button => Equals(button.Content, "Edit effects…"));
+            Assert.False(edit.IsVisible);
+            Assert.Single(controls.OfType<ComboBox>()).SelectedItem = "Effects";
+            Assert.Equal(1, results.ItemCount);
+            query.Text = "not a match";
+            Render(finder);
+            Assert.Equal(0, results.ItemCount);
+            Assert.False(edit.IsVisible);
+            query.Text = "film grain";
+            Render(finder);
+            Assert.Contains("Film Grain (off)", Assert.Single(results.Items.Cast<object>()).ToString());
+            Assert.True(edit.IsVisible);
+            edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 100 && !window.OwnedWindows.Any(w => w.Title == "Layer Effect Stack"); i++)
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            var dialog = Assert.Single(window.OwnedWindows, w => w.Title == "Layer Effect Stack");
+            Render(dialog);
+            Assert.Equal(0, doc.Cur);
+            Assert.False(doc.Active.Visible);
+            Assert.Equal(history, doc.HI);
+            Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>()).SelectedIndex = 2;
+            foreach (string name in new[] { "Toggle Effect", "Apply" })
+                Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, name))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 100 && doc.HI == history; i++)
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            Render(window);
+            Assert.Equal(history + 1, doc.HI);
+            Assert.False(doc.Active.Visible);
+            Assert.Contains("FX 3/3", caption.Text);
+            doc.Undo();
+            Render(window);
+            Assert.Contains("FX 2/3", caption.Text);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            doc.MarkSaved();
+            window.Close();
+        }
     }
 
     private static void Render(Window window)

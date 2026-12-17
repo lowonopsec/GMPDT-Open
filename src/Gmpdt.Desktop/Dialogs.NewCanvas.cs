@@ -61,12 +61,16 @@ internal static partial class Dialogs
         var group = new ComboBox { Name = "NewCanvasGroup", ItemsSource = NewCanvasPreset.Groups, SelectedIndex = 0 };
         var preset = new ComboBox { Name = "NewCanvasPreset", HorizontalAlignment = HorizontalAlignment.Stretch };
         var background = new ComboBox { Name = "NewCanvasBackground", ItemsSource = new[] { "White", "Transparent", "Black", "Custom color" }, SelectedIndex = 0 };
+        AutomationProperties.SetName(group, "Preset category");
+        AutomationProperties.SetName(preset, "Canvas preset");
+        AutomationProperties.SetName(background, "Canvas background");
+        ToolTip.SetTip(preset, "Edit either dimension to switch to Custom. For print presets, DPI sets the pixel dimensions.");
         var w = Number("NewCanvasWidth", 800, 1, 20000);
         var h = Number("NewCanvasHeight", 600, 1, 20000);
         var dpi = Number("NewCanvasDpi", 300, 72, 1200);
         var swap = new Button { Content = "Swap width / height" };
-        var color = new Button { Content = "Choose color.", IsVisible = false };
-        var import = new Button { Content = "Open Image." };
+        var color = new Button { Content = "Choose color…", IsVisible = false };
+        var import = new Button { Content = "Open Image…" };
         var ok = Button("OK", true);
         var cancel = Button("Cancel");
         cancel.IsCancel = true;
@@ -139,8 +143,20 @@ internal static partial class Dialogs
         {
             if (filling || preset.SelectedItem is not NewCanvasPreset selected) return;
             var size = selected.Pixels(Dpi(), landscape);
-            w.Value = size.Width;
-            h.Value = size.Height;
+            SetDimensions(size.Width, size.Height);
+        }
+        void SetDimensions(decimal? width, decimal? height)
+        {
+            // Preset and swap update two dependent fields; neither is a manual edit.
+            filling = true;
+            try { w.Value = width; h.Value = height; }
+            finally { filling = false; }
+            Refresh();
+        }
+        void DimensionEdited()
+        {
+            if (filling) return;
+            if (preset.SelectedIndex > 0) preset.SelectedIndex = 0;
             Refresh();
         }
         void SetGroup()
@@ -156,10 +172,10 @@ internal static partial class Dialogs
         group.SelectionChanged += (_, _) => SetGroup();
         preset.SelectionChanged += (_, _) => { landscape = false; ApplyPreset(); };
         dpi.ValueChanged += (_, _) => { if (Print()) ApplyPreset(); Refresh(); };
-        w.ValueChanged += (_, _) => Refresh();
-        h.ValueChanged += (_, _) => Refresh();
+        w.ValueChanged += (_, _) => DimensionEdited();
+        h.ValueChanged += (_, _) => DimensionEdited();
         background.SelectionChanged += (_, _) => Refresh();
-        swap.Click += (_, _) => { landscape = !landscape; (w.Value, h.Value) = (h.Value, w.Value); Refresh(); };
+        swap.Click += (_, _) => { landscape = !landscape; SetDimensions(h.Value, w.Value); };
         color.Click += async (_, _) =>
         {
             if (await ColorPicker(window, custom, "Canvas background color", allowAlpha: false) is { } chosen && window.IsVisible)
@@ -174,6 +190,7 @@ internal static partial class Dialogs
         import.Click += (_, _) => { result = new(0, 0, default, null, OpenExisting: true); window.Close(); };
         cancel.Click += (_, _) => window.Close();
         SetGroup();
+        MainWindow.InheritDialogSkin(owner, window);
         await window.ShowDialog(owner);
         return result;
     }

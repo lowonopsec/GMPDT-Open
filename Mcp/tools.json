@@ -1523,7 +1523,7 @@
   },
   {
     "name": "get_editor",
-    "description": "Inspect active tool, available tools, brush settings and current colors.",
+    "description": "Inspect the active tool, toolCommands (stable IDs, names and direct shortcuts), brush settings and colors.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -1538,12 +1538,13 @@
   },
   {
     "name": "set_editor",
-    "description": "Select a tool or change the current brush size, hardness or colors.",
+    "description": "Select a tool by ID or display name from get_editor, or change brush size, hardness or colors.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "tool": {
-          "type": "string"
+          "type": "string",
+          "description": "Tool ID (for example tool.picker) or display name (Color Picker)."
         },
         "brushSize": {
           "type": "number"
@@ -1605,7 +1606,7 @@
   },
   {
     "name": "edit_selection",
-    "description": "Select all, invert, fill, or erase selection. Fill and erase affect the active layer.",
+    "description": "Select all, invert, fill, or erase selection. Fill and erase return changed=true only when active-layer pixels changed and an undo entry was added.",
     "inputSchema": {
       "type": "object",
       "properties": {

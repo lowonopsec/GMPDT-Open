@@ -249,12 +249,22 @@ namespace PaintClone
 
         static void Validate(Manifest manifest)
         {
-            if (manifest == null || !TextFits(manifest.Id, 96) || !PluginId.IsMatch(manifest.Id) ||
-                !TextFits(manifest.Name, 80) || !TextFits(manifest.Version, 32) ||
-                !TextFits(manifest.EntryType, 240) || !TextFits(manifest.Assembly, 96) ||
+            // Keep discovery and folder installation on the same contract. Name the
+            // offending field so a package author can repair it before granting trust.
+            if (manifest == null)
+                throw new InvalidDataException("plugin.json must contain a package manifest.");
+            if (!TextFits(manifest.Id, 96) || !PluginId.IsMatch(manifest.Id))
+                throw new InvalidDataException("plugin.json: use a lowercase, dotted id such as yourname.example (up to 96 characters).");
+            if (!TextFits(manifest.Name, 80))
+                throw new InvalidDataException("plugin.json: provide a display name of 1 to 80 characters.");
+            if (!TextFits(manifest.Version, 32))
+                throw new InvalidDataException("plugin.json: provide a version of 1 to 32 characters.");
+            if (!TextFits(manifest.EntryType, 240))
+                throw new InvalidDataException("plugin.json: provide the fully qualified entryType (up to 240 characters).");
+            if (!TextFits(manifest.Assembly, 96) ||
                 manifest.Assembly.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
                 !manifest.Assembly.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Expected an id, name, version, DLL filename and fully qualified entryType.");
+                throw new InvalidDataException("plugin.json: set assembly to the DLL filename, e.g. MyPlugin.dll (up to 96 characters).");
             if (manifest.ApiVersion != ApiVersion)
                 throw new InvalidDataException($"This package requests API {manifest.ApiVersion}. This editor supports API {ApiVersion}.");
         }

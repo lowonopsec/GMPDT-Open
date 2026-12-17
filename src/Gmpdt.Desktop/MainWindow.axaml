@@ -296,6 +296,7 @@
       </MenuItem>
       <MenuItem x:Name="OpenSettingsMenu" Header="_Settings" Click="OnOpenSettings" />
       <MenuItem Header="_Help">
+        <MenuItem x:Name="QuickHelpMenu" Header="_Quick Help…" InputGesture="F1" Click="OnQuickHelp" />
         <MenuItem x:Name="FindCommandMenu" Header="Find _Command…" InputGesture="Ctrl+Shift+P" Click="OnFindCommand" />
         <MenuItem x:Name="OpenUpdateSettingsMenu" Header="Check for _Updates…" Click="OnOpenUpdateSettings" />
         <MenuItem Header="Project _Notices…" Click="OnShowProjectNotices" />
@@ -589,7 +590,7 @@
                 BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="0,0,0,1">
           <Grid x:Name="DocumentTabStrip" ColumnDefinitions="*,Auto" SizeChanged="OnDocumentTabStripSizeChanged">
             <Panel ClipToBounds="True">
-              <TextBlock x:Name="EmptyDocumentStrip" Text="No image open" Foreground="{DynamicResource GmpdtThemeMuted}"
+              <TextBlock x:Name="EmptyDocumentStrip" Text="No image open. Choose File → New or Open." TextTrimming="CharacterEllipsis" Foreground="{DynamicResource GmpdtThemeMuted}"
                          Margin="8,0" VerticalAlignment="Center" />
               <StackPanel x:Name="DocumentTabs" Orientation="Horizontal" Margin="8,0" Spacing="6" />
             </Panel>

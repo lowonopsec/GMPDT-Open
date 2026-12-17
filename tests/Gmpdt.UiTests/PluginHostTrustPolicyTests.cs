@@ -44,6 +44,28 @@ public sealed class PluginHostTrustPolicyTests
         Assert.Equal(manifest, PluginHost.InspectFolder(fixture.DirectoryPath));
     }
 
+    [Theory]
+    [InlineData("id", "Sample")]
+    [InlineData("name", " ")]
+    [InlineData("version", "")]
+    [InlineData("entryType", "")]
+    [InlineData("assembly", "MyPlugin")]
+    public void ManifestErrorNamesTheFieldToCorrectBeforeApproval(string field, string value)
+    {
+        using var fixture = new Fixture();
+        var manifest = new System.Collections.Generic.Dictionary<string, object>
+        {
+            ["id"] = "demo.sample", ["name"] = "My Plugin", ["version"] = "1",
+            ["apiVersion"] = PluginHost.ApiVersion, ["assembly"] = "MyPlugin.dll",
+            ["entryType"] = "MyPlugin.Entry",
+        };
+        manifest[field] = value;
+        File.WriteAllText(Path.Combine(fixture.DirectoryPath, "plugin.json"), JsonSerializer.Serialize(manifest));
+        var error = Assert.Throws<InvalidDataException>(() => PluginHost.InspectFolder(fixture.DirectoryPath));
+        Assert.Contains("plugin.json:", error.Message);
+        Assert.Contains(field, error.Message);
+    }
+
     [Fact]
     public void InspectionDoesNotReadOversizedMetadata()
     {

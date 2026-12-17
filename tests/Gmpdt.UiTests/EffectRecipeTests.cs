@@ -242,6 +242,147 @@ public sealed class EffectRecipeTests
         }
     }
 
+    [Fact]
+    public void RecipeSaveIsCreateOnlyAndFailedWritesLeaveNoFiles()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(folder.FullName, "Grade.gmpfx");
+            var vhs = EffectRecipe.VhsCover;
+            Assert.Throws<InvalidDataException>(() => MainWindow.SaveNewEffectRecipe(path, vhs with { Steps = [] }));
+            Assert.Empty(folder.GetFileSystemInfos());
+            MainWindow.SaveNewEffectRecipe(path, vhs);
+            Assert.Throws<IOException>(() => MainWindow.SaveNewEffectRecipe(path, vhs with { Name = "Other" }));
+            Assert.Single(folder.GetFileSystemInfos());
+            using var input = File.OpenRead(path);
+            Assert.Equal(vhs.Name, EffectRecipe.Read(input).Name);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public void BorrowStackAndDuplicateAreIndependentAndSurviveReopeningWithUndo()
+    {
+        var editor = new MainWindow();
+        editor.Show();
+        Dispatcher.UIThread.RunJobs();
+        var doc = editor.FindControl<DocumentView>("View")!.Document;
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".gmpdt");
+        try
+        {
+            doc.CanvasSize(48, 32, 0, 0);
+            var film = EffectRecipe.VhsCover.Steps[2];
+            var source = new EffectRecipe(1, "Texture", [film, film with { Enabled = false }]);
+            doc.Active.Name = "Ink";
+            doc.Active.Settings = doc.Active.Settings with { EffectStack = source };
+            doc.Commit("Source");
+            doc.AddLayer();
+            var original = Pixels(doc.W, doc.H);
+            Px.Set(doc.Active.Bmp, original);
+            var grade = new EffectRecipe(1, "Grade", [new("Invert Colors", [], true, 9)]);
+            doc.Active.Settings = doc.Active.Settings with { EffectStack = grade };
+            doc.Commit("Destination");
+            int history = doc.HI, frames = doc.Timelapse.Count;
+            var edit = editor.EditLayerEffectStack();
+            var dialog = WaitForWindow(editor, "Layer Effect Stack");
+            Append(dialog, "Layer 1: Ink (2)");
+            var list = dialog.GetVisualDescendants().OfType<ListBox>().Single();
+            Assert.Equal(1, list.SelectedIndex);
+            Click(dialog, "Duplicate");
+            Assert.Equal(2, list.SelectedIndex);
+            Click(dialog, "Toggle Effect");
+            Assert.Equal(history, doc.HI);
+            Assert.Equal(frames, doc.Timelapse.Count);
+            Click(dialog, "Apply");
+            PumpUntil(() => edit.IsCompleted);
+            edit.GetAwaiter().GetResult();
+            Assert.Equal(history + 1, doc.HI);
+            Assert.Same(source, doc.Layers[0].Settings.EffectStack);
+            var result = doc.Active.Settings.EffectStack;
+            Assert.Equal("Grade", result.Name);
+            Assert.Equal(new[] { true, true, false, false }, result.Steps.Select(step => step.Enabled));
+            Assert.Equal(film.Seed, result.Steps[2].Seed);
+            Assert.Equal(original, Px.Get(doc.Active.Bmp));
+            var expected = source.Render(grade.Render(original, doc.W, doc.H), doc.W, doc.H);
+            Assert.Equal(expected, Px.Get(doc.Composite()));
+            DocumentIo.Save(doc, path);
+            using var reopened = DocumentIo.Open(path);
+            Assert.Equal(expected, Px.Get(reopened.Composite()));
+            reopened.Undo();
+            Assert.Single(reopened.Active.Settings.EffectStack.Steps);
+            Assert.Equal(original, Px.Get(reopened.Active.Bmp));
+            reopened.Redo();
+            Assert.Equal(expected, Px.Get(reopened.Composite()));
+        }
+        finally
+        {
+            File.Delete(path);
+            foreach (var dialog in editor.OwnedWindows.ToArray()) dialog.Close();
+            doc.MarkSaved();
+            editor.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void OverfullAppendIsAllOrNothingAndUnchangedParametersDoNotAddHistory()
+    {
+        var editor = new MainWindow();
+        editor.Show();
+        Dispatcher.UIThread.RunJobs();
+        var doc = editor.FindControl<DocumentView>("View")!.Document;
+        try
+        {
+            doc.CanvasSize(48, 32, 0, 0);
+            var vhs = EffectRecipe.VhsCover;
+            doc.Active.Settings = doc.Active.Settings with { EffectStack = vhs };
+            doc.Commit("Fixture");
+            doc.MarkSaved();
+            int history = doc.HI;
+            var staged = editor.EditLayerEffectStack();
+            var dialog = WaitForWindow(editor, "Layer Effect Stack");
+            Append(dialog, "VHS Cover");
+            Append(dialog, "VHS Cover");
+            Assert.Equal(6, Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>()).ItemCount);
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), block =>
+                block.Text?.Contains("Cannot append") == true);
+            Click(dialog, "Cancel");
+            PumpUntil(() => staged.IsCompleted);
+            staged.GetAwaiter().GetResult();
+            Assert.Same(vhs, doc.Active.Settings.EffectStack);
+            var edit = editor.EditLayerEffectStack();
+            dialog = WaitForWindow(editor, "Layer Effect Stack");
+            Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>()).SelectedIndex = 2;
+            Click(dialog, "Edit Parameters");
+            var parameters = WaitForWindow(dialog, "Film Grain");
+            Click(parameters, "OK");
+            PumpUntil(() => dialog.GetVisualDescendants().OfType<Button>().Any(button =>
+                Equals(button.Content, "Apply") && button.IsEnabled));
+            Click(dialog, "Apply");
+            PumpUntil(() => edit.IsCompleted);
+            edit.GetAwaiter().GetResult();
+            Assert.Equal(history, doc.HI);
+            Assert.False(doc.Dirty);
+        }
+        finally
+        {
+            foreach (var dialog in editor.OwnedWindows.ToArray()) dialog.Close();
+            doc.MarkSaved();
+            editor.Close();
+        }
+    }
+
+    private static void Append(Window dialog, string label)
+    {
+        var button = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Append ▾"));
+        var menu = Assert.IsType<MenuFlyout>(button.Flyout);
+        menu.ShowAt(button);
+        var item = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Header, label));
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        menu.Hide();
+        Dispatcher.UIThread.RunJobs();
+    }
+
     private static int[] Pixels(int width, int height) => Enumerable.Range(0, width * height)
         .Select(i => unchecked((int)0xFF000000) | ((i * 17 & 255) << 16) |
             ((i * 23 & 255) << 8) | (i * 11 & 255)).ToArray();

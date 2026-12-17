@@ -314,7 +314,13 @@ public class McpBridgeParityTests
         var invalidUnion = await bridge.RequestAsync("tools/call",
             new { name = "set_editor", arguments = new { primary = true } });
         Assert.Equal(-32602, invalidUnion.GetProperty("error").GetProperty("code").GetInt32());
+        var catalog = await ToolValueAsync(bridge, "get_editor", new { });
+        var picker = catalog.GetProperty("toolCommands").EnumerateArray()
+            .Single(row => row.GetProperty("id").GetString() == "tool.picker");
+        var picked = await ToolValueAsync(bridge, "set_editor", new { tool = "tool.picker" });
+        Assert.Equal(picker.GetProperty("name").GetString(), picked.GetProperty("tool").GetString());
         var options = await ToolValueAsync(bridge, "set_editor", new { tool = "Paintbrush", primary = "#FF0000" });
+        Assert.Equal("tool.brush", options.GetProperty("toolId").GetString());
         Assert.Equal("#FFFF0000", options.GetProperty("primary").GetString());
         var palette = await ToolValueAsync(bridge, "get_palette", new { });
         Assert.Equal("Default", palette.GetProperty("name").GetString());

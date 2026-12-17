@@ -200,6 +200,7 @@ namespace PaintClone
                     Content = new SkinGlyph { Source = workspaceIcons[name], Width = 20, Height = 20 },
                 };
                 AutomationProperties.SetName(item, name);
+                AutomationProperties.SetHelpText(item, ToolGuidance((PaintTool)index));
                 const string shortcuts = "BEPFISSSSMMGOOOOZH";
                 char? shortcut = (PaintTool)index switch
                 {
@@ -348,7 +349,10 @@ namespace PaintClone
                 Properties = $"{mode} · {opacity:P0}" +
                     (mask == null ? "" : mask.Value ? " · Mask" : " · Mask off") +
                     (settings.Draft ? " · Draft" : "") +
-                    (inkDepth != null ? $" · {inkDepth}-bit ink" : "");
+                    (inkDepth != null ? $" · {inkDepth}-bit ink" : "") +
+                    (settings.EffectStack is { } stack
+                        ? $" · FX {stack.Steps.Count(step => step.Enabled)}/{stack.Steps.Length}: {stack.Name}"
+                        : settings.LayerEffect != null ? " · FX" : "");
                 Notify(nameof(Properties));
             }
 

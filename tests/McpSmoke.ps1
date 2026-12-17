@@ -76,6 +76,12 @@ try {
     }
     if (!$state.result -or $state.result.isError) { throw "Editor MCP startup failed: $($state | ConvertTo-Json -Depth 8 -Compress)" }
     $null = Tool 'new_image' @{width=64;height=48;transparent=$true;name='MCP smoke'}
+    $catalog = (Tool 'get_editor').text | ConvertFrom-Json
+    if ($catalog.toolCommands.id -notcontains 'tool.brush') { throw 'Missing stable paintbrush ID.' }
+    $selectedTool = (Tool 'set_editor' @{tool='tool.brush'}).text | ConvertFrom-Json
+    if ($selectedTool.toolId -ne 'tool.brush') { throw 'Failed to select tool by stable ID.' }
+    $unchanged = (Tool 'edit_selection' @{action='erase'}).text | ConvertFrom-Json
+    if ($unchanged.changed -ne $false) { throw 'Erasing a transparent image should be a no-op.' }
     $null = Tool 'paint_stroke' @{size=10;hardness=100;points=@(@{x=10;y=12},@{x=20;y=12})}
     $pixel = (Tool 'sample_pixel' @{x=15;y=12}).text
     if ($pixel -notmatch 'FF000000') { throw "Paint did not produce the expected black pixel: $pixel" }
@@ -95,7 +101,7 @@ try {
     }
     $null = Tool 'history' @{action='undo'}
     if ((Tool 'sample_pixel' @{x=15;y=12}).text -notmatch '#00000000') { throw 'Undo did not restore transparency.' }
-    'Verified 53 advertised schemas, stdio and pipe round trips, errors, painting, PNG preview and export, and undo.'
+    "Verified $($actualTools.Count) advertised schemas, stdio and pipe round trips, errors, tool IDs, painting, PNG preview and export, and undo."
 }
 finally {
     foreach ($process in @($bridge, $editor)) {

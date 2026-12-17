@@ -38,14 +38,32 @@ internal static class LayerVisibilityPresets
         return changed;
     }
 
+    // Layers added after capture have no entry. Applying and exporting must agree.
+    private static bool VisibleFor(Layer layer, string name) =>
+        layer.Settings.VisibilityPresets is { } entries && entries.TryGetValue(name, out bool value)
+            ? value : layer.Visible;
+
+    internal static System.Drawing.Bitmap RenderExport(Document document, string name)
+    {
+        if (!Names(document).Contains(name))
+            throw new InvalidOperationException("The visibility preset is no longer available.");
+        // Keep hidden bases in their original slots so clips cannot attach to other layers.
+        // Views borrow the source pixels; only the composed result belongs to the caller.
+        return Document.Compose(document.Layers.Select(layer =>
+        {
+            var view = layer.View(layer.Bmp);
+            view.Visible = !layer.Settings.Draft && VisibleFor(layer, name);
+            return view;
+        }), document.W, document.H);
+    }
+
     internal static bool Apply(Document document, string name)
     {
         bool changed = false;
         foreach (var layer in document.Layers)
         {
-            // A layer added after capture has no entry. Keep its current visibility.
-            if (layer.Settings.VisibilityPresets is not { } entries ||
-                !entries.TryGetValue(name, out bool value) || layer.Visible == value) continue;
+            bool value = VisibleFor(layer, name);
+            if (layer.Visible == value) continue;
             layer.Visible = value;
             changed = true;
         }

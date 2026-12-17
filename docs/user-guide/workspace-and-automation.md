@@ -41,8 +41,13 @@ original arrangement.
 - Under **Studio → Arrange Panels**, swap Tools and Inspector, reorder **History**,
   **Layers**, and **Colors**, or float a panel into its own window. Closing a
   floating panel docks the actual panel again, without changing the document.
-- Choose **Studio → Workspace Layouts → Manage Layouts…** to rename or delete
-  a saved setup.
+- In **Studio → Workspace Layouts → Manage Layouts…**, select a saved layout
+  and choose **Export…** to share one `.gmpdt-layout.json` file. **Import…**
+  adds a named copy without replacing another layout or moving your current
+  panels. Choose the new name in **Workspace Layouts** when you're ready to
+  switch. You can also rename or delete saved layouts in **Manage Layouts**.
+  The file includes panel widths, sides, order, visibility, floating state and
+  illustration controls, not artwork, keyboard bindings or monitor positions.
 - For a Layers-only sidebar, choose **Studio → Arrange Panels → History →
   Show Panel** to uncheck it; do the same for Colors. Hidden panes don't leave
   gaps. If you hide all three, the sidebar and its divider disappear. A hidden
@@ -71,9 +76,28 @@ original arrangement.
   images, switch between them, and sample colors directly from a reference.
   These reference images are session-only.
 - **View → Color Studio** offers a hue and saturation/value picker and recent
-  foreground colors. **Settings → User Interface → Keyboard Shortcuts…** lets you record, reset, or
-  unassign shortcuts for supported commands. Some text-editing and pending
-  canvas operations reserve their keys.
+  foreground colors.
+
+## Find and share keyboard shortcuts
+
+Open **Settings → User Interface → Keyboard Shortcuts…**. Press **Ctrl+F**
+and type a command, a key combination such as `Ctrl+B`, or `=B` to find
+just the action on the bare B key. Use **↑/↓**, then **Enter** or **Record
+shortcut**, and press the new keys. **Esc** stops recording. If a shortcut
+is taken, find the other action and **Unassign** it first. Some keys stay
+reserved for typing, menus and unfinished edits.
+
+- **Changed only** shows departures from the defaults, including disabled
+  shortcuts. **Reset selected** restores one default; **Reset all** restores
+  the whole set, even with a filter active.
+- **Export…** writes all staged overrides (not just filtered rows) to a
+  `.gmpdt-keys.json` file. Save separate sets for drawing and editing or
+  move a set to another machine. Unchanged commands use the receiving
+  version's defaults.
+- **Import…** replaces the pending list, not your live keys. Export any
+  unsaved setup you want to keep first. Review with **Changed only**, then
+  **Save** to apply or **Cancel** to keep your previous bindings. Unknown
+  commands or conflicting bindings are rejected as a set.
 
 ## Recover work without replacing the original
 
@@ -126,8 +150,19 @@ Only connect clients you trust to edit files locally under your account.
 The assistant preview is the **committed** image, not a live preview with pending
 drag handles. See [MCP setup and command reference](../MCP.md) for PID
 selection, example configuration, and desktop/automation differences.
-Install an effect plug-in only when you trust its code. Developing plug-ins is
-covered separately in the [plug-in SDK guide](../PAINTCLONE-PLUGIN-SDK.md).
+
+## Find an installed plug-in effect
+
+In **Settings → Plugins → Manage Plugins…**, choose **Details** beside a
+package to inspect it without changing its checkbox. For a loaded package,
+follow the **Effects** menu path shown there. The same list identifies the
+effects that support live layers and gives their stable IDs for automation.
+If an effect is missing, check the package status and folder here first.
+
+**Details** does not run code or approve anything. Check a package and use
+**Apply** only if you trust its code to run with your account permissions.
+**Detect Plugins** rescans installed folders and may reload approved packages.
+The **Plugin Development Guide** button opens the [SDK guide](../PAINTCLONE-PLUGIN-SDK.md) offline.
 
 ## When a tool is missing or input feels wrong
 

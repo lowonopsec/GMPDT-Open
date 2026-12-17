@@ -303,13 +303,20 @@ is a separate undo step. Commands that open their own tools still open normally.
    is checked, the result updates onscreen for canvases up to 4 megapixels,
    including while you adjust an effect's parameters.
 3. Pick a row and use **Edit Parameters**, **Toggle Effect**, or **Move Up/Down**.
+   **Duplicate** inserts a copy just below that row. For example, duplicate
+   Film Grain and edit the copy to compare two settings by toggling each one.
    Uncheck **Preview on canvas** to compare with the layer before your changes.
-   Click **Apply** to make one undoable edit; the original layer pixels stay intact.
-4. Type a recipe name and use **Save Recipe** to save a standalone `.gmpfx` file.
-   In a different project, open **Effect Stack → Open Recipe** to reuse it.
-   Loading a recipe replaces the staged list, but does not affect the layer
-   unless you apply the changes.
-5. Save the project as `.ora` to reopen and edit the stack in GMPDT. Export the
+4. To keep your effects and add another look, choose **Append ▾**. Pick another
+   layer to copy its compatible effects without copying its artwork, or choose
+   **Saved recipe…** to add a `.gmpfx` file. The new steps run last and can be
+   edited independently. If the combined stack exceeds eight steps, nothing is
+   appended. **Open Recipe** and **Load VHS Cover** replace the staged list instead.
+5. Type a recipe name and use **Save Recipe** to save the combined look to a
+   new `.gmpfx` file, also usable in [batch export](../BATCH-EXPORT.md).
+   **Apply** commits all changes in one undo step without altering the source
+   pixels. **Cancel** discards the staged changes, not a file you already saved.
+6. Save the project as `.gmpdt` or `.ora` to reopen and edit the stack in GMPDT.
+   Use `.gmpdt` to keep undo history across sessions. Export the
    **composite** to include the effect in a flattened PNG. Individual layer
    PNG exports still contain the original layer pixels.
 

@@ -45,6 +45,14 @@ namespace PaintClone
             init => hiddenPanels = value is >= 0 and <= AllInspectorPanels ? value : 0;
         }
 
+        internal StudioProfile WithName(string name) =>
+            new(name, ToolsVisible, InspectorVisible, ToolsWidth, InspectorWidth, DockSwapped, InspectorOrder, FloatingPanels)
+            {
+                IllustrationShortcuts = IllustrationShortcuts,
+                IllustrationBrushControls = IllustrationBrushControls,
+                HiddenPanels = HiddenPanels,
+            };
+
         internal static string NormalizeInspectorOrder(string order)
         {
             // H=History, L=Layers, C=Colors. Only complete permutations are valid.
@@ -200,7 +208,7 @@ namespace PaintClone
                 profile.DockSwapped, profile.InspectorOrder, profile.FloatingPanels)
                 { IllustrationShortcuts = profile.IllustrationShortcuts, IllustrationBrushControls = profile.IllustrationBrushControls, HiddenPanels = profile.HiddenPanels });
             if (profiles.Count > MaxProfiles)
-                profiles.RemoveRange(0, profiles.Count - MaxProfiles);
+                throw new InvalidOperationException("Your layout list is full. Delete a layout or update one you already saved.");
 
             Write(profiles);
             return true;
@@ -218,9 +226,7 @@ namespace PaintClone
             if (existing >= 0 && existing != index)
                 throw new ArgumentException("A layout with that name already exists.", nameof(replacement));
 
-            var profile = profiles[index];
-            profiles[index] = new StudioProfile(replacement, profile.ToolsVisible, profile.InspectorVisible,
-                profile.ToolsWidth, profile.InspectorWidth, profile.DockSwapped, profile.InspectorOrder, profile.FloatingPanels);
+            profiles[index] = profiles[index].WithName(replacement);
             Write(profiles);
             return true;
         }

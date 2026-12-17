@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -49,15 +50,39 @@ namespace PaintClone
             return button;
         }
 
+        // Names, import diagnostics and plugin messages can span many lines. Keep
+        // the decision row and any trust warning outside the scrolling message.
+        private static Grid MessageLayout(string message, Control footer, string warning = null)
+        {
+            var panel = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto"), Margin = new Thickness(18) };
+            var messageView = new ScrollViewer
+            {
+                Focusable = true,
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
+            };
+            panel.Children.Add(messageView);
+            if (!string.IsNullOrEmpty(warning))
+            {
+                var note = new TextBlock { Text = warning, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+                Grid.SetRow(note, 1);
+                panel.Children.Add(note);
+            }
+            Grid.SetRow(footer, 2);
+            panel.Children.Add(footer);
+            return panel;
+        }
+
         public static async Task Info(Window owner, string title, string message)
         {
             var window = Shell(title, 420, 200);
+            window.CanResize = true;
+            window.MinHeight = 140;
+            window.MinWidth = 300;
             var ok = Button("OK", true);
-            var text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap };
-            var panel = new StackPanel { Spacing = 14, Margin = new Thickness(18) };
-            panel.Children.Add(text);
-            panel.Children.Add(Buttons(ok, null));
-            window.Content = panel;
+            ok.IsCancel = true;
+            window.Content = MessageLayout(message, Buttons(ok, null));
             ok.Click += (_, _) => window.Close();
             MainWindow.InheritDialogSkin(owner, window);
             await window.ShowDialog(owner);
@@ -76,26 +101,7 @@ namespace PaintClone
             var ok = Button("OK", true);
             var cancel = Button("Cancel");
             cancel.IsCancel = true;
-            var messageView = new ScrollViewer
-            {
-                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-                Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
-            };
-            // Give the text the remaining space, not an unbounded StackPanel that
-            // can push the consent buttons below the window.
-            var panel = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto"), Margin = new Thickness(18) };
-            panel.Children.Add(messageView);
-            if (!string.IsNullOrEmpty(warning))
-            {
-                var note = new TextBlock { Text = warning, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-                Grid.SetRow(note, 1);
-                panel.Children.Add(note);
-            }
-            var buttons = Buttons(ok, cancel);
-            Grid.SetRow(buttons, 2);
-            panel.Children.Add(buttons);
-            window.Content = panel;
+            window.Content = MessageLayout(message, Buttons(ok, cancel), warning);
             bool result = false;
             ok.Click += (_, _) => { result = true; window.Close(); };
             cancel.Click += (_, _) => window.Close();
@@ -114,10 +120,10 @@ namespace PaintClone
             var buttons = Buttons(cancel, null);
             buttons.Children.Insert(0, discard);
             buttons.Children.Insert(0, save);
-            var panel = new StackPanel { Spacing = 14, Margin = new Thickness(18) };
-            panel.Children.Add(new TextBlock { Text = $"Save changes to {name}?", TextWrapping = TextWrapping.Wrap });
-            panel.Children.Add(buttons);
-            window.Content = panel;
+            window.CanResize = true;
+            window.MinWidth = 360;
+            window.MinHeight = 152;
+            window.Content = MessageLayout($"Save changes to {name}?", buttons);
             SaveDecision result = SaveDecision.Cancel;
             save.Click += (_, _) => { result = SaveDecision.Save; window.Close(); };
             discard.Click += (_, _) => { result = SaveDecision.Discard; window.Close(); };
@@ -133,11 +139,9 @@ namespace PaintClone
             var box = new TextBox { Text = initial ?? string.Empty };
             var ok = Button("OK", true);
             var cancel = Button("Cancel");
-            var panel = new StackPanel { Spacing = 10, Margin = new Thickness(18) };
-            panel.Children.Add(new TextBlock { Text = label });
-            panel.Children.Add(box);
-            panel.Children.Add(Buttons(ok, cancel));
-            window.Content = panel;
+            cancel.IsCancel = true;
+            AutomationProperties.SetName(box, label);
+            window.Content = MessageLayout(label, new StackPanel { Spacing = 2, Children = { box, Buttons(ok, cancel) } });
             string result = null;
             ok.Click += (_, _) => { result = box.Text; window.Close(); };
             cancel.Click += (_, _) => window.Close();
@@ -163,6 +167,9 @@ namespace PaintClone
             var h = new NumericUpDown { Minimum = 1, Maximum = max, Value = Math.Clamp(height, 1, max), Increment = 1 };
             var ok = Button("OK", true);
             var cancel = Button("Cancel");
+            cancel.IsCancel = true;
+            AutomationProperties.SetName(w, "Width");
+            AutomationProperties.SetName(h, "Height");
             var grid = new Grid
             {
                 ColumnDefinitions = new ColumnDefinitions("Auto,*"),

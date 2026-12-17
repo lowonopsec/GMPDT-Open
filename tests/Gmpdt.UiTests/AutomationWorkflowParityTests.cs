@@ -74,6 +74,9 @@ public sealed class AutomationWorkflowParityTests
         Assert.True(filled.GetProperty("changed").GetBoolean());
         Assert.Equal(history + 1, document.HI);
         Assert.Equal("Fill Selection", document.Hist[document.HI].Name);
+        var unchanged = Run(window, "edit_selection", new { action = "fill", color = "#FFFF0000" });
+        Assert.False(unchanged.GetProperty("changed").GetBoolean());
+        Assert.Equal(history + 1, document.HI);
         Assert.Equal(unchecked((int)0xFFFF0000), document.Active.Bmp.GetPixel(50, 50).ToArgb());
         Assert.Equal(unchecked((int)0xFFFFFFFF), document.Active.Bmp.GetPixel(200, 50).ToArgb());
         document.Undo();
@@ -82,7 +85,13 @@ public sealed class AutomationWorkflowParityTests
         SetMask(document, 0, 0, 100, 100);
         document.Commit("Fixture");
         document.MarkSaved();
+        history = document.HI;
         var erased = Run(window, "edit_selection", new { action = "erase" });
+        Assert.True(erased.GetProperty("changed").GetBoolean());
+        Assert.Equal("Paintbrush", erased.GetProperty("tool").GetString());
+        var again = Run(window, "edit_selection", new { action = "erase" });
+        Assert.False(again.GetProperty("changed").GetBoolean());
+        Assert.Equal(history + 1, document.HI);
         Assert.Equal(0, (int)document.Active.Bmp.GetPixel(50, 50).A);
         Assert.Equal(255, (int)document.Active.Bmp.GetPixel(200, 50).A);
 

@@ -113,6 +113,8 @@ namespace PaintClone
             var tab = document == null ? null : documents.Find(item => item.Document == document);
             var targetLayer = document?.Active;
             var history = document?.Hist[document.HI];
+            var selection = document?.Mask;
+            var draft = CurrentClipboardCanvasDraft();
 
             // The current system clipboard wins, even if GMPDT copied something earlier.
             await clipboardPublication;
@@ -137,7 +139,7 @@ namespace PaintClone
             // The document may have changed (or the window closed) while the platform
             // clipboard was being read; never paste into a stale editor surface.
             if (doc != document || tab == null || !documents.Contains(tab) ||
-                document.Hist[document.HI] != history || painting) return;
+                document.Hist[document.HI] != history) return;
             // Selecting a different layer does not create a history entry. Paste as
             // New Layer also uses this anchor to choose the new layer's folder and position.
             if (document.Active != targetLayer)
@@ -145,7 +147,11 @@ namespace PaintClone
                 this.FindControl<TextBlock>("StatusLeft").Text = "Paste canceled: the active layer changed. Paste again on the intended layer.";
                 return;
             }
-
+            if (CanvasGestureActive || document.Mask != selection || CurrentClipboardCanvasDraft() != draft)
+            {
+                this.FindControl<TextBlock>("StatusLeft").Text = "Paste canceled: the canvas edit changed. Paste again when ready.";
+                return;
+            }
 
             var topLeft = view.ToImageUnclamped(new Point(0, 0));
             var position = new SD.PointF(
@@ -158,6 +164,11 @@ namespace PaintClone
                 if (!windowClosed) await Dialogs.Info(this, "Could not place image", error.Message);
             }
         }
+
+        // A new floating edit need not change history until Finish. Preserve it when
+        // an older clipboard request completes instead of committing it with that request.
+        private (object, object, object, object, object, object) CurrentClipboardCanvasDraft() =>
+            (gradient, shapeDraft, placement, selectionTransform, textDraft, warpDraft);
 
         private static SD.Bitmap ToBitmap(ClipboardImage image)
         {

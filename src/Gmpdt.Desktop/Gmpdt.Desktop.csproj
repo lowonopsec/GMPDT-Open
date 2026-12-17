@@ -41,6 +41,7 @@
   <ItemGroup>
     <AvaloniaResource Include="Assets/workspace-icons.png" />
     <EmbeddedResource Include="Assets/Themes/*.png" LogicalName="Gmpdt.Theme.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../docs/PAINTCLONE-PLUGIN-SDK.md" LogicalName="Gmpdt.PluginGuide.md" />
     <AvaloniaResource Include="../../GMPDT.ico" Link="Assets/GMPDT.ico" />
     <ProjectReference Include="../Gmpdt.Core/Gmpdt.Core.csproj" />
     <!-- Codec worker executable ships beside the app; plugin code only ever

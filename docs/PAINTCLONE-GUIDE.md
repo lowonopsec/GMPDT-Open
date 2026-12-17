@@ -64,7 +64,7 @@ Start GMPDT with `--enable-mcp` and use the local bridge. The CLI command `GMPDT
 
 Pass `resampling` to `edit_image` with `action: "resize"`, or to `set_placement` while an imported image is pending. The choices are `Bicubic`, `Bilinear`, and `Nearest neighbor`.
 
-Open **Settings → Plugins → Manage Plugins…** to detect packages, enable or disable them immediately, and inspect errors. Use the [plugin SDK guide](PAINTCLONE-PLUGIN-SDK.md) and the `GMPDT.PluginStarter.zip` beside the executable to build filters and image generators. The starter includes two examples, a build script, and instructions for AI coding agents. Use `list_plugins`, `list_effects`, and `apply_effect` through MCP to test custom effects directly in the editor.
+In the unified editor, open **Settings → Plugins → Manage Plugins… → Details** to find effects and inspect errors without changing approvals. Check only packages you trust and use **Apply** to save changes. Use the [plugin SDK guide](PAINTCLONE-PLUGIN-SDK.md) and the source repository’s `PluginStarter/` folder to build filters and image generators. The starter includes two examples, a build script, and instructions for AI coding agents. Use `list_plugins`, `list_effects`, and `apply_effect` through MCP to test custom effects directly in the editor.
 
 ## Control the app without the mouse
 

@@ -21,6 +21,10 @@ For a drawing from scratch, follow [From a sketch to a colored illustration](ill
    share just the finished picture, use **File → Export** and choose PNG or
    JPEG instead of sending your project.
 
+For print work, choose **File → New → Print**, pick a paper preset and set DPI.
+**Swap width / height** keeps the paper preset. Typing either dimension changes
+the preset to **Custom**, so changing DPI no longer replaces your pixel size.
+
 For updates, use **Settings → Updates**. **Help → Check for Updates…** opens that page on builds with Settings.
 See [update settings and manual downloads](../../README.md#updates). Use
 [GitHub Actions candidates](https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml)
@@ -30,6 +34,12 @@ See [launch and update troubleshooting](../LAUNCH-AND-UPDATES.md) for common fir
 
 ## Find your way around
 
+Press **F1** or choose **Help → Quick Help…** for offline instructions for the
+current tool. If a selection is restricting your edits, the dialog points to
+**Deselect All**. Its shortcut hints follow your custom bindings. **Esc**
+returns to the canvas; **Find Command…** opens search on regular raster tabs.
+Hover the tool name above the canvas for a shorter reminder.
+
 ![GMPDT workspace with arrows to the File menu, tool options, document tab, toolbar, Layers and Colors.](images/walkthrough-workspace.png)
 
 **1. File:** Open, Save As, or Export. **2. Tool options:** change with the
@@ -38,8 +48,11 @@ do on the canvas. **5. Layers:** choose what to edit. **6. Colors:** choose what
 to paint with. **Ctrl+Z** undoes a committed edit; **Ctrl+B** fits the canvas.
 
 Tip: Press **Ctrl+Shift+P** (or choose **Help → Find Command…**) and type a
-command name or category if you do not know which menu it lives in. Use the
-arrow keys to pick a result, then press **Enter**.
+command, menu, tool or current shortcut. Try `eyedropper` for Color Picker,
+`shapes heart` to jump straight to the Heart preset, or `Ctrl+Shift+D` to
+check what that shortcut does. Use **↑** / **↓** and **Enter** to run a
+result, or **Esc** to cancel. Keys that cycle through a group are not shown
+as direct shortcuts for individual tools.
 
 ## Change app settings
 

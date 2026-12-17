@@ -590,6 +590,31 @@ public class ImageClipboardTests
     }
 
     [AvaloniaFact]
+    public async Task Delayed_Paste_Does_Not_Commit_A_New_Floating_Edit()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var document = s.View.Document;
+        var history = document.Hist[document.HI];
+        var pending = new TaskCompletionSource<ClipboardImage>();
+        window.ClipboardOverride = new FakeImageClipboard { Pending = pending };
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(await window.StagePlacedBitmapAsync(Px.Make(7, 6), "Reference", false, SD.PointF.Empty));
+        var originalBounds = window.PlacementBounds;
+        pending.SetResult(SolidImage(4, 4, unchecked((int)0xFF123456)));
+        PumpUntil(() => window.FindControl<TextBlock>("StatusLeft").Text.Contains("the canvas edit changed"),
+            "a delayed paste must not finish a newer floating edit");
+
+        Assert.True(window.HasPlacement);
+        Assert.Equal(originalBounds, window.PlacementBounds);
+        Assert.Same(history, document.Hist[document.HI]);
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Assert.Same(history, document.Hist[document.HI]);
+    }
+
+    [AvaloniaFact]
     public void Paste_Rejects_A_Result_For_A_Document_That_Is_No_Longer_Active()
     {
         using var s = new Session();

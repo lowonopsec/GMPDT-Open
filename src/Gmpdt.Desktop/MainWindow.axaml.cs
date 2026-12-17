@@ -493,7 +493,9 @@ namespace PaintClone
             }
             tool = ToolValues[index];
             this.FindControl<ToggleButton>("TransparentInk").IsVisible = tool == PaintTool.Brush;
-            this.FindControl<TextBlock>("CurrentTool").Text = ToolNames[index];
+            var toolLabel = this.FindControl<TextBlock>("CurrentTool");
+            toolLabel.Text = ToolNames[index];
+            ToolTip.SetTip(toolLabel, ToolGuidance(tool) + "\nF1: Quick Help");
             this.FindControl<SkinGlyph>("CurrentToolIcon").Source = workspaceIcons[ToolNames[index]];
             bool hasAntialias = HasWidthOptions || tool is PaintTool.LassoFill or PaintTool.LassoEraser;
             this.FindControl<StackPanel>("BrushOptions").IsVisible = hasAntialias;
@@ -1598,11 +1600,8 @@ namespace PaintClone
         private void OnFillSelection(object sender, Avalonia.Interactivity.RoutedEventArgs e) =>
             EditSelectionPixels("Fill Selection", primary.ToArgb());
 
-        private void EditSelectionPixels(string name, int color)
-        {
-            if (doc == null) return;
-            RasterRegion.Replace(doc, color, name);
-        }
+        private bool EditSelectionPixels(string name, int color) =>
+            doc != null && RasterRegion.Replace(doc, color, name);
 
         private void Undo()
         {
@@ -2039,15 +2038,18 @@ namespace PaintClone
 
         private async void OnAbout(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
-            await Dialogs.Info(this, "About GMPDT",
-                "GMPDT — layered raster editor.\n\nLinux port built with Avalonia and SkiaSharp. " +
-                "OpenRaster (.ora) preserves layers; other formats export the flattened composite. " +
-                "Effects and adjustments run on the CPU.");
+            await Dialogs.Info(this, "About GMPDT", AboutEditor);
         }
 
         // ------------------------------------------------------------ keyboard
         private async void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Key == Key.F1 && e.KeyModifiers == KeyModifiers.None)
+            {
+                e.Handled = true;
+                OnQuickHelp(this, null);
+                return;
+            }
             if (ActivePrecisionPane != null && !IsPrecisionSharedShortcut(e)) return;
             // Let Avalonia's font ComboBox see the subsequent text-input event before
             // a tool shortcut can hide it or move focus away.
@@ -2060,11 +2062,10 @@ namespace PaintClone
                 return;
             }
             if (allLayerErase != null) FinishStroke();
-            if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.F1 or Key.F6)
+            if (e.KeyModifiers == KeyModifiers.None && e.Key == Key.F6)
             {
                 e.Handled = true;
-                if (e.Key == Key.F1) OnAbout(this, null);
-                else OnToggleWorkspacePanels(this, null);
+                OnToggleWorkspacePanels(this, null);
                 return;
             }
             if (e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None)

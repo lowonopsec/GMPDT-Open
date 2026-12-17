@@ -143,11 +143,11 @@ current angle, or pass 0 to reset it.
 | `export_cmyk` | path | Export the committed composite as a generic CMYK TIFF. |
 | `place_qr` | text | Generate a local QR code and place it on a new layer using the draft workflow. |
 | `resize_selection` | radius | Expand or contract the current selection radius in pixels. |
-| `get_editor` | — | Inspect active tool, available tools, brush settings and current colors. |
-| `set_editor` | — | Select a tool or change the current brush size, hardness or colors. |
+| `get_editor` | — | Inspect `toolId`, tool name, brush settings and colors. `toolCommands` lists stable `id`, display `name`, and direct `shortcut` (empty if unassigned or reached only by cycling). The original `tools` name list is retained. |
+| `set_editor` | — | Use a stable ID like `{"tool":"tool.picker"}` or an existing name like `{"tool":"Color Picker"}`. Search the same ID with **Find Command**. Optional `brushSize` (0.25–500), `hardness` (0–100), `primary` and `secondary` are validated before switching. Omit size to restore the tool’s remembered brush or eraser width. |
 | `list_brushes` | — | List built-in and loaded custom brushes; Anime / VN entries include collection and useCase. Use their names with select_brush. |
 | `detect_plugins` | — | Rescan the installed plugin catalog and reload enabled packages. Does not install or authorize code. |
-| `edit_selection` | action | Select all, invert, fill, or erase selection. Fill and erase affect the active layer. |
+| `edit_selection` | action | Select all, invert, fill, or erase selection. Fill and erase return changed=true only when active-layer pixels changed and an undo entry was added. |
 | `edit_image` | action | Resize the image with a choice of resampling, crop to a selection, flip, rotate, or flatten. |
 | `edit_layers` | action | Operate on the active layer. Changes are undoable. |
 | `timelapse` | action | Inspect, record, pause, or export the active document timelapse as an animated GIF. |

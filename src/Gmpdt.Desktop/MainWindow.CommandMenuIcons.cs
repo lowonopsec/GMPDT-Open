@@ -107,6 +107,7 @@ public sealed partial class MainWindow
             ["Perspective Warp"] = "Perspective Warp",
             ["Find Effects"] = "Zoom",
             ["Repeat Last Effect"] = "Repeat Last Effect",
+            ["Quick Help"] = "Info",
             ["About GMPDT"] = "Info",
             ["Settings"] = "Adjust",
             ["Illustration Workspace"] = "Studio",

@@ -23,6 +23,15 @@ public sealed partial class MainWindow
         Patterns = new[] { "*.gmpfx", "*.GMPFX" },
     };
 
+    private enum RecipeFileAction { Open, Append, Save }
+
+    internal static void SaveNewEffectRecipe(string path, EffectRecipe recipe) =>
+        AtomicDocumentWrite.Write(path, staging =>
+        {
+            using var output = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            recipe.Write(output);
+        }, overwrite: false);
+
     private async void OnEditLayerEffectStack(object sender, RoutedEventArgs e) => await EditLayerEffectStack();
 
     internal async Task EditLayerEffectStack()
@@ -55,7 +64,7 @@ public sealed partial class MainWindow
         var window = new Window
         {
             Title = "Layer Effect Stack",
-            Width = 560, Height = 430, MinWidth = 460, MinHeight = 380,
+            Width = 580, Height = 460, MinWidth = 460, MinHeight = 420,
             ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
         var name = new TextBox { Text = previous?.Name ?? "Custom Effects", MaxLength = EffectRecipe.MaximumNameLength };
@@ -67,12 +76,18 @@ public sealed partial class MainWindow
         var previewStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var add = new Button { Content = "Add Effect" };
         var edit = new Button { Content = "Edit Parameters" };
+        var duplicate = new Button { Content = "Duplicate" };
+        ToolTip.SetTip(duplicate, "Insert an independent copy below the selected effect, keeping its settings and seed.");
         var toggle = new Button { Content = "Toggle Effect" };
         var remove = new Button { Content = "Remove" };
         var up = new Button { Content = "Move Up" };
         var down = new Button { Content = "Move Down" };
         var vhs = new Button { Content = "Load VHS Cover" };
         var open = new Button { Content = "Open Recipe…" };
+        ToolTip.SetTip(open, "Replace the staged stack with a saved recipe.");
+        var appendMenu = new MenuFlyout();
+        var append = new Button { Content = "Append ▾", Flyout = appendMenu };
+        ToolTip.SetTip(append, "Keep the staged effects and add a recipe or another layer’s effects after them.");
         var save = new Button { Content = "Save Recipe…" };
         var apply = new Button { Content = "Apply", IsDefault = true };
         var cancel = new Button { Content = "Cancel", IsCancel = true };
@@ -91,6 +106,8 @@ public sealed partial class MainWindow
             int selected = list.SelectedIndex;
             var step = selected >= 0 && selected < entries.Count ? entries[selected] : null;
             add.IsEnabled = !busy && entries.Count < EffectRecipe.MaximumSteps;
+            append.IsEnabled = add.IsEnabled;
+            duplicate.IsEnabled = add.IsEnabled && step != null;
             edit.IsEnabled = !busy && step?.Resolve()?.Ps.Length > 0;
             toggle.IsEnabled = remove.IsEnabled = !busy && step != null;
             up.IsEnabled = !busy && selected > 0;
@@ -193,6 +210,8 @@ public sealed partial class MainWindow
 
         void Refresh(int selected)
         {
+            status.Text = entries.Count == EffectRecipe.MaximumSteps
+                ? $"Stack full ({EffectRecipe.MaximumSteps} effects). Remove a step to add another." : "";
             list.ItemsSource = entries.Select((step, i) =>
                 $"{i + 1}. {step.Resolve()?.Name ?? step.Effect}{(step.Enabled ? "" : " (disabled)")}").ToArray();
             list.SelectedIndex = entries.Count == 0 ? -1 : Math.Clamp(selected, 0, entries.Count - 1);
@@ -206,6 +225,20 @@ public sealed partial class MainWindow
             entries = recipe.Steps.ToList();
             Refresh(0);
             status.Text = "Recipe loaded into the editor. Apply to update the layer.";
+        }
+
+        void AppendRecipe(EffectRecipe recipe)
+        {
+            if (!PreviewTargetIsCurrent()) return;
+            int start = entries.Count;
+            if (start + recipe.Steps.Length > EffectRecipe.MaximumSteps)
+            {
+                status.Text = $"Cannot append {recipe.Steps.Length} effects. Only {EffectRecipe.MaximumSteps - start} slots left.";
+                return;
+            }
+            if (start == 0 && name.Text == "Custom Effects") name.Text = recipe.Name;
+            entries.AddRange(recipe.Steps);
+            Refresh(start);
         }
 
         void Move(int direction)
@@ -250,18 +283,17 @@ public sealed partial class MainWindow
             finally { parameterPreview = null; busy = false; UpdateButtons(); }
         }
 
-        async Task UseRecipeFile(bool writing)
+        async Task UseRecipeFile(RecipeFileAction action)
         {
             if (busy) return;
             busy = true;
             UpdateButtons();
             try
             {
-                if (writing)
+                if (action == RecipeFileAction.Save)
                 {
-                    using var bytes = new MemoryStream();
                     var recipe = CurrentRecipe();
-                    recipe.Write(bytes);
+                    if (!recipe.IsValid()) throw new InvalidDataException("Give the recipe a name and include at least one valid effect.");
                     using var file = await window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                     {
                         Title = "Save new GMPDT effect recipe",
@@ -275,24 +307,24 @@ public sealed partial class MainWindow
                     if (Path.GetExtension(path).Length == 0) path += ".gmpfx";
                     if (!path.EndsWith(".gmpfx", StringComparison.OrdinalIgnoreCase))
                         throw new IOException("Choose a file ending in .gmpfx.");
-                    await Task.Run(() =>
-                    {
-                        using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                        bytes.WriteTo(output);
-                    });
+                    await Task.Run(() => SaveNewEffectRecipe(path, recipe));
                     status.Text = "Saved " + Path.GetFileName(path) + ".";
                 }
                 else
                 {
                     var files = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
                     {
-                        Title = "Open GMPDT effect recipe", AllowMultiple = false,
+                        Title = action == RecipeFileAction.Append ? "Append GMPDT effect recipe" : "Open GMPDT effect recipe",
+                        AllowMultiple = false,
                         FileTypeFilter = new[] { EffectRecipeFileType },
                     });
                     if (files.Count == 0) return;
                     using var file = files[0];
                     using var stream = await file.OpenReadAsync();
-                    LoadRecipe(await Task.Run(() => EffectRecipe.Read(stream)));
+                    var imported = await Task.Run(() => EffectRecipe.Read(stream));
+                    if (!PreviewTargetIsCurrent()) return;
+                    if (action == RecipeFileAction.Append) AppendRecipe(imported);
+                    else LoadRecipe(imported);
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
@@ -305,6 +337,14 @@ public sealed partial class MainWindow
         window.Opened += (_, _) => { opened = true; QueuePreview(); };
         add.Click += async (_, _) => await Configure(false);
         edit.Click += async (_, _) => await Configure(true);
+        duplicate.Click += (_, _) =>
+        {
+            int index = list.SelectedIndex;
+            if (busy || index < 0 || index >= entries.Count || entries.Count >= EffectRecipe.MaximumSteps) return;
+            // Steps are immutable. Editing the copy replaces only its own slot.
+            entries.Insert(index + 1, entries[index]);
+            Refresh(index + 1);
+        };
         toggle.Click += (_, _) =>
         {
             int index = list.SelectedIndex;
@@ -322,8 +362,35 @@ public sealed partial class MainWindow
         up.Click += (_, _) => Move(-1);
         down.Click += (_, _) => Move(1);
         vhs.Click += (_, _) => LoadRecipe(EffectRecipe.VhsCover);
-        open.Click += async (_, _) => await UseRecipeFile(false);
-        save.Click += async (_, _) => await UseRecipeFile(true);
+        open.Click += async (_, _) => await UseRecipeFile(RecipeFileAction.Open);
+        save.Click += async (_, _) => await UseRecipeFile(RecipeFileAction.Save);
+        appendMenu.Opening += (_, _) =>
+        {
+            appendMenu.Items.Clear();
+            var file = new MenuItem { Header = "Saved recipe…" };
+            file.Click += async (_, _) => await UseRecipeFile(RecipeFileAction.Append);
+            appendMenu.Items.Add(file);
+            var vhsItem = new MenuItem { Header = "VHS Cover" };
+            vhsItem.Click += (_, _) => AppendRecipe(EffectRecipe.VhsCover);
+            appendMenu.Items.Add(vhsItem);
+            appendMenu.Items.Add(new Separator());
+            // Show sources in Layers panel order; the index disambiguates duplicate layer names.
+            for (int i = document.Layers.Count - 1; i >= 0; i--)
+            {
+                var source = document.Layers[i];
+                if (source == layer) continue;
+                var recipe = source.Settings.EffectStack;
+                if (recipe == null && source.Settings.LayerEffect is { } single)
+                    recipe = new EffectRecipe(EffectRecipe.CurrentVersion, single.Effect,
+                        [LayerEffectStep.FromAdjustment(single, 0)]);
+                if (recipe?.IsValid() != true) continue;
+                var item = new MenuItem { Header = $"Layer {i + 1}: {source.Name} ({recipe.Steps.Length})" };
+                item.Click += (_, _) => AppendRecipe(recipe);
+                appendMenu.Items.Add(item);
+            }
+            if (appendMenu.Items.Count == 3)
+                appendMenu.Items.Add(new MenuItem { Header = "No other layers with compatible effects", IsEnabled = false });
+        };
         apply.Click += (_, _) =>
         {
             if (busy) return;
@@ -362,8 +429,8 @@ public sealed partial class MainWindow
         Place(new TextBlock { Text = "Effects run top to bottom without changing the original layer pixels." }, 0);
         Place(new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "Recipe name" }, name } }, 1);
         Place(list, 2);
-        Place(Buttons(add, edit, toggle, remove, up, down), 3);
-        Place(Buttons(vhs, open, save), 4);
+        Place(Buttons(add, edit, duplicate, toggle, remove, up, down), 3);
+        Place(Buttons(vhs, open, append, save), 4);
         Place(new StackPanel
         {
             Spacing = 4,
@@ -384,8 +451,9 @@ public sealed partial class MainWindow
             previewCancellation?.Cancel();
             view.ClearEditFrame();
         }
-        if (!accepted || (entries.SequenceEqual(originalEntries) && (entries.Count == 0 || CurrentRecipe().Name == originalName)) ||
-            !EffectTargetIsCurrent(tab, document, layer, layerIndex, document.W, document.H, snapshot)) return;
+        if (!accepted || !PreviewTargetIsCurrent()) return;
+        if (entries.Count == originalEntries.Length && (entries.Count == 0 || CurrentRecipe().Name == originalName) &&
+            entries.Zip(originalEntries).All(pair => pair.First.SameSettings(pair.Second))) return;
 
         FinishCanvasDraft();
         if (!ActiveLayerStillCurrent(tab, document, layer, layerIndex)) return;

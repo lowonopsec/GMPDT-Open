@@ -1,6 +1,6 @@
 # GMPDT plugin SDK v1
 
-Use the starter to build C# filters and image generators for PaintClone. A package can contribute several effects. The editor builds the controls from their definitions and handles previews, selection clipping, alpha lock, and undo. Effects that opt in can also be used non-destructively on a layer or adjustment layer. MCP clients can discover and run the same effects without using the mouse.
+Use the starter to build C# filters and image generators for GMPDT. A package can contribute several effects. The editor builds the controls from their definitions and handles previews, selection clipping, alpha lock, and undo. Effects that opt in can also be used non-destructively on a layer or adjustment layer. MCP clients can discover and run the same effects without using the mouse.
 
 The current first-party SDK and starter are distributed under
 [GPL-3.0-or-later](../PluginSdk/LICENSE). If you copy starter code or
@@ -10,17 +10,32 @@ see [licensing and provenance](LICENSING.md).
 
 ## Build and try the starter
 
-Extract `GMPDT.PluginStarter.zip` next to the editor or into a development folder. Install the .NET 10 SDK if it is missing. The starter targets .NET 8 for compatibility with existing SDK consumers. Open PowerShell in the extracted starter folder and run:
+Get the matching source from https://github.com/lowonopsec/GMPDT-Open and keep
+`PluginStarter/` beside `PluginSdk/`. The unified editor doesn't require a
+separate starter ZIP. Install the .NET SDK specified in `global.json`. The starter
+targets .NET 8 for compatibility with existing SDK consumers.
+
+From the repository root, publish the example to a fresh output directory on
+Windows or Linux (no PowerShell required):
+
+```sh
+dotnet publish PluginStarter/PaintClone.Example.csproj -c Release --self-contained false -o .plugins/example.starter
+```
+
+The installable folder is `.plugins/example.starter`, not the source folder.
+Alternatively, from **inside** `PluginStarter/` (or an extracted legacy starter
+ZIP with its SDK assembly), run this PowerShell script:
 
 ```powershell
 .\Build-Plugin.ps1
 ```
 
-The script prints the package folder and plugin ID. In the **unified Windows/Linux editor**, open **Settings → Plugins → Manage Plugins… → Open Plugins Folder** to find your catalog. On Windows this is `%LOCALAPPDATA%\PaintClone\Plugins`; on Linux the button shows the location for the running account. Keep the whole published package together.
+The script prints its own package folder and plugin ID. In the **unified Windows/Linux editor**, open **Settings → Plugins → Manage Plugins… → Open Plugins Folder** to find your catalog. On Windows this is `%LOCALAPPDATA%\PaintClone\Plugins`; on Linux the button shows the location for the running account. Keep the whole published package together.
 
-1. Use **Settings → Plugins → Install Plugin From Folder…**, or copy the package into a direct child of the displayed catalog and click **Detect Plugins**. Installing/detecting a package does **not** run it.
-2. Confirm you trust the author, source and dependencies. In **Manage Plugins…**, check the package, read the code-execution warning, then click **Apply**. Look under **Effects → Example Plugin** for the starter's tint and checkerboard. The manager reports loading or rendering errors.
-3. Rebuilt, updated or otherwise changed packages need fresh consent, even if their ID and version text stayed the same. **Detect Plugins**, review the new contents, check the package and **Apply** again. **Apply** saves only the checkboxes you changed. **Detect Plugins** refreshes the other rows and keeps a staged enable only for the exact files you reviewed. Older saved ID-only approvals are not carried forward. Unchecking a package and clicking **Apply** prevents future loads; restart GMPDT to end the current session of previously loaded code. Launch with `--no-plugins` to bypass discovery and execution during recovery.
+1. Use **Settings → Plugins → Install Plugin From Folder…**, or copy the package into a direct child of the displayed catalog and click **Detect Plugins**. Installing does **not** grant approval. Detect can reload previously approved code.
+2. Use **Details** beside the package to inspect its folder, API, assembly, entry type and status without changing approval. This reports catalog metadata, not a publisher or safety check.
+3. Confirm you trust the author, source and dependencies. In **Manage Plugins…**, check the package, read the code-execution warning, then click **Apply**. Look under **Effects → Example Plugin** for the starter's tint and checkerboard. Reopen **Manage Plugins… → Details** to see any load or render error. For loaded packages, compare the menu paths, stable IDs and live-layer support. The starter registers `example.starter/tint` (filter with live layers) and `example.starter/checker` (generator).
+4. Rebuilt, updated or otherwise changed packages need fresh consent, even if their ID and version text stayed the same. **Detect Plugins**, review the new contents, check the package and **Apply** again. **Apply** saves only the checkboxes you changed. **Detect Plugins** refreshes the other rows and keeps a staged enable only for the exact files you reviewed. Older saved ID-only approvals are not carried forward. Unchecking a package and clicking **Apply** prevents future loads; restart GMPDT to end the current session of previously loaded code. Launch with `--no-plugins` to bypass discovery and execution during recovery.
 
 A .NET plugin runs **inside GMPDT with the current user's permissions**. The approval records a fingerprint of that exact package; it neither verifies the author nor sandboxes trusted code. Do not enable untrusted downloads. The MCP bridge may run installed effects but cannot install or authorize plugin packages.
 
@@ -45,7 +60,7 @@ Plugins/
     other dependency files, when required
 ```
 
-Package folders are direct children of the plugin root. Keep the .NET publish output together, including its dependency metadata. Build a framework-dependent class library and reference the host's `PaintClone.PluginSdk.dll` with `Private="false"`. The starter already does this and includes a copy of the SDK assembly for compilation.
+Package folders are direct children of the plugin root. Keep the .NET publish output together, including its dependency metadata. Build a framework-dependent class library and reference the host's `PaintClone.PluginSdk.dll` with `Private="false"`. The starter uses the SDK project beside it or the SDK assembly in an extracted starter ZIP.
 
 ```json
 {
@@ -59,7 +74,7 @@ Package folders are direct children of the plugin root. Keep the .NET publish ou
 }
 ```
 
-Use a lowercase reverse-domain-style ID such as `yourname.image-tools`, using letters, digits, hyphens, and dots. `assembly` is the DLL filename. `entryType` is the fully qualified name of a public class with a parameterless constructor implementing `IPaintClonePlugin`. Implement `Register(IPluginRegistrar registrar)` and call `registrar.AddEffect(definition, render)` for each entry. Define up to 64 effects per package and up to 12 controls per effect.
+Use a lowercase reverse-domain-style ID such as `yourname.image-tools`, using at least two dot-separated segments starting with lowercase ASCII letters. After each first letter, lowercase ASCII letters, digits and hyphens are allowed. Keep the ID within 96 characters. `assembly` is the DLL filename. `entryType` is the fully qualified name of a public class with a parameterless constructor implementing `IPaintClonePlugin`. Implement `Register(IPluginRegistrar registrar)` and call `registrar.AddEffect(definition, render)` for each entry. Define up to 64 effects per package and up to 12 controls per effect.
 
 ## Render contract
 
@@ -72,20 +87,20 @@ Use a lowercase reverse-domain-style ID such as `yourname.image-tools`, using le
 
 ## Test with AI or scripts through MCP
 
-In your MCP client's stdio configuration, use the full path to `GMPDT.Mcp.exe` as the command. If multiple GMPDT instances are open, pass `--pid` and the development instance's process ID as arguments. The editor must run with `--enable-mcp` or have **Settings → Automation → Enable local MCP control** checked.
+In your MCP client's stdio configuration, use the full path to `mcp/GMPDT.Mcp.exe` (Windows) or `mcp/GMPDT.Mcp` (Linux) as the command. If multiple GMPDT instances are open, pass `--pid` and the development instance's process ID as arguments. The editor must run with `--enable-mcp` or have **Settings → Automation → Enable local MCP control** checked.
 
 ```json
 {
   "mcpServers": {
     "paintclone": {
-      "command": "C:\\path\\to\\GMPDT.Mcp.exe",
+      "command": "C:\\path\\to\\mcp\\GMPDT.Mcp.exe",
       "args": ["--pid", "12345"]
     }
   }
 }
 ```
 
-The bridge also works directly in PowerShell. Run the following from the executables' folder. Use the returned `id` for custom effects. Omitted named parameters use defaults. Choice labels and hex colors are accepted. A complete ordered `values` array also works.
+The bridge also works directly in PowerShell. Run the following from the Windows package's `mcp/` folder with a disposable editor session. Use the returned `id` for custom effects. Omitted named parameters use defaults. Choice labels and hex colors are accepted. A complete ordered `values` array also works.
 
 ```powershell
 .\GMPDT.Mcp.exe --pid 12345 call list_plugins

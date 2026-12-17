@@ -105,6 +105,11 @@ public sealed partial class MainWindow
     private void RunRemappedEditorShortcut(string id)
     {
         if (ActivePrecisionPane != null && !IsPrecisionSharedCommand(id)) return;
+        if (ToolCommands.FirstOrDefault(command => command.Shortcut?.Id == id) is { } direct)
+        {
+            SelectTool((int)direct.Tool);
+            return;
+        }
         switch (id)
         {
             case "find-command": OnFindCommand(this, null); break;
@@ -137,20 +142,8 @@ public sealed partial class MainWindow
             case "quick-eraser": ToggleQuickEraser(); break;
             case "transparent-ink": ToggleTransparentInk(); break;
             case "tool-wheel": _ = ShowToolWheelAsync(); break;
-            case "brush": SelectTool((int)PaintTool.Brush); break;
-            case "eraser": SelectTool((int)PaintTool.Eraser); break;
-            case "pencil": SelectTool((int)PaintTool.Pencil); break;
-            case "bucket": SelectTool((int)PaintTool.PaintBucket); break;
-            case "gradient": SelectTool((int)PaintTool.Gradient); break;
-            case "picker": SelectTool((int)PaintTool.ColorPicker); break;
-            case "rect-select": SelectTool((int)PaintTool.RectSelect); break;
-            case "zoom": SelectTool((int)PaintTool.Zoom); break;
-            case "pan": SelectTool((int)PaintTool.Pan); break;
             case "cycle-selection": SelectTool((int)NextSelectionTool()); break;
             case "cycle-move": SelectTool((int)NextMoveTool()); break;
-            case "recolor": SelectTool((int)PaintTool.Recolor); break;
-            case "clone": SelectTool((int)PaintTool.CloneStamp); break;
-            case "text": SelectTool((int)PaintTool.Text); break;
             case "cycle-shapes": SelectTool((int)ShapeTools[(Array.IndexOf(ShapeTools, tool) + 1) % ShapeTools.Length]); break;
         }
     }
@@ -169,9 +162,19 @@ public sealed partial class MainWindow
         EditorShortcut capture = null;
         var dialog = new Window
         {
-            Title = "Keyboard Shortcuts", Width = 540, Height = 475, MinWidth = 500, MinHeight = 395,
+            Title = "Keyboard Shortcuts", Width = 625, Height = 510, MinWidth = 500, MinHeight = 420,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
         };
+        var search = new TextBox { PlaceholderText = "Search commands or keys (layer, Ctrl+B, =B)", MaxLength = 96 };
+        AutomationProperties.SetName(search, "Search commands or keys");
+        var changed = new CheckBox { Content = "Changed only" };
+        var filter = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        Grid.SetColumn(changed, 1);
+        filter.Children.Add(search);
+        filter.Children.Add(changed);
+        var noResults = new TextBlock { Text = "No matches. Clear the search or turn off Changed only.",
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false };
         var bindings = new ListBox { SelectionMode = Avalonia.Controls.SelectionMode.Single };
         AutomationProperties.SetName(bindings, "Shortcut commands");
         var notice = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 36 };
@@ -179,15 +182,19 @@ public sealed partial class MainWindow
         var disable = new Button { Content = "Unassign" };
         var reset = new Button { Content = "Reset selected" };
         var resetAll = new Button { Content = "Reset all" };
+        var import = new Button { Content = "Import…" };
+        var export = new Button { Content = "Export…" };
+        ToolTip.SetTip(import, "Replace the list with a shortcut set. Review before saving.");
+        ToolTip.SetTip(export, "Export the whole shortcut set, including unsaved changes");
         var apply = new Button { Content = "Save", IsDefault = true, MinWidth = 75 };
         var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 75 };
         var heading = new TextBlock
         {
-            Text = "Select a command, click Record shortcut, then press the new key combination.",
+            Text = "Search with Ctrl+F. Select a command and press Enter or Record shortcut, then press the new keys.",
             TextWrapping = TextWrapping.Wrap,
         };
         var tools = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 7, LineSpacing = 4,
-            Children = { record, disable, reset, resetAll } };
+            Children = { record, disable, reset, resetAll, import, export } };
         var footer = new StackPanel
         {
             Spacing = 7, Children =
@@ -197,18 +204,29 @@ public sealed partial class MainWindow
                     HorizontalAlignment = HorizontalAlignment.Right, Children = { apply, cancel } },
             },
         };
-        var grid = new Grid { Margin = new Thickness(14), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8 };
-        Grid.SetRow(bindings, 1); Grid.SetRow(footer, 2);
-        grid.Children.Add(heading); grid.Children.Add(bindings); grid.Children.Add(footer);
+        var grid = new Grid { Margin = new Thickness(14), RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 8 };
+        Grid.SetRow(filter, 1); Grid.SetRow(bindings, 2); Grid.SetRow(noResults, 2); Grid.SetRow(footer, 3);
+        grid.Children.Add(heading); grid.Children.Add(filter); grid.Children.Add(bindings);
+        grid.Children.Add(noResults); grid.Children.Add(footer);
         dialog.Content = grid;
 
         void Refresh(string keepId = null)
         {
             keepId ??= (bindings.SelectedItem as ListBoxItem)?.Tag as string;
+            CancelCapture();
+            var query = search.Text?.Trim() ?? "";
+            bool exactKey = query.StartsWith('=');
+            if (exactKey) query = query[1..].Trim();
             bindings.Items.Clear();
             foreach (var command in EditorShortcuts.Commands)
             {
-                var binding = EditorShortcuts.Effective(command, staged)?.ToString() ?? "Unassigned";
+                var effective = EditorShortcuts.Effective(command, staged);
+                if (changed.IsChecked == true && effective == command.Default) continue;
+                var binding = effective?.ToString() ?? "Unassigned";
+                if (exactKey ? !binding.Equals(query, StringComparison.OrdinalIgnoreCase)
+                    : !command.Label.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                      !command.Id.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                      !binding.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
                 var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12,
                     Children = { new TextBlock { Text = command.Label, TextTrimming = TextTrimming.CharacterEllipsis } } };
                 var keyLabel = new TextBlock { Text = binding };
@@ -220,6 +238,20 @@ public sealed partial class MainWindow
                 if (keepId == command.Id) bindings.SelectedItem = item;
             }
             if (bindings.SelectedItem == null && bindings.ItemCount > 0) bindings.SelectedIndex = 0;
+            noResults.IsVisible = bindings.ItemCount == 0;
+            record.IsEnabled = reset.IsEnabled = disable.IsEnabled = !noResults.IsVisible;
+            if (bindings.SelectedIndex >= 0) bindings.ScrollIntoView(bindings.SelectedIndex);
+        }
+
+        search.TextChanged += (_, _) => Refresh();
+        changed.IsCheckedChanged += (_, _) => Refresh();
+        search.GotFocus += (_, _) => CancelCapture();
+        bindings.SelectionChanged += (_, _) => CancelCapture();
+        void CancelCapture()
+        {
+            if (capture == null) return;
+            capture = null;
+            notice.Text = "Recording cancelled.";
         }
 
         EditorShortcut Selected() => bindings.SelectedItem is ListBoxItem row && row.Tag is string id
@@ -237,13 +269,14 @@ public sealed partial class MainWindow
             notice.Text = chord is EditorChord key ? $"{command.Label}: {key}" : $"{command.Label}: Unassigned";
         }
 
-        record.Click += (_, _) =>
+        record.Click += (_, _) => BeginRecording();
+        void BeginRecording()
         {
             capture = Selected();
             if (capture == null) return;
             record.Focus();
             notice.Text = $"Recording {capture.Label}. Press the shortcut, or Esc to stop recording.";
-        };
+        }
         disable.Click += (_, _) => { capture = null; Set(Selected(), null); };
         reset.Click += (_, _) =>
         {
@@ -253,6 +286,36 @@ public sealed partial class MainWindow
         resetAll.Click += (_, _) =>
         {
             capture = null; staged.Clear(); Refresh(); notice.Text = "All defaults restored. Save to apply them.";
+        };
+        import.Click += async (_, _) =>
+        {
+            CancelCapture();
+            try
+            {
+                var path = await PickWorkspaceProfile(dialog, "Import shortcuts", PortableWorkspace.KeysSuffix);
+                if (path == null) return;
+                staged = PortableWorkspace.ReadKeys(path);
+                search.Text = "";
+                changed.IsChecked = false;
+                Refresh();
+                notice.Text = $"Loaded {staged.Count} overrides. Save replaces your shortcuts; Cancel keeps the previous set.";
+            }
+            catch (Exception error) when (PortableWorkspace.IsFileError(error))
+            {
+                if (dialog.IsVisible) await Dialogs.Info(dialog, "Could not import shortcuts", error.Message);
+            }
+        };
+        export.Click += async (_, _) =>
+        {
+            CancelCapture();
+            try
+            {
+                await PortableWorkspace.Export(dialog, "Shortcuts", PortableWorkspace.KeysSuffix, PortableWorkspace.ExportKeys(staged));
+            }
+            catch (Exception error) when (PortableWorkspace.IsFileError(error))
+            {
+                if (dialog.IsVisible) await Dialogs.Info(dialog, "Could not export shortcuts", error.Message);
+            }
         };
         cancel.Click += (_, _) => dialog.Close();
         apply.Click += async (_, _) =>
@@ -275,7 +338,29 @@ public sealed partial class MainWindow
         };
         dialog.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (capture == null) return;
+            if (capture == null)
+            {
+                if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+                {
+                    e.Handled = true;
+                    search.Focus();
+                    search.SelectAll();
+                }
+                else if (e.KeyModifiers == KeyModifiers.None && e.Key == Key.Enter &&
+                    (search.IsKeyboardFocusWithin || bindings.IsKeyboardFocusWithin))
+                {
+                    e.Handled = true; // Never save the entire profile from the search box.
+                    BeginRecording();
+                }
+                else if (e.KeyModifiers == KeyModifiers.None && search.IsKeyboardFocusWithin &&
+                    bindings.ItemCount > 0 && e.Key is Key.Down or Key.Up)
+                {
+                    e.Handled = true;
+                    bindings.SelectedIndex = Math.Clamp(bindings.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, bindings.ItemCount - 1);
+                    bindings.ScrollIntoView(bindings.SelectedIndex);
+                }
+                return;
+            }
             e.Handled = true;
             if (e.Key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or
                 Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return;

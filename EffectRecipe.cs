@@ -14,6 +14,11 @@ internal sealed record LayerEffectStep(string Effect, ImmutableArray<double> Val
     internal static LayerEffectStep FromAdjustment(LiveAdjustment value, int seed) =>
         new(value.Effect, value.Values == null ? default : value.Values.ToImmutableArray(), true, seed);
 
+    // ImmutableArray's default equality is based on backing storage, not parameter values.
+    internal bool SameSettings(LayerEffectStep other) =>
+        other != null && Effect == other.Effect && Enabled == other.Enabled && Seed == other.Seed &&
+        Values.AsSpan().SequenceEqual(other.Values.AsSpan());
+
     internal Effect Resolve() => Fx.FindEffect(Effect);
 
     internal bool IsValid()
