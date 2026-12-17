@@ -442,9 +442,34 @@ namespace System.Drawing
             new SKRect(rect.Left, rect.Top, rect.Left + image.Width, rect.Top + image.Height),
             new SKRect(0, 0, image.Width, image.Height), null, unscaled: true);
 
+        // For untransformed 1:1 normal-layer draws only. Skia snapshots a
+        // mutable source bitmap before drawing, even for tiny dirty rectangles.
+        // Limit that snapshot to the requested pixels without changing the
+        // blend, opacity matrix or nearest-neighbor sample coordinates.
+        internal void DrawLayerRegion(Image image, Rectangle region, ImageAttributes attributes)
+        {
+            var rect = new SKRect(region.Left, region.Top, region.Right, region.Bottom);
+            if ((region.Width < image.Width || region.Height < image.Height) &&
+                region.Width > 0 && region.Height > 0 && new Rectangle(Point.Empty, image.Size).Contains(region))
+            {
+                using var subset = new SKBitmap();
+                if (image.Pixels.ExtractSubset(subset, new SKRectI(region.Left, region.Top, region.Right, region.Bottom)))
+                {
+                    DrawBitmapCore(subset, rect, new SKRect(0, 0, region.Width, region.Height), attributes, false);
+                    return;
+                }
+            }
+            DrawImageCore(image, rect, rect, attributes, false);
+        }
+
         private void DrawImageCore(Image image, SKRect dest, SKRect src, ImageAttributes attributes, bool unscaled)
         {
             if (image == null) return;
+            DrawBitmapCore(image.Pixels, dest, src, attributes, unscaled);
+        }
+
+        private void DrawBitmapCore(SKBitmap pixels, SKRect dest, SKRect src, ImageAttributes attributes, bool unscaled)
+        {
             using var paint = new SKPaint
             {
                 BlendMode = compositing == CompositingMode.SourceCopy ? SKBlendMode.Src : SKBlendMode.SrcOver,
@@ -452,7 +477,7 @@ namespace System.Drawing
             };
             if (attributes?.ColorMatrix != null && !attributes.ColorMatrix.IsIdentity())
                 paint.ColorFilter = attributes.ColorMatrix.ToColorFilter();
-            canvas.DrawBitmap(image.Pixels, src, dest, paint);
+            canvas.DrawBitmap(pixels, src, dest, paint);
         }
 
         private static SKFilterQuality MapQuality(InterpolationMode mode) => mode switch

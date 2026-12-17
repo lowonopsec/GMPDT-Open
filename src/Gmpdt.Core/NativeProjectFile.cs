@@ -28,21 +28,21 @@ namespace PaintClone
                 NativeProjectHistory.Write(document, history);
             });
 
-        internal static Document Load(string path) => Ora.LoadNative(path, DecodeLayer, Validate, (archive, document) =>
+        internal static Document Load(string path) => Ora.LoadNative(path, DecodePng, Validate, (archive, document) =>
         {
             var entry = archive.GetEntry(History);
             using var stream = entry.Open();
             NativeProjectHistory.ReadInto(document, stream);
         });
 
-        // ORA already checks the PNG geometry and budget before issuing a decode.
+        // Callers check PNG geometry and pixel budgets before issuing a decode.
         // Decode the editor's own PNGs straight into BGRA so faint ink and hidden RGB
         // are unchanged when a historical layer refers to the current pixel buffer.
-        static Image DecodeLayer(Stream source)
+        internal static Bitmap DecodePng(Stream source)
         {
             using var codec = SKCodec.Create(source);
             if (codec == null || codec.EncodedFormat != SKEncodedImageFormat.Png)
-                throw new InvalidDataException("A GMPDT project layer is not a valid PNG.");
+                throw new InvalidDataException("Expected a valid PNG image.");
             var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
             var bitmap = Px.Make(info.Width, info.Height);
             try
@@ -52,7 +52,7 @@ namespace PaintClone
                 try
                 {
                     if (codec.GetPixels(info, data.Scan0) != SKCodecResult.Success)
-                        throw new InvalidDataException("A GMPDT project layer could not be decoded.");
+                        throw new InvalidDataException("The PNG image could not be decoded.");
                 }
                 finally { bitmap.UnlockBits(data); }
                 return bitmap;

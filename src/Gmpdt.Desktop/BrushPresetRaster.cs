@@ -19,6 +19,19 @@ namespace PaintClone
             public byte[] Flow, Fill;
             public float[] AirbrushOpacity;
             public int[][] Components;
+
+            public void PrepareReplay()
+            {
+                // Coverage guards Original: the first replay hit recaptures the
+                // restored pixel. No need to zero or reallocate the ARGB buffer.
+                Array.Clear(Coverage);
+                if (Flow != null) Array.Clear(Flow);
+                if (Fill != null) Array.Clear(Fill);
+                if (AirbrushOpacity != null) Array.Clear(AirbrushOpacity);
+                if (Components != null)
+                    foreach (var channel in Components)
+                        if (channel != null) Array.Clear(channel);
+            }
         }
 
         // Store only accepted dab centers; check nearby cells using the largest
@@ -324,6 +337,7 @@ namespace PaintClone
                     }
                 }
                 finally { bitmap.UnlockBits(data); }
+                entry.Value.PrepareReplay();
                 // The replay can shrink a tip or remove a dab entirely. Invalidate
                 // the old footprint as well, even without path correction.
                 touch?.Invoke(region);
@@ -331,7 +345,6 @@ namespace PaintClone
 
             // Keep Modified true: a live preview was invalidated even if its tapered
             // replacement turns out to be visually empty.
-            tiles.Clear();
             random = new Random(preset.Seed);
             if (hueRandom != null) hueRandom = CreateHueRandom();
             stipple?.Clear();
@@ -588,14 +601,21 @@ namespace PaintClone
             float inverseDiameter = 0.5f / Math.Max(.25f, localRadius);
             float cs = MathF.Cos(angle), sn = MathF.Sin(angle);
             float fade = Math.Max(1f, (1 - hardness) * localRadius + 0.5f);
-            int x0 = Math.Max(0, (int)MathF.Floor(Math.Min(a.X, b.X) - reach));
-            int y0 = Math.Max(0, (int)MathF.Floor(Math.Min(a.Y, b.Y) - reach));
-            int x1 = Math.Min(width, (int)MathF.Ceiling(Math.Max(a.X, b.X) + reach));
-            int y1 = Math.Min(height, (int)MathF.Ceiling(Math.Max(a.Y, b.Y) + reach));
+            // Restrict image tips to their rotated square's projected extent;
+            // retain the circumradius for the distance test and a half-pixel
+            // margin for projection rounding. Wet pigment must still advance
+            // its reservoir on partially off-canvas dabs.
+            float bounds = bitmapTip && wetPigment == null
+                ? Math.Min(reach, Math.Max(.25f, localRadius) * (Math.Abs(cs) + Math.Abs(sn)) + .5f)
+                : reach;
+            int x0 = Math.Max(0, (int)MathF.Floor(Math.Min(a.X, b.X) - bounds));
+            int y0 = Math.Max(0, (int)MathF.Floor(Math.Min(a.Y, b.Y) - bounds));
+            int x1 = Math.Min(width, (int)MathF.Ceiling(Math.Max(a.X, b.X) + bounds));
+            int y1 = Math.Min(height, (int)MathF.Ceiling(Math.Max(a.Y, b.Y) + bounds));
             if (x1 <= x0 || y1 <= y0) return;
 
             var region = new SD.Rectangle(x0, y0, x1 - x0, y1 - y0);
-            bool changed = false;
+            int dirtyLeft = x1, dirtyTop = y1, dirtyRight = x0, dirtyBottom = y0;
             float dx = b.X - a.X, dy = b.Y - a.Y, len = dx * dx + dy * dy;
             // A sparse pointer segment or shift-click can span the whole canvas.
             // Bound each row by the infinite strip containing the swept capsule;
@@ -640,16 +660,33 @@ namespace PaintClone
                     SampleWetPigment(wet, data, region, a, Math.Max(.25f, localRadius));
                 float wetOpacity = wet?.DepositedOpacity ?? 1;
                 if (wetOpacity <= 0) return;
+                // Legacy coverage is a max operation. Once a tile span has
+                // reached this stroke's ceiling, no more geometry or sampling
+                // can change it. Flow, outline and layered passes have extra
+                // per-pixel state and must still process every deposit.
+                int cap = !layered && !flowPass && !airbrushPass && !outlinePass && wet == null && reach >= 32
+                    ? (int)((int)(255 * Math.Min(1, presetOpacity) + .5f) * overallOpacity + .5f) : 0;
                 for (int y = y0; y < y1; y++)
                 {
                     int paperRow = componentPaper == null ? 0 : ((int)(y / componentPaper.Scale) + offsetY) % componentPaper.Tile.Height * componentPaper.Tile.Width;
                     var row = (int*)((byte*)data.Scan0 + (long)(y - y0) * data.Stride);
                     Tile tile = null;
-                    int previousTile = -1;
                     float py = y + 0.5f - a.Y;
                     var (left, right) = trim ? RowSpan(y) : (x0, x1);
+                    int tileBoundary = left;
                     for (int x = left; x < right; x++)
                     {
+                        if (x == tileBoundary)
+                        {
+                            tileBoundary = Math.Min((x | 63) + 1, right);
+                            tiles.TryGetValue((x >> 6, y >> 6), out tile);
+                            if (cap > 0 && tile != null &&
+                                !tile.Coverage.AsSpan((y & 63) * 64 + (x & 63), tileBoundary - x).ContainsAnyExcept((byte)cap))
+                            {
+                                x = tileBoundary - 1;
+                                continue;
+                            }
+                        }
                         float px = x + 0.5f - a.X;
                         float t = len == 0 ? 1 : Math.Clamp((px * dx + py * dy) / len, 0, 1);
                         float u = px - t * dx, v = py - t * dy, d = u * u + v * v;
@@ -738,13 +775,7 @@ namespace PaintClone
                         }
                         if (coverage <= 0) continue;
 
-                        int tileX = x >> 6;
-                        if (tileX != previousTile)
-                        {
-                            var key = (tileX, y >> 6);
-                            if (!tiles.TryGetValue(key, out tile)) tiles.Add(key, tile = new Tile());
-                            previousTile = tileX;
-                        }
+                        if (tile == null) tiles.Add((x >> 6, y >> 6), tile = new Tile());
                         int i = (y & 63) * 64 + (x & 63), col = x - x0;
                         if (airbrushPass)
                         {
@@ -844,15 +875,18 @@ namespace PaintClone
                         if (selected < 255) result = Px.Lerp(original, result, selected);
                         if (row[col] == result) continue;
                         row[col] = result;
-                        changed = true;
+                        dirtyLeft = Math.Min(dirtyLeft, x);
+                        dirtyRight = Math.Max(dirtyRight, x);
+                        dirtyTop = Math.Min(dirtyTop, y);
+                        dirtyBottom = y;
                     }
                 }
             }
             finally { bitmap.UnlockBits(data); }
-            if (changed)
+            if (dirtyLeft < x1)
             {
                 Modified = true;
-                touch?.Invoke(region);
+                touch?.Invoke(SD.Rectangle.FromLTRB(dirtyLeft, dirtyTop, dirtyRight + 1, dirtyBottom + 1));
             }
         }
 
@@ -975,8 +1009,20 @@ namespace PaintClone
         {
             int x0 = (int)MathF.Floor(x), y0 = (int)MathF.Floor(y);
             float u = x - x0, v = y - y0;
-            float a = At(x0, y0) * (1 - u) + At(x0 + 1, y0) * u;
-            float b = At(x0, y0 + 1) * (1 - u) + At(x0 + 1, y0 + 1) * u;
+            float a, b;
+            int w = preset.TipWidth;
+            if ((uint)x0 < (uint)(w - 1) && (uint)y0 < (uint)(preset.TipHeight - 1))
+            {
+                int i = y0 * w + x0;
+                var tip = preset.Tip;
+                a = tip[i] * (1 - u) + tip[i + 1] * u;
+                b = tip[i + w] * (1 - u) + tip[i + w + 1] * u;
+            }
+            else
+            {
+                a = At(x0, y0) * (1 - u) + At(x0 + 1, y0) * u;
+                b = At(x0, y0 + 1) * (1 - u) + At(x0 + 1, y0 + 1) * u;
+            }
             return (int)(a * (1 - v) + b * v + .5f);
 
             int At(int sx, int sy) => (uint)sx < (uint)preset.TipWidth && (uint)sy < (uint)preset.TipHeight

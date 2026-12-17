@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -339,6 +340,7 @@ namespace PaintClone
         private readonly Button pause;
         private readonly TextBlock framePosition;
         private WriteableBitmap previewSurface;
+        private SD.Bitmap previewedFrame;
         private int[] frameEnds;
         private int playbackOffset;
         private int current;
@@ -404,6 +406,7 @@ namespace PaintClone
             list = new ListBox
             {
                 Width = 178,
+                DisplayMemberBinding = new Avalonia.Data.ReflectionBinding(nameof(FrameCaption.Text)),
                 Background = new SolidColorBrush(Color.Parse("#101010")),
                 BorderThickness = new Thickness(0),
             };
@@ -428,10 +431,18 @@ namespace PaintClone
             root.Children.Add(previewArea);
             Content = root;
 
-            // Use a short fixed polling interval; elapsed time decides which frame
-            // is due even when the dispatcher or display is briefly behind.
-            timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(8) };
-            timer.Tick += (_, _) => AdvancePlayback(playbackClock.ElapsedMilliseconds);
+            // Sleep until the next frame boundary instead of polling at 125 Hz.
+            // DispatcherTimer restarts after the handler, so deduct the preview
+            // copy time. The absolute playback clock still accounts for late ticks.
+            timer = new DispatcherTimer();
+            timer.Tick += (_, _) =>
+            {
+                long elapsed = playbackClock.ElapsedMilliseconds;
+                int remaining = AdvancePlayback(elapsed);
+                if (remaining > 0)
+                    timer.Interval = TimeSpan.FromMilliseconds(Math.Max(1L,
+                        remaining - (playbackClock.ElapsedMilliseconds - elapsed)));
+            };
             RefreshList(timeline.Count > 0 ? 0 : -1);
             Closing += (_, args) =>
             {
@@ -566,7 +577,25 @@ namespace PaintClone
             int index = list.SelectedIndex;
             if (index < 0 || index >= timeline.Count) return;
             int value = (int)(e.NewValue ?? AnimationTimeline.DefaultDelay);
-            if (timeline.SetDelay(index, value)) RefreshList(index);
+            if (!timeline.SetDelay(index, value)) return;
+
+            // The selected frame's pixels and its neighbours have not changed.
+            // Avoid rebuilding every row and recopying the preview and onion skins
+            // for each spinner tick. Fall back if a cel was replaced or playback
+            // has moved the preview away from the edited frame.
+            if (timer.IsEnabled || previewedFrame != timeline[index].Image ||
+                list.ItemsSource is not FrameCaption[] captions || captions.Length != timeline.Count)
+            {
+                RefreshList(index);
+                return;
+            }
+            syncing = true;
+            try
+            {
+                captions[index].Update(Caption(index));
+                delay.Value = timeline[index].Delay;
+            }
+            finally { syncing = false; }
         }
 
         private void StartPlayback()
@@ -583,6 +612,7 @@ namespace PaintClone
             playbackOffset = current == 0 ? 0 : frameEnds[current - 1];
             SetPreview(timeline[current].Image);
             bool moveFocus = play.IsFocused;
+            timer.Interval = TimeSpan.FromMilliseconds(timeline[current].Delay);
             playbackClock.Restart();
             timer.Start();
             UpdateTransport();
@@ -608,22 +638,26 @@ namespace PaintClone
             if (moveFocus) play.Focus();
         }
 
-        internal void AdvancePlayback(long elapsedMilliseconds)
+        // Return the distance to the next deadline at the supplied clock reading.
+        internal int AdvancePlayback(long elapsedMilliseconds)
         {
-            if (!timer.IsEnabled) return;
+            if (!timer.IsEnabled) return 0;
             if (timeline.Count != frameEnds.Length)
             {
                 RefreshList(list.SelectedIndex);
-                return;
+                return 0;
             }
             int total = frameEnds[^1];
             int position = (int)((elapsedMilliseconds % total + playbackOffset) % total);
             int next = Array.BinarySearch(frameEnds, position + 1);
             if (next < 0) next = ~next;
-            if (next == current) return;
-            current = next;
-            SetPreview(timeline[current].Image);
-            UpdateTransport();
+            if (next != current)
+            {
+                current = next;
+                SetPreview(timeline[current].Image);
+                UpdateTransport();
+            }
+            return frameEnds[next] - position;
         }
 
         private void StopPlayback()
@@ -657,12 +691,22 @@ namespace PaintClone
             owner.RefreshOnionNeighbours();
         }
 
-        private string[] Captions()
+        private string Caption(int index) => $"Frame {index + 1} · {timeline[index].Delay} ms";
+
+        private FrameCaption[] Captions() =>
+            Enumerable.Range(0, timeline.Count).Select(i => new FrameCaption(Caption(i))).ToArray();
+
+        // Preserve the row and its selection instead of replacing a ListBox item.
+        private sealed class FrameCaption(string text) : INotifyPropertyChanged
         {
-            var captions = new string[timeline.Count];
-            for (int index = 0; index < captions.Length; index++)
-                captions[index] = $"Frame {index + 1} · {timeline[index].Delay} ms";
-            return captions;
+            public string Text { get; private set; } = text;
+            public override string ToString() => Text;
+            public event PropertyChangedEventHandler PropertyChanged;
+            public void Update(string caption)
+            {
+                Text = caption;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Text)));
+            }
         }
 
         private void ShowSelected()
@@ -698,6 +742,7 @@ namespace PaintClone
                 preview.Source = null;
                 previewSurface?.Dispose();
                 previewSurface = null;
+                previewedFrame = null;
                 return;
             }
 
@@ -709,6 +754,7 @@ namespace PaintClone
                 previewSurface = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
             }
             DocumentView.CopyToSurface(previewSurface, image);
+            previewedFrame = image;
             if (preview.Source != previewSurface) preview.Source = previewSurface;
             preview.InvalidateVisual();
         }

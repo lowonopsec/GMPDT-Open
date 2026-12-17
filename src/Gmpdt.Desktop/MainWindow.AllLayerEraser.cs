@@ -29,6 +29,10 @@ public sealed partial class MainWindow
 
         private const int TileSize = 64;
         private readonly Target[] targets;
+        // Restoring history replaces the layer stack and releases every old live
+        // bitmap. Pointer capture can outlast that change (e.g. History palette).
+        private readonly List<Layer> startedOn;
+        private bool IsCurrent => ReferenceEquals(Document.Layers, startedOn);
         private readonly bool antialias;
         private readonly float radius;
         private readonly byte[] selection;
@@ -37,6 +41,7 @@ public sealed partial class MainWindow
         internal AllLayerEraseStroke(Document document, float radius, bool antialias)
         {
             Document = document;
+            startedOn = document.Layers;
             this.radius = radius;
             this.antialias = antialias;
             selection = document.Mask;
@@ -50,7 +55,7 @@ public sealed partial class MainWindow
 
         internal unsafe void Dab(SD.PointF at)
         {
-            if (targets.Length == 0) return;
+            if (!IsCurrent || targets.Length == 0) return;
             int width = Document.W, height = Document.H;
             float reach = radius + (antialias ? .5f : 0);
             int x0 = Math.Clamp((int)MathF.Floor(at.X - reach), 0, width);
@@ -136,7 +141,7 @@ public sealed partial class MainWindow
             foreach (Target target in targets)
             {
                 if (target.OwnsOriginal) target.Original.Dispose();
-                if (!target.Changed) continue;
+                if (!IsCurrent || !target.Changed) continue;
                 target.Layer.Dirty = true;
                 changed = true;
             }

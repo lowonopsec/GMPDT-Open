@@ -93,6 +93,20 @@ namespace PaintClone
 
         public static int Lerp(int a, int b, int t)
         {
+            if ((uint)t <= 255)
+            {
+                // Expand the bytes to four 16-bit lanes (B,R,G,A), so a single
+                // weighted sum handles every channel without overflow (<= 65025).
+                const ulong lanes = 0x00FF00FF00FF00FFUL;
+                ulong x = ((uint)a | ((ulong)(uint)a << 24)) & lanes;
+                ulong y = ((uint)b | ((ulong)(uint)b << 24)) & lanes;
+                ulong z = x * (uint)(255 - t) + y * (uint)t + 0x0001000100010001UL;
+                // Exact floor division by 255: (n + 1 + ((n + 1) >> 8)) >> 8.
+                z = (z + ((z >> 8) & lanes)) >> 8 & lanes;
+                return unchecked((int)(z | (z >> 24)));
+            }
+
+            // Preserve extrapolation for callers outside the byte range.
             int r = 0;
             for (int sh = 0; sh < 32; sh += 8)
             {
@@ -634,8 +648,12 @@ namespace PaintClone
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
             using var attrs = layer.Opacity < .999f ? new ImageAttributes() : null;
             attrs?.SetColorMatrix(new ColorMatrix { Matrix33 = layer.Opacity });
+#if GMPDT_UNIFIED
+            void Draw(Rectangle r) => g.DrawLayerRegion(layer.Bmp, r, attrs);
+#else
             void Draw(Rectangle r) =>
                 g.DrawImage(layer.Bmp, r, r.X, r.Y, r.Width, r.Height, GraphicsUnit.Pixel, attrs);
+#endif
 
 #if GMPDT_UNIFIED
             if ((long)rect.Width * rect.Height >= 4096 &&
@@ -798,7 +816,7 @@ namespace PaintClone
         // ---- history
         Snapshot Take(string name)
         {
-            var s = new Snapshot { Name = name, W = W, H = H, Cur = Cur, Mask = Mask, PrintProfile = PrintProfile, Ls = new List<LState>() };
+            var s = new Snapshot { Name = name, W = W, H = H, Cur = Cur, Mask = Mask, PrintProfile = PrintProfile, Ls = new List<LState>(Layers.Count) };
             foreach (var l in Layers)
             {
                 if (l.Ink != null)
@@ -892,13 +910,10 @@ namespace PaintClone
                 Hist.RemoveRange(HI + 1, Hist.Count - HI - 1);
             }
             Hist.Add(snapshot);
-            TrimHistory(discarded);
+            var retained = TrimHistory(discarded);
             HI = Hist.Count - 1;
             if (discarded.Count > 0)
             {
-                var retained = new HashSet<Bitmap>();
-                foreach (var state in Hist)
-                    foreach (var layer in state.Ls) retained.Add(layer.Img);
                 foreach (var state in discarded)
                     foreach (var layer in state.Ls)
                         if (layer.Img != null && retained.Add(layer.Img)) layer.Img.Dispose();
@@ -911,17 +926,22 @@ namespace PaintClone
             Changed?.Invoke();
         }
 
-        void TrimHistory(List<Snapshot> discarded)
+        HashSet<Bitmap> TrimHistory(List<Snapshot> discarded)
         {
-            int removeCount = OldestRetainedHistoryIndex(1024L * 1024 * 1024);
-            if (removeCount <= 0) return;
-            discarded.AddRange(Hist.GetRange(0, removeCount));
-            Hist.RemoveRange(0, removeCount);
+            // The budget walk already knows which immutable bitmaps are still
+            // referenced. Do not scan 60 snapshots again on every eviction.
+            var retained = new HashSet<Bitmap>(Layers.Count);
+            int removeCount = OldestRetainedHistoryIndex(1024L * 1024 * 1024, retained);
+            for (int i = 0; i < removeCount; i++) discarded.Add(Hist[i]);
+            if (removeCount > 0) Hist.RemoveRange(0, removeCount);
+            return retained;
         }
 
-        internal int OldestRetainedHistoryIndex(long bitmapBudget)
+        internal int OldestRetainedHistoryIndex(long bitmapBudget) =>
+            OldestRetainedHistoryIndex(bitmapBudget, new HashSet<Bitmap>());
+
+        int OldestRetainedHistoryIndex(long bitmapBudget, HashSet<Bitmap> seen)
         {
-            var seen = new HashSet<Bitmap>();
             var masksSeen = new HashSet<byte[]>();
             var inkSeen = new HashSet<object>();
             var profilesSeen = new HashSet<CmykPrintProfile>();
@@ -938,7 +958,16 @@ namespace PaintClone
                     if (layer.Ink is { } ink && inkSeen.Add(ink.StorageIdentity)) bytes += ink.ByteCount;
                     if (layer.RasterMask != null && masksSeen.Add(layer.RasterMask)) bytes += layer.RasterMask.LongLength;
                 }
-                if (bytes > bitmapBudget && Hist.Count - oldest > 2) break;
+                if (bytes > bitmapBudget && Hist.Count - oldest > 2)
+                {
+                    // Exclude the just-rejected snapshot, including images it
+                    // alone owns. Shared images still belong to newer snapshots.
+                    seen.Clear();
+                    for (int i = oldest + 1; i < Hist.Count; i++)
+                        foreach (var layer in Hist[i].Ls)
+                            if (layer.Img != null) seen.Add(layer.Img);
+                    break;
+                }
             }
             return oldest + 1;
         }
@@ -962,22 +991,65 @@ namespace PaintClone
             Changed = null;
         }
 
-        void Restore(Snapshot s)
+        void Restore(int index)
         {
-            foreach (var layer in Layers) layer.Bmp.Dispose();
-            W = s.W; H = s.H; Mask = s.Mask; PrintProfile = s.PrintProfile; Layers = new List<Layer>();
-            foreach (var ls in s.Ls)
-                Layers.Add(new Layer(ls.Ink?.Project() ?? Px.Clone(ls.Img), ls.Name) { Ink = ls.Ink, Visible = ls.Vis, Opacity = ls.Op, Blend = ls.Bl, Frozen = ls.Img, Dirty = false, Settings = ls.Settings ?? new LayerSettings(), EditIdentity = ls.EditIdentity, RasterMask = ls.RasterMask, RasterMaskEnabled = ls.RasterMaskEnabled });
+            var s = Hist[index];
+            var restored = new List<Layer>(s.Ls.Count);
+#if GMPDT_UNIFIED
+            var transfers = new Bitmap.RestorePixels[s.Ls.Count];
+#endif
+            try
+            {
+                for (int i = 0; i < s.Ls.Count; ++i)
+                {
+                    var ls = s.Ls[i];
+                    Bitmap pixels = null;
+#if GMPDT_UNIFIED
+                    if (ls.Ink == null && ls.Img != null && i < Layers.Count &&
+                        Layers[i].EditIdentity == ls.EditIdentity)
+                    {
+                        transfers[i] = new Bitmap.RestorePixels(Layers[i].Bmp, ls.Img);
+                        pixels = transfers[i].Destination;
+                    }
+#endif
+                    pixels ??= ls.Ink?.Project() ?? Px.Clone(ls.Img);
+                    try
+                    {
+                        restored.Add(new Layer(pixels, ls.Name)
+                        {
+                            Ink = ls.Ink, Visible = ls.Vis, Opacity = ls.Op, Blend = ls.Bl,
+                            Frozen = ls.Img, Dirty = false, Settings = ls.Settings ?? new LayerSettings(),
+                            EditIdentity = ls.EditIdentity, RasterMask = ls.RasterMask,
+                            RasterMaskEnabled = ls.RasterMaskEnabled
+                        });
+                    }
+                    catch { pixels.Dispose(); throw; }
+                }
+            }
+            catch
+            {
+                foreach (var layer in restored) layer.Bmp.Dispose();
+                throw;
+            }
+
+            // A failed clone/projection must not advance the cursor, dispose the
+            // active document, or expose a partially restored stack to observers.
+#if GMPDT_UNIFIED
+            foreach (var transfer in transfers) transfer.Apply();
+#endif
+            var previous = Layers;
+            W = s.W; H = s.H; Mask = s.Mask; PrintProfile = s.PrintProfile; Layers = restored;
+            HI = index;
             Cur = Math.Max(0, Math.Min(s.Cur, Layers.Count - 1)); InvalidateComposite();
-            if (Changed != null) Changed();
+            foreach (var layer in previous) layer.Bmp.Dispose();
+            Changed?.Invoke();
         }
 
         public void Goto(int i)
         {
             if (i < 0 || i >= Hist.Count || i == HI) return;
             bool imageChanged = Hist[i].Revision != Hist[HI].Revision;
-            HI = i;
-            Restore(Hist[i]);
+            Restore(i);
             if (imageChanged)
             {
                 Timelapse.RecordEditTime();

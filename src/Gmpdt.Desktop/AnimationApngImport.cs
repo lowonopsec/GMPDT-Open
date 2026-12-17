@@ -85,7 +85,6 @@ public sealed partial class AnimationTimeline
                     if (expected < 1 || expected > MaxFrames - timeline.Count)
                         throw new InvalidDataException("The APNG exceeds the timeline's frame limit.");
                     ValidateCanvas(width, height, timeline.Count + expected);
-                    canvas = new int[width * height];
                 }
                 else if (type.SequenceEqual("PLTE"u8) || type.SequenceEqual("tRNS"u8))
                 {
@@ -187,7 +186,19 @@ public sealed partial class AnimationTimeline
             cancellationToken.ThrowIfCancellationRequested();
             WriteChunk(frame, "IEND"u8, ReadOnlySpan<byte>.Empty);
             frame.Position = 0;
-            using var decodedFrame = new SD.Bitmap(frame);
+            // GMPDT writes full SOURCE frames. Keep their original straight-alpha pixels
+            // and only materialize a composite if a later frame needs the previous canvas.
+            if (control.W == width && control.H == height && control.Blend == 0 && control.Dispose == 0)
+            {
+                decoded.Add(NewFrame(NativeProjectFile.DecodePng(frame), control.Delay));
+                canvas = null;
+                frame.Dispose();
+                frame = null;
+                return;
+            }
+
+            canvas ??= decoded.Count == 0 ? new int[width * height] : Px.Get(decoded[^1].Image);
+            using var decodedFrame = NativeProjectFile.DecodePng(frame);
             if (decodedFrame.Width != control.W || decodedFrame.Height != control.H)
                 throw new InvalidDataException("APNG frame pixels do not match the frame header.");
             int[] source = Px.Get(decodedFrame);

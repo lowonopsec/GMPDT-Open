@@ -135,6 +135,31 @@ public sealed class AllLayerEraserTests
         Assert.Equal(255, doc.Layers[0].Ink.CoverageAt(100 * doc.W + 100));
     }
 
+    [AvaloniaFact]
+    public void HistoryJumpDuringThroughEraseDoesNotTouchDisposedLayersOrDiscardRedo()
+    {
+        using var s = new Session();
+        var doc = s.Document;
+        PaintFixture(doc, doc.Active, SD.Color.Blue);
+        doc.Commit("Before");
+        int before = doc.HI;
+        PaintFixture(doc, doc.Active, SD.Color.Red);
+        doc.Commit("After");
+        s.AllLayers.IsChecked = true;
+        s.Down(100.5f, 100.5f);
+        Assert.Equal(0, doc.Active.Bmp.GetPixel(100, 100).A);
+
+        s.Window.FindControl<ListBox>("HistoryList")!.SelectedIndex = before;
+        Assert.Equal(before, doc.HI);
+        s.Move(125.5f, 100.5f);
+        s.Up(141.5f, 100.5f);
+        Assert.Equal(before, doc.HI);
+        Assert.Equal(SD.Color.Blue.ToArgb(), doc.Active.Bmp.GetPixel(100, 100).ToArgb());
+        doc.Redo();
+        Assert.Equal("After", doc.Hist[doc.HI].Name);
+        Assert.Equal(SD.Color.Red.ToArgb(), doc.Active.Bmp.GetPixel(100, 100).ToArgb());
+    }
+
     private static void PaintFixture(Document document, Layer layer, SD.Color color)
     {
         using var graphics = SD.Graphics.FromImage(layer.Bmp);

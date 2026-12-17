@@ -80,7 +80,7 @@ internal sealed record EffectTweenSource(int[] Pixels, int Width, int Height, by
     internal static EffectTweenSource Restore(byte[] png)
     {
         using var stream = new MemoryStream(png, writable: false);
-        using var source = new SD.Bitmap(stream);
+        using var source = NativeProjectFile.DecodePng(stream);
         return new EffectTweenSource(Px.Get(source), source.Width, source.Height, png);
     }
 

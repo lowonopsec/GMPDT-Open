@@ -16,18 +16,7 @@ namespace PaintClone
             if (radius < 1 || radius > MaxFeatherRadius) throw new ArgumentOutOfRangeException(nameof(radius));
             if (source.AsSpan().IndexOfAnyExcept(source[0]) < 0) return source;
 
-            int firstX = width, lastX = -1, firstY = height, lastY = -1;
-            for (int y = 0; y < height; y++)
-            {
-                var row = source.AsSpan(y * width, width);
-                int first = row.IndexOfAnyExcept((byte)0);
-                if (first < 0) continue;
-                firstX = Math.Min(firstX, first);
-                lastX = Math.Max(lastX, row.LastIndexOfAnyExcept((byte)0));
-                firstY = Math.Min(firstY, y);
-                lastY = y;
-            }
-
+            var (firstX, lastX, firstY, lastY) = Bounds(source, width, height);
             int left = Math.Max(0, firstX - radius), right = Math.Min(width - 1, lastX + radius);
             int top = Math.Max(0, firstY - radius), bottom = Math.Min(height - 1, lastY + radius);
             var result = new byte[source.Length];
@@ -83,30 +72,68 @@ namespace PaintClone
             }
         }
 
+        private static (int FirstX, int LastX, int FirstY, int LastY) Bounds(byte[] source, int width, int height)
+        {
+            int firstX = width, lastX = -1, firstY = height, lastY = -1;
+            for (int y = 0; y < height; y++)
+            {
+                if ((y & 63) == 0) Fx.CheckRenderCancellation();
+                var row = source.AsSpan(y * width, width);
+                int first = row.IndexOfAnyExcept((byte)0);
+                if (first < 0) continue;
+                firstX = Math.Min(firstX, first);
+                lastX = Math.Max(lastX, row.LastIndexOfAnyExcept((byte)0));
+                firstY = Math.Min(firstY, y);
+                lastY = y;
+            }
+            return (firstX, lastX, firstY, lastY);
+        }
+
         internal static byte[] Morph(byte[] source, int w, int h, int radius, bool expand)
         {
-            var intermediate = new byte[source.Length];
+            Fx.CheckRenderCancellation();
             var result = new byte[source.Length];
-            Scan(source, intermediate, h, w, w, 1);
-            Scan(intermediate, result, w, h, 1, w);
+            var (firstX, lastX, firstY, lastY) = Bounds(source, w, h);
+            if (lastX < 0) return result;
+
+            // Dilation can only reach one radius beyond nonzero coverage. For
+            // erosion, everything outside the input bounds stays at zero.
+            int pad = expand ? radius : 0;
+            int left = Math.Max(0, firstX - pad), right = Math.Min(w - 1, lastX + pad);
+            int top = Math.Max(0, firstY - pad), bottom = Math.Min(h - 1, lastY + pad);
+            int width = right - left + 1, height = bottom - top + 1;
+            if (!expand && Math.Min(width, height) <= 2 * radius) return result;
+            int[] deque = new int[Math.Max(width, height)];
+            byte[] samples = new byte[deque.Length];
+            Scan(source, height, width, w, 1);
+            Scan(result, width, height, 1, w);
             return result;
 
-            void Scan(byte[] input, byte[] output, int lines, int length, int lineStride, int sampleStride)
+            void Scan(byte[] input, int lines, int length, int lineStride, int sampleStride)
             {
-                var deque = new int[length + radius * 2];
                 for (int line = 0; line < lines; line++)
                 {
                     if ((line & 15) == 0) Fx.CheckRenderCancellation();
-                    int origin = line * lineStride, first = 0, tail = 0;
-                    for (int i = -radius; i < length + radius; i++)
+                    int origin = top * w + left + line * lineStride, first = 0, tail = 0;
+                    for (int i = 0; i < length; i++)
                     {
-                        byte value = Read(i);
-                        while (first < tail && (expand ? Read(deque[tail - 1]) <= value : Read(deque[tail - 1]) >= value)) tail--;
+                        // Retain each queued value so the second pass can write
+                        // in place without reading already-filtered pixels.
+                        byte value = input[origin + i * sampleStride];
+                        while (first < tail && (expand ? samples[tail - 1] <= value : samples[tail - 1] >= value)) tail--;
+                        samples[tail] = value;
                         deque[tail++] = i;
                         while (deque[first] < i - radius * 2) first++;
-                        if (i >= radius) output[origin + (i - radius) * sampleStride] = Read(deque[first]);
+                        if (i >= radius)
+                            result[origin + (i - radius) * sampleStride] = !expand && i < radius * 2 ? (byte)0 : samples[first];
                     }
-                    byte Read(int index) => (uint)index < (uint)length ? input[origin + index * sampleStride] : (byte)0;
+                    // Beyond this edge dilation just drains the remaining queue;
+                    // contraction sees zero outside the mask and must clear the tail.
+                    for (int i = Math.Max(0, length - radius); i < length; i++)
+                    {
+                        while (deque[first] < i - radius) first++;
+                        result[origin + i * sampleStride] = expand ? samples[first] : (byte)0;
+                    }
                 }
             }
         }

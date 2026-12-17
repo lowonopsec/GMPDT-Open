@@ -8,6 +8,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using SkiaSharp;
 using GraphicsPath = System.Drawing.Drawing2D.GraphicsPath;
 using PointF = System.Drawing.PointF;
@@ -89,8 +90,13 @@ namespace PaintClone
             antTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
             antTimer.Tick += (_, _) =>
             {
+                if (Document?.HasSel != true && SelectionPreview == null && SelectionPolygon == null)
+                {
+                    antTimer.Stop();
+                    return;
+                }
                 antPhase = (antPhase + 1) % AntsDark.Length;
-                if (Document?.HasSel == true || SelectionPreview != null || SelectionPolygon != null) InvalidateVisual();
+                InvalidateVisual();
             };
         }
 
@@ -102,7 +108,9 @@ namespace PaintClone
             {
                 if (ReferenceEquals(document, value)) return;
                 StopZoomAnimation();
+                antTimer.Stop();
                 document = value;
+                InvalidateVisual();
             }
         }
         private bool showPixelGrid;
@@ -122,8 +130,18 @@ namespace PaintClone
         public double PanY { get; set; }
         public double BrushRadius { get; set; } = 6;
         public bool ShowBrushCursor { get; set; } = true;
-        public (Rect Bounds, bool Ellipse)? SelectionPreview { get; set; }
-        public PointF[] SelectionPolygon { get; set; }
+        // The first marquee/lasso segment must repaint even when no animation
+        // timer is running, including the transition back to no selection.
+        public (Rect Bounds, bool Ellipse)? SelectionPreview
+        {
+            get;
+            set { field = value; InvalidateVisual(); }
+        }
+        public PointF[] SelectionPolygon
+        {
+            get;
+            set { field = value; InvalidateVisual(); }
+        }
         internal SD.PointF[] AreaPaintingPath { get; set; }
         internal SD.PointF? CloneSource { get; set; }
         internal Action<DrawingContext> RenderTextGuide { get; set; }
@@ -257,7 +275,7 @@ namespace PaintClone
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
-            antTimer.Start();
+            InvalidateVisual();
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -365,14 +383,17 @@ namespace PaintClone
             var imageRect = ImageRect;
             DrawCheckerboard(context, imageRect.Intersect(new Rect(Bounds.Size)), imageRect);
             RenderOnionBackground?.Invoke(context, imageRect);
-            if (TryGetSurfaceBounds(imageRect, out var window))
+            if (TryGetSurfaceBounds(imageRect, out var window, out bool useOverview))
             {
-                EnsureSurface(window);
-                var target = new Rect(PanX + window.X * Zoom, PanY + window.Y * Zoom,
-                    window.Width * Zoom, window.Height * Zoom);
-                if (Zoom > 1.0 / Block || (long)window.Width * window.Height < OverviewThreshold ||
-                    !DrawOverview(context, imageRect))
+                bool solo = ShowOnlyActiveLayer?.Invoke(Document) == true;
+                TrackOverviewChanges(solo);
+                if (!useOverview || !DrawOverview(context, imageRect, window, solo))
+                {
+                    EnsureSurface(window, solo);
+                    var target = new Rect(PanX + window.X * Zoom, PanY + window.Y * Zoom,
+                        window.Width * Zoom, window.Height * Zoom);
                     context.DrawImage(surface, target);
+                }
             }
             if (editSurface != null)
             {
@@ -410,6 +431,12 @@ namespace PaintClone
             context.DrawRectangle(null, Border, imageRect);
 
             var outline = GetSelectionGeometry();
+            // An attached canvas without a visible outline has no need to wake
+            // the dispatcher every 120 ms. Offscreen renders must not start it.
+            bool animate = outline != null || SelectionPreview is { Bounds.Width: > 0, Bounds.Height: > 0 } ||
+                SelectionPolygon is { Length: > 1 };
+            if (animate != antTimer.IsEnabled)
+                antTimer.IsEnabled = animate && this.IsAttachedToVisualTree();
             if (outline != null) DrawAnts(context, outline);
             if (SelectionPreview is { } preview && preview.Bounds.Width > 0 && preview.Bounds.Height > 0)
             {
@@ -566,7 +593,70 @@ namespace PaintClone
                 (int)Math.Ceiling((visible.Bottom - origin.Y) / tile));
         }
 
-        private static void DrawCheckerboard(DrawingContext context, Rect rect, Rect? anchor = null)
+        private static readonly Lazy<IBrush> CheckerPattern = new(() =>
+        {
+            const double period = 16;
+            var tile = new RenderTargetBitmap(new PixelSize(16, 16));
+            using (var dc = tile.CreateDrawingContext())
+            {
+                dc.FillRectangle(CheckerDark, new Rect(0, 0, period, period));
+                dc.FillRectangle(CheckerLight, new Rect(0, 0, 8, 8));
+                dc.FillRectangle(CheckerLight, new Rect(8, 8, 8, 8));
+            }
+            return new ImageBrush(tile)
+            {
+                DestinationRect = new RelativeRect(0, 0, period, period, RelativeUnit.Absolute),
+                Stretch = Stretch.Fill,
+                TileMode = TileMode.Tile,
+            };
+        });
+
+        private void DrawCheckerboard(DrawingContext context, Rect rect, Rect anchor)
+        {
+            var topLevel = TopLevel.GetTopLevel(this);
+            double scale = topLevel?.RenderScaling ?? 1;
+            var transform = topLevel == null ? Matrix.Identity : this.TransformToVisual(topLevel);
+            if (transform is not { M11: 1, M12: 0, M21: 0, M22: 1 } translated)
+            {
+                DrawCheckerboardSquares(context, rect, anchor);
+                return;
+            }
+            DrawCheckerboardPattern(context, rect, anchor, scale, new Point(translated.M31, translated.M32));
+        }
+
+        internal static void DrawCheckerboardPattern(DrawingContext context, Rect rect, Rect anchor,
+            double scale, Point offset)
+        {
+            if (rect.Width <= 0 || rect.Height <= 0) return;
+            const double tile = 8;
+            var (left, top, right, bottom) = CheckerTileBounds(rect, anchor);
+            if ((long)(right - left) * (bottom - top) > 120_000)
+            {
+                context.FillRectangle(CheckerDark, rect);
+                return;
+            }
+            // Preserve the original independently rasterized edges when a tile
+            // boundary falls between physical pixels. Use a single repeating
+            // paint only when exact raster equivalence is expected.
+            static bool Aligned(double value) => Math.Abs(value - Math.Round(value)) < 1e-7;
+            if (!Aligned(tile * scale) || !Aligned((anchor.X + offset.X) * scale) ||
+                !Aligned((anchor.Y + offset.Y) * scale))
+            {
+                DrawCheckerboardSquares(context, rect, anchor);
+                return;
+            }
+            double x = anchor.X + (left & ~1) * tile;
+            double y = anchor.Y + (top & ~1) * tile;
+            // Use whole periods. The clip, not this box, defines visible edges.
+            using (context.PushClip(rect))
+            using (context.PushTransform(Matrix.CreateTranslation(x, y)))
+            using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.None }))
+                context.FillRectangle(CheckerPattern.Value, new Rect(0, 0,
+                    anchor.X + ((right + 1) & ~1) * tile - x,
+                    anchor.Y + ((bottom + 1) & ~1) * tile - y));
+        }
+
+        internal static void DrawCheckerboardSquares(DrawingContext context, Rect rect, Rect? anchor = null)
         {
             const double tile = 8;
             var origin = anchor ?? rect;
@@ -587,17 +677,22 @@ namespace PaintClone
             }
         }
 
-        internal bool TryGetSurfaceBounds(Rect image, out SD.Rectangle window)
+        internal bool TryGetSurfaceBounds(Rect image, out SD.Rectangle window) =>
+            TryGetSurfaceBounds(image, out window, out _);
+
+        private bool TryGetSurfaceBounds(Rect image, out SD.Rectangle window, out bool useOverview)
         {
+            useOverview = false;
             window = new SD.Rectangle(0, 0, Document.W, Document.H);
             if (window.IsEmpty) return false;
             var visible = image.Intersect(new Rect(Bounds.Size));
             if (visible.Width <= 0 || visible.Height <= 0) return false;
 
-            // The overview reads whole, document-aligned blocks from the main surface.
-            // Above its maximum zoom, keep using a crop across the 100% boundary
-            // instead of replacing it with a full image on every wheel reversal.
-            if (Zoom <= 1.0 / Block || ((long)Document.W * Document.H <= 16_777_216 &&
+            // At high DPI or with a small viewport, even <=25% can be too
+            // large for the overview. Keep the ordinary surface cropped then.
+            useOverview = Zoom <= 1.0 / Block && (long)Document.W * Document.H >= OverviewThreshold &&
+                UseOverview(image, Bounds.Size, Zoom, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+            if (useOverview || ((long)Document.W * Document.H <= 16_777_216 &&
                 Document.W <= 8192 && Document.H <= 8192)) return true;
 
             const int overscan = 128;
@@ -639,19 +734,16 @@ namespace PaintClone
             return visible.Width * visible.Height >= OverviewThreshold * zoom * zoom;
         }
 
-        private bool DrawOverview(DrawingContext context, Rect image)
+        private bool DrawOverview(DrawingContext context, Rect image, SD.Rectangle window, bool solo)
         {
-            if (!UseOverview(image, Bounds.Size, Zoom, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1))
-                return false;
-
-            var size = surface.PixelSize;
+            var size = new PixelSize(Document.W, Document.H);
             if (overview == null)
             {
                 overview = new WriteableBitmap(new PixelSize((size.Width + Block - 1) / Block,
                     (size.Height + Block - 1) / Block), new Vector(96, 96),
                     PixelFormat.Bgra8888, AlphaFormat.Premul);
                 overviewSourceSize = size;
-                pendingOverview = surfaceBounds;
+                pendingOverview = window;
             }
             if (!pendingOverview.IsEmpty)
             {
@@ -664,11 +756,29 @@ namespace PaintClone
                 {
                     int rows = Math.Max(Block, (int)(OverviewThreshold / area.Width) / Block * Block);
                     area.Height = rows;
+                    EnsureSurface(window, solo);
                     UpdateOverview(surface, overview, area);
                     pendingOverview = SD.Rectangle.FromLTRB(area.Left, area.Bottom, area.Right, pendingOverview.Bottom);
                     return false;
                 }
-                UpdateOverview(surface, overview, area);
+                if (solo)
+                {
+                    EnsureSurface(window, solo);
+                    UpdateOverview(surface, overview, area);
+                }
+                else
+                {
+                    // The composite is already straight BGRA. Read its pixels
+                    // directly rather than staging a second full-size bitmap.
+                    long revision = Document.DisplayRevision;
+                    UpdateOverview(Document.Composite(), overview, area);
+                    // The next ordinary draw must not reuse a pre-edit crop
+                    // after the overview acknowledges this revision.
+                    surface?.Dispose();
+                    surface = null;
+                    surfaceBounds = default;
+                    CompleteSurfaceRefresh(false, revision);
+                }
                 pendingOverview = default;
                 repairInStrips = false;
             }
@@ -676,19 +786,38 @@ namespace PaintClone
             return true;
         }
 
-        internal static unsafe void UpdateOverview(WriteableBitmap source, WriteableBitmap target, SD.Rectangle area)
+        internal static void UpdateOverview(WriteableBitmap source, WriteableBitmap target, SD.Rectangle area)
         {
             using var input = source.Lock();
-            using var output = target.Lock();
-            if (!new SD.Rectangle(0, 0, input.Size.Width, input.Size.Height).Contains(area) ||
-                output.Size.Width != (input.Size.Width + Block - 1) / Block ||
-                output.Size.Height != (input.Size.Height + Block - 1) / Block)
-                throw new ArgumentOutOfRangeException(nameof(area));
+            FilterOverview(input.Address, input.Size, input.RowBytes, target, area);
+        }
 
-            var size = input.Size;
-            var src = input.Address;
+        internal static void UpdateOverview(SD.Bitmap source, WriteableBitmap target, SD.Rectangle area)
+        {
+            var bounds = new SD.Rectangle(0, 0, source.Width, source.Height);
+            var input = source.LockBits(bounds, SD.Imaging.ImageLockMode.ReadOnly, SD.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                FilterOverview(input.Scan0, new PixelSize(input.Width, input.Height), input.Stride, target, area);
+            }
+            finally { source.UnlockBits(input); }
+        }
+
+        private static unsafe void FilterOverview(IntPtr src, PixelSize size, int stride,
+            WriteableBitmap target, SD.Rectangle area)
+        {
+            using var output = target.Lock();
+            if (!new SD.Rectangle(0, 0, size.Width, size.Height).Contains(area) ||
+                output.Size.Width != (size.Width + Block - 1) / Block ||
+                output.Size.Height != (size.Height + Block - 1) / Block)
+                throw new ArgumentOutOfRangeException(nameof(area));
+            if (src == IntPtr.Zero || output.Address == IntPtr.Zero ||
+                Math.Abs((long)stride) < (long)size.Width * sizeof(uint) ||
+                output.RowBytes < (long)output.Size.Width * sizeof(uint))
+                throw new InvalidOperationException("Invalid overview bitmap layout.");
+
             var dst = output.Address;
-            int stride = input.RowBytes, pitch = output.RowBytes;
+            int pitch = output.RowBytes;
             int first = area.Top / Block, end = (area.Bottom + Block - 1) / Block;
             if ((long)area.Width * area.Height >= 1_000_000)
                 System.Threading.Tasks.Parallel.For(first, end, FilterRow);
@@ -724,9 +853,8 @@ namespace PaintClone
             }
         }
 
-        private void EnsureSurface(SD.Rectangle window)
+        private void TrackOverviewChanges(bool solo)
         {
-            bool solo = ShowOnlyActiveLayer?.Invoke(Document) == true;
             if (overview != null)
             {
                 // Keep dirty coordinates before the main surface acknowledges them.
@@ -743,6 +871,10 @@ namespace PaintClone
                     repairInStrips = true;
                 }
             }
+        }
+
+        private void EnsureSurface(SD.Rectangle window, bool solo)
+        {
             if (surface != null && window != surfaceBounds)
             {
                 surface.Dispose();
@@ -778,6 +910,11 @@ namespace PaintClone
                 if (area.Width > 0 && area.Height > 0)
                     CopyToSurfaceWindow(surface, Document.Composite(), window, area);
             }
+            CompleteSurfaceRefresh(solo, revision);
+        }
+
+        private void CompleteSurfaceRefresh(bool solo, long revision)
+        {
             Document.AcknowledgeDisplayRevision(revision);
             surfaceDocument = Document;
             surfaceRevision = revision;

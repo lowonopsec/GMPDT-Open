@@ -49,8 +49,12 @@ public sealed class DocumentViewSurfaceCopyTests
             PixelFormat.Bgra8888, AlphaFormat.Unpremul);
         using var overview = new WriteableBitmap(new PixelSize(2, 2), new Vector(96, 96),
             PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using var direct = new WriteableBitmap(new PixelSize(2, 2), new Vector(96, 96),
+            PixelFormat.Bgra8888, AlphaFormat.Premul);
         DocumentView.CopyToSurface(full, source);
         DocumentView.UpdateOverview(full, overview, new SD.Rectangle(0, 0, 5, 5));
+        DocumentView.UpdateOverview(source, direct, new SD.Rectangle(0, 0, 5, 5));
+        Assert.Equal(ReadRows(overview, 2, 2), ReadRows(direct, 2, 2));
         Assert.Equal(new[] { 0x10100000, 0, 0, pixels[24] }, ReadRows(overview, 2, 2));
         Assert.Equal(pixels, ReadRows(full, 5, 5));
 
@@ -58,6 +62,8 @@ public sealed class DocumentViewSurfaceCopyTests
         Px.Set(source, pixels);
         DocumentView.CopyToSurface(full, source);
         DocumentView.UpdateOverview(full, overview, new SD.Rectangle(4, 3, 1, 1));
+        DocumentView.UpdateOverview(source, direct, new SD.Rectangle(4, 3, 1, 1));
+        Assert.Equal(ReadRows(overview, 2, 2), ReadRows(direct, 2, 2));
         Assert.Equal(new[] { 0x10100000, 0x40000040, 0, pixels[24] }, ReadRows(overview, 2, 2));
     }
 
@@ -72,6 +78,51 @@ public sealed class DocumentViewSurfaceCopyTests
         Assert.True(DocumentView.UseOverview(image, viewport, .125, 2));
         Assert.False(DocumentView.UseOverview(new Rect(710, 0, 2400, 2400), viewport, .1, 1));
         Assert.False(DocumentView.UseOverview(new Rect(0, 0, 204.8, 204.8), viewport, .1, 1));
+    }
+
+    [AvaloniaFact]
+    public void OverviewCanPaintWithoutFullSurfaceAndRebuildAtNativeZoom()
+    {
+        using var document = new Document(3200, 3200);
+        document.Layers.Add(new Layer(3200, 3200, "Ink"));
+        var view = new DocumentView { Document = document };
+        var surface = typeof(DocumentView).GetField("surface",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var window = new Window { Width = 400, Height = 400, Content = view };
+        view.RestoreViewport((.125, 0, 0));
+        window.Show();
+        try
+        {
+            using (Capture(window)) { }
+            Assert.Null(surface!.GetValue(view));
+            var area = new SD.Rectangle(1580, 1580, 40, 40);
+            using (var graphics = SD.Graphics.FromImage(document.Active.Bmp))
+                graphics.FillRectangle(SD.Brushes.Blue, area);
+            document.Touch(area);
+            view.RefreshFromDocument();
+            using (var frame = Capture(window)) Assert.Equal(SKColors.Blue, frame.GetPixel(200, 200));
+            Assert.Null(surface.GetValue(view));
+
+            view.RestoreViewport((1, -1400, -1400));
+            using (var frame = Capture(window)) Assert.Equal(SKColors.Blue, frame.GetPixel(200, 200));
+            var crop = Assert.IsType<WriteableBitmap>(surface.GetValue(view));
+            view.RestoreViewport((.125, 0, 0));
+            using (Capture(window)) { }
+            Assert.Same(crop, surface.GetValue(view)); // No changes: avoid allocation churn on zoom reversal.
+            using (var graphics = SD.Graphics.FromImage(document.Active.Bmp))
+                graphics.FillRectangle(SD.Brushes.Red, area);
+            document.Touch(area);
+            view.RefreshFromDocument();
+            using (var frame = Capture(window)) Assert.Equal(SKColors.Red, frame.GetPixel(200, 200));
+            Assert.Null(surface.GetValue(view));
+            view.RestoreViewport((1, -1400, -1400));
+            using (var frame = Capture(window)) Assert.Equal(SKColors.Red, frame.GetPixel(200, 200));
+        }
+        finally
+        {
+            view.DisposeSurface();
+            window.Close();
+        }
     }
 
     [AvaloniaFact]
@@ -283,16 +334,30 @@ public sealed class DocumentViewSurfaceCopyTests
         Assert.Equal(new SD.Size(2566, 1558), window.Size);
         Assert.Equal(new SD.PointF(6000, 6000), view.ToImageUnclamped(anchor));
 
-        // The full-resolution overview cache has its own unmodified source grid.
+        // The overview cache has its own document-aligned source grid.
         view.ZoomAt(anchor, .125 / view.Zoom);
         Assert.True(view.TryGetSurfaceBounds(view.ImageRect, out var full));
         Assert.Equal(new SD.Rectangle(0, 0, 12000, 12000), full);
+    }
+
+    [AvaloniaFact]
+    public void MinifiedSmallViewportUsesCropWhenOverviewWouldBeInactive()
+    {
+        using var document = new Document(12000, 12000);
+        var view = new DocumentView { Document = document };
+        view.Measure(new Size(400, 400));
+        view.Arrange(new Rect(0, 0, 400, 400));
+        view.RestoreViewport((.2, -1000, -1000));
+        Assert.True(view.TryGetSurfaceBounds(view.ImageRect, out var crop));
+        Assert.True(crop.Contains(new SD.Rectangle(5000, 5000, 2000, 2000)));
+        Assert.Equal(new SD.Size(2276, 2276), crop.Size);
     }
 
     [AvaloniaTheory]
     [InlineData(.5)]
     [InlineData(.75)]
     [InlineData(.3125)]
+    [InlineData(.25)]
     public void MinifiedCropMatchesFullSurfaceAcrossEdgesAndZoomReentry(double zoom)
     {
         // Same source pixels, once inside a 9k-wide cropped document and once
@@ -314,7 +379,7 @@ public sealed class DocumentViewSurfaceCopyTests
         // scales use nearest for an exact pixel oracle: Skia's filtered rounding
         // depends on source origin even between two uncropped full images.
         if (zoom != .5) RenderOptions.SetBitmapInterpolationMode(view, BitmapInterpolationMode.None);
-        var window = new Window { Width = 220, Height = 120, Content = view };
+        var window = new Window { Width = zoom == .25 ? 180 : 220, Height = zoom == .25 ? 96 : 120, Content = view };
         const double panX = -48.03125, panY = -16.03125; // Avoid nearest-neighbor boundary ties.
         view.RestoreViewport((zoom, panX, panY));
         window.Show();

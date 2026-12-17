@@ -10,6 +10,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using SD = System.Drawing;
 using SDI = System.Drawing.Imaging;
@@ -274,17 +275,48 @@ public sealed partial class MainWindow
         return ((alpha * level * opacity / (255 * 255)) << 24) | (rgb & 0xFFFFFF);
     }
 
-    private Bitmap MakeOnionGhost(SD.Bitmap image, int tint)
+    internal unsafe Bitmap MakeOnionGhost(SD.Bitmap image, int tint)
     {
-        int[] pixels = Px.Get(image);
-        for (int i = 0; i < pixels.Length; i++)
-            pixels[i] = OnionPixel(pixels[i], tint, onionViewOptions.Opacity, onionViewOptions.RemoveWhite);
-        using var ghost = Px.Make(image.Width, image.Height);
-        Px.Set(ghost, pixels);
-        using var png = new MemoryStream();
-        ghost.Save(png, SDI.ImageFormat.Png);
-        png.Position = 0;
-        return new Bitmap(png);
+        // Write the display-only overlay directly. The former PNG round trip
+        // allocated two full-size intermediates and ran a codec on the UI thread.
+        int w = image.Width, h = image.Height;
+        int opacity = onionViewOptions.Opacity;
+        bool removeWhite = onionViewOptions.RemoveWhite;
+        var ghost = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96),
+            PixelFormat.Bgra8888, AlphaFormat.Premul);
+        try
+        {
+            // Match the premultiplied tint produced by Skia's PNG decoder.
+            Span<int> colours = stackalloc int[256];
+            for (int a = 0; a < colours.Length; a++)
+            {
+                int red = (((tint >> 16) & 255) * a + 127) / 255;
+                int green = (((tint >> 8) & 255) * a + 127) / 255;
+                int blue = ((tint & 255) * a + 127) / 255;
+                colours[a] = (a << 24) | (red << 16) | (green << 8) | blue;
+            }
+            using var target = ghost.Lock();
+            var source = image.LockBits(new SD.Rectangle(0, 0, w, h),
+                SDI.ImageLockMode.ReadOnly, SDI.PixelFormat.Format32bppArgb);
+            try
+            {
+                int rowBytes = checked(w * sizeof(int));
+                if (source.Width != w || source.Height != h || Math.Abs((long)source.Stride) < rowBytes ||
+                    target.Size != new PixelSize(w, h) || target.RowBytes < rowBytes ||
+                    source.Scan0 == IntPtr.Zero || target.Address == IntPtr.Zero)
+                    throw new InvalidOperationException("Invalid onion skin bitmap layout.");
+                for (int y = 0; y < h; y++)
+                {
+                    var src = new ReadOnlySpan<int>((byte*)source.Scan0 + (long)y * source.Stride, w);
+                    var dst = new Span<int>((byte*)target.Address + (long)y * target.RowBytes, w);
+                    for (int x = 0; x < w; x++)
+                        dst[x] = colours[OnionPixel(src[x], tint, opacity, removeWhite) >>> 24];
+                }
+            }
+            finally { image.UnlockBits(source); }
+            return ghost;
+        }
+        catch { ghost.Dispose(); throw; }
     }
 
     private void DrawAnimationOnionBackground(DrawingContext context, Rect bounds)

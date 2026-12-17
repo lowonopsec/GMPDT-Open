@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
+using System.Runtime.Intrinsics;
 
 namespace PaintClone
 {
@@ -394,52 +395,83 @@ namespace PaintClone
             return d;
         }
 
-        static int[] ExtremeChannel(int[] s, int w, int h, int radius, bool maximum)
+        // A square dilation/erosion is two separable one-dimensional extrema.
+        // Every window in a diameter-wide group includes one common anchor.
+        // Sweep left from that anchor for suffixes, then right for prefixes.
+        // Clipping the first/last windows is exact: repeating an edge doesn't
+        // change a min/max. No channel maps or full-frame intermediary needed.
+        static int[] Morphology(int[] s, int w, int h, int radius, double amount)
         {
-            int n = w * h, span = Math.Max(w, h); var tmp = new int[n]; var d = new int[n]; var queue = new int[span];
-            for (int y = 0; y < h; y++)
+            CheckRenderCancellation();
+            if (Math.Abs(amount) < .001 || radius <= 0 || w == 0 || h == 0) return (int[])s.Clone();
+            bool max = amount > 0;
+            int blend = Cl(Math.Abs(amount) * 255);
+            int diameter = 2 * radius + 1;
+            var d = new int[s.Length];
+            var row = new int[w];
+
+            // Vertical pass: build the suffixes directly in the output, sweeping
+            // whole rows at once instead of striding through tall columns.
+            for (int top = 0; top < h; top += diameter)
             {
-                int head = 0, tail = 0, row = y * w;
-                for (int x = 0; x < w; x++)
+                int end = Math.Min(h, top + diameter);
+                int anchor = Math.Min(h - 1, top + radius);
+                Array.Copy(s, anchor * w, row, 0, w);
+                for (int y = anchor + radius; y >= top; --y)
                 {
-                    int add = x + radius;
-                    if (add < w)
+                    CheckRenderCancellation();
+                    int src = Math.Max(0, y - radius) * w;
+                    // A short final group still needs its entire left half-window.
+                    int dst = Math.Min(y, end - 1) * w;
+                    for (int x = 0; x < w; x++)
+                        d[dst + x] = row[x] = ArgbExtreme(row[x], s[src + x], max);
+                }
+                Array.Copy(s, anchor * w, row, 0, w);
+                for (int y = top + 1; y < end; y++)
+                {
+                    CheckRenderCancellation();
+                    int src = Math.Min(h - 1, y + radius) * w;
+                    int dst = y * w;
+                    for (int x = 0; x < w; x++)
                     {
-                        while (tail > head && (maximum ? s[row + queue[tail - 1]] <= s[row + add] : s[row + queue[tail - 1]] >= s[row + add])) tail--;
-                        queue[tail++] = add;
+                        row[x] = ArgbExtreme(row[x], s[src + x], max);
+                        d[dst + x] = ArgbExtreme(row[x], d[dst + x], max);
                     }
-                    while (head < tail && queue[head] < x - radius) head++;
-                    tmp[row + x] = s[row + queue[head]];
                 }
             }
-            for (int x = 0; x < w; x++)
+
+            // Reuse the same scratch row as input to the horizontal pass.
+            for (int y = 0; y < h; y++)
             {
-                int head = 0, tail = 0;
-                for (int y = 0; y < h; y++)
+                CheckRenderCancellation();
+                int dst = y * w;
+                Array.Copy(d, dst, row, 0, w);
+                for (int left = 0; left < w; left += diameter)
                 {
-                    int add = y + radius;
-                    if (add < h)
+                    int end = Math.Min(w, left + diameter);
+                    int anchor = Math.Min(w - 1, left + radius);
+                    int suffix = row[anchor];
+                    for (int x = anchor + radius; x >= left; --x)
+                        d[dst + Math.Min(x, end - 1)] = suffix = ArgbExtreme(suffix, row[Math.Max(0, x - radius)], max);
+                    int prefix = row[anchor];
+                    for (int x = left + 1; x < end; x++)
                     {
-                        int idx = add * w + x;
-                        while (tail > head && (maximum ? tmp[queue[tail - 1] * w + x] <= tmp[idx] : tmp[queue[tail - 1] * w + x] >= tmp[idx])) tail--;
-                        queue[tail++] = add;
+                        prefix = ArgbExtreme(prefix, row[Math.Min(w - 1, x + radius)], max);
+                        d[dst + x] = ArgbExtreme(prefix, d[dst + x], max);
                     }
-                    while (head < tail && queue[head] < y - radius) head++;
-                    d[y * w + x] = tmp[queue[head] * w + x];
                 }
+                if (blend != 255)
+                    for (int x = dst; x < dst + w; x++)
+                        d[x] = Px.Lerp(s[x], d[x], blend);
             }
             return d;
         }
 
-        static int[] Morphology(int[] s, int w, int h, int radius, double amount)
+        static int ArgbExtreme(int a, int b, bool max)
         {
-            if (Math.Abs(amount) < .001) return (int[])s.Clone();
-            bool max = amount > 0; int blend = Cl(Math.Abs(amount) * 255);
-            var ar = ExtremeChannel(Map(s, A), w, h, radius, max); var rr = ExtremeChannel(Map(s, R), w, h, radius, max);
-            var gg = ExtremeChannel(Map(s, G), w, h, radius, max); var bb = ExtremeChannel(Map(s, B), w, h, radius, max);
-            var d = new int[s.Length];
-            for (int i = 0; i < s.Length; i++) d[i] = Px.Lerp(s[i], Pk(ar[i], rr[i], gg[i], bb[i]), blend);
-            return d;
+            var x = Vector128.CreateScalar(a).AsByte();
+            var y = Vector128.CreateScalar(b).AsByte();
+            return (max ? Vector128.Max(x, y) : Vector128.Min(x, y)).AsInt32().ToScalar();
         }
 
         static int[] Stitch(int[] s, int w, int h, int spacing, int width, double angle, double opacity)

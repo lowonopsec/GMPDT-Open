@@ -169,7 +169,7 @@ public sealed partial class AnimationTimeline
                 {
                     CheckPng(data, manifest.Width, manifest.Height);
                     using var png = new MemoryStream(data, writable: false);
-                    timeline.frames.Add(NewFrame(new SD.Bitmap(png), frame.Delay));
+                    timeline.frames.Add(NewFrame(NativeProjectFile.DecodePng(png), frame.Delay));
                 }
             }
             var reserved = new bool[timeline.Count];
@@ -357,7 +357,9 @@ public sealed partial class AnimationTimeline
                     destination.Write(data);
                 }
             }
-            return Ora.Load(path);
+            // These are editor-generated layer PNGs, including masked originals.
+            // Preserve hidden RGB when editing a cel or recovering a document.
+            return Ora.LoadNative(path, NativeProjectFile.DecodePng, validate: null, readExtra: null);
         });
     }
 

@@ -53,7 +53,7 @@ namespace PaintClone
 
         internal static Document LoadNative(string path, Func<Stream, Image> decode, Action<ZipArchive> validate,
             Action<ZipArchive, Document> readExtra) =>
-            Load(path, ImportLimits.Default, decode, validate, readExtra);
+            Load(path, ImportLimits.Default, decode, validate, readExtra, exact: true);
 
         // Recovery deltas carry a complete ORA stack but write only selected layer resources.
         internal static void WriteRecoveryArchive(Document d, string path, string markerName, byte[] marker, bool[] changedLayers) =>
@@ -492,12 +492,14 @@ namespace PaintClone
                 if (input.ReadByte() != -1) throw new InvalidDataException("OpenRaster layer exceeds its declared size.");
             }
             using var bytes = new MemoryStream(encoded, false);
-            using var image = decode(bytes);
+            var image = decode(bytes);
+            // Transfer ownership of full-size native pixels. Drawing them via SKCanvas
+            // would round faint ink and erase RGB at zero alpha.
+            if (exact && image is Bitmap native && x == 0 && y == 0 && w == png.Width && h == png.Height &&
+                image.Width == w && image.Height == h) return native;
+            using var decoded = image;
             if (image.Width != png.Width || image.Height != png.Height)
                 throw new InvalidDataException("OpenRaster layer dimensions do not match its PNG header.");
-            // Avoid drawing through premultiplied-alpha compositing for native pixels.
-            if (exact && image is Bitmap native && x == 0 && y == 0 && w == png.Width && h == png.Height)
-                return Px.Clone(native);
             var bitmap = Px.Make(w, h);
             try
             {
@@ -612,7 +614,7 @@ namespace PaintClone
         public static Document Load(string path) => Load(path, ImportLimits.Default, source => Image.FromStream(source));
 
         internal static Document Load(string path, ImportLimits limits, Func<Stream, Image> decode,
-            Action<ZipArchive> validate = null, Action<ZipArchive, Document> readExtra = null)
+            Action<ZipArchive> validate = null, Action<ZipArchive, Document> readExtra = null, bool exact = false)
         {
             using var file = File.OpenRead(path);
             if (file.Length > limits.MaxFileBytes) throw new InvalidDataException("OpenRaster file exceeds the supported size.");
@@ -644,10 +646,10 @@ namespace PaintClone
                     {
                         var el = input.Element;
                         int x = (int?)el.Attribute("x") ?? 0, y = (int?)el.Attribute("y") ?? 0;
-                        var bmp = ReadLayerPixels(input.Pixels, w, h, x, y, decode, readExtra != null);
+                        var bmp = ReadLayerPixels(input.Pixels, w, h, x, y, decode, exact);
                         var l = new Layer(bmp, (string)el.Attribute("name") ?? "Layer");
                         d.Layers.Add(l);
-                        TryRestoreMask(input, l, w, h, x, y, decode, readExtra != null);
+                        TryRestoreMask(input, l, w, h, x, y, decode, exact);
                         l.Visible = ((string)el.Attribute("visibility") ?? "visible") != "hidden";
                         float op; if (float.TryParse((string)el.Attribute("opacity"), NumberStyles.Float, CultureInfo.InvariantCulture, out op)) l.Opacity = op;
                         int bi = Array.IndexOf(Ops, (string)el.Attribute("composite-op")); if (bi > 0) l.Blend = (BlendMode)bi;

@@ -43,6 +43,46 @@ public sealed class BucketPerformanceTests
     [Theory]
     [InlineData(1f)]
     [InlineData(.37f)]
+    public void RegionalDabsMatchWholeBitmapSkiaIncludingHiddenRgbAndClippedEdges(float opacity)
+    {
+        const int w = 233, h = 157;
+        using var doc = new Document(w, h);
+        doc.Layers.Add(new Layer(w, h, "Base"));
+        doc.Layers.Add(new Layer(w, h, "Ink") { Opacity = opacity });
+        doc.Cur = 1;
+        var random = new Random(2137);
+        int[] Colors() => Enumerable.Range(0, w * h)
+            .Select(_ => random.Next(256) << 24 | random.Next(0x1000000)).ToArray();
+        Px.Set(doc.Layers[0].Bmp, Colors());
+        var ink = Colors();
+        Px.Set(doc.Active.Bmp, ink);
+        var cache = doc.Composite();
+        foreach (var area in new[] { new Rectangle(w - 1, h - 1, 1, 1),
+                     new Rectangle(53, 37, 5, 9), new Rectangle(33, 13, 200, 144),
+                     new Rectangle(0, 0, 31, 23) })
+        {
+            for (int y = area.Top; y < area.Bottom; ++y)
+                for (int x = area.Left; x < area.Right; ++x)
+                    ink[y * w + x] ^= unchecked((int)0xff123456);
+            Px.Set(doc.Active.Bmp, ink);
+            doc.Touch(area);
+            using var expected = Px.Make(w, h);
+            using (var g = Graphics.FromImage(expected))
+            {
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.DrawImage(doc.Layers[0].Bmp, 0, 0);
+                using var attrs = new ImageAttributes();
+                attrs.SetColorMatrix(new ColorMatrix { Matrix33 = opacity });
+                g.DrawImage(doc.Active.Bmp, new Rectangle(0, 0, w, h), 0, 0, w, h, GraphicsUnit.Pixel, attrs);
+            }
+            Assert.Same(cache, doc.Composite());
+            Assert.Equal(Px.Get(expected), Px.Get(cache));
+        }
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(.37f)]
     public void NormalBlocksMatchSingleDrawAcrossTransparentOpaqueAndSoftEdges(float opacity)
     {
         const int w = 351, h = 159;

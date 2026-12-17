@@ -156,6 +156,53 @@ namespace System.Drawing
 
         private Bitmap(SKBitmap pixels, bool owned) : base(pixels) { }
 
+        // Document history runs synchronously on the document owner thread. Prepare
+        // all native accesses and destination wrappers before rewriting any rows.
+        // Transfer the live allocation, never the frozen history pixels: obsolete
+        // Bitmap references must still become unusable when a layer is restored.
+        internal readonly unsafe struct RestorePixels
+        {
+            private readonly Bitmap live;
+            private readonly byte* read;
+            private readonly byte* write;
+            private readonly int rowBytes, rows, readStride, writeStride;
+            internal readonly Bitmap Destination;
+
+            internal RestorePixels(Bitmap live, Bitmap frozen)
+            {
+                if (live.Size != frozen.Size || live.Width == 0 || live.Height == 0 ||
+                    live.Pixels.IsImmutable || ReferenceEquals(live, frozen)) return;
+                rowBytes = checked(live.Width * 4);
+                rows = live.Height;
+                readStride = frozen.Pixels.RowBytes;
+                writeStride = live.Pixels.RowBytes;
+                read = (byte*)frozen.Pixels.GetPixels();
+                write = (byte*)live.Pixels.GetPixels();
+                if (read == null || write == null || read == write ||
+                    readStride < rowBytes || writeStride < rowBytes) return;
+                this.live = live;
+                Destination = new Bitmap(null, true);
+            }
+
+            internal void Apply()
+            {
+                if (Destination == null) return;
+                bool changed = false;
+                for (int y = 0; y < rows; y++)
+                {
+                    var from = new ReadOnlySpan<byte>(read + (long)y * readStride, rowBytes);
+                    var to = new Span<byte>(write + (long)y * writeStride, rowBytes);
+                    // Even a supposedly clean layer can contain an uncommitted preview.
+                    if (from.SequenceEqual(to)) continue;
+                    from.CopyTo(to);
+                    changed = true;
+                }
+                Destination.Pixels = live.Pixels;
+                live.Pixels = null;
+                if (changed) Destination.Pixels.NotifyPixelsChanged();
+            }
+        }
+
         private static SKBitmap DecodeFile(string filename)
         {
             using var stream = File.OpenRead(filename);
