@@ -626,9 +626,9 @@
             <local:DocumentView x:Name="View" CanvasBackground="{DynamicResource GmpdtThemeCanvas}" />
           </LayoutTransformControl>
           <ContentControl x:Name="PrecisionTabHost" IsVisible="False" />
-          <!-- Float the grip over the workspace rather than reserving a docked strip. -->
+          <!-- Float the grip over the workspace; its pressed scale must stay anchored at the drawer edge. -->
           <ToggleButton x:Name="BrushDrawerToggle" Classes="brushOption" Width="23" Height="32" MinWidth="0" Padding="0"
-                        VerticalAlignment="Center" HorizontalAlignment="Left"
+                        VerticalAlignment="Center" HorizontalAlignment="Left" RenderTransformOrigin="0%, 50%"
                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                         Background="{DynamicResource GmpdtThemeRaised}" IsChecked="True" Click="OnBrushDrawerToggle"
                         AutomationProperties.Name="Brushes drawer" ToolTip.Tip="Hide Brushes drawer">

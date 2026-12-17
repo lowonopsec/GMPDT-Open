@@ -17,6 +17,30 @@ namespace Gmpdt.UiTests;
 public sealed class BrushDrawerToggleTests
 {
     [AvaloniaFact]
+    public void PressAnimationKeepsTheGripAttachedToTheDrawerEdge()
+    {
+        var window = new MainWindow { Width = 1200, Height = 850 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var toggle = window.FindControl<ToggleButton>("BrushDrawerToggle")!;
+            var canvas = window.FindControl<Control>("View")!;
+            // Hold the real pressed end state without making the test timing-dependent.
+            toggle.Transitions = null;
+            var center = toggle.TranslatePoint(new Point(toggle.Bounds.Width / 2, toggle.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(center, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(toggle.RenderTransform?.Value.M11 < 1);
+            Assert.Equal(canvas.TranslatePoint(default, window)!.Value.X, toggle.TranslatePoint(default, window)!.Value.X, 1);
+            window.MouseUp(center, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(toggle.IsChecked);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void PaintbrushToggleReclaimsCanvasAndRemembersItsStateAcrossTools()
     {
         var window = new MainWindow { Width = 1200, Height = 850 };
