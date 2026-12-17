@@ -51,18 +51,36 @@ public sealed partial class MainWindow
         var cancel = new Button { Content = "Cancel", IsCancel = true };
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap,
             Text = "One full-canvas PNG per checked look. Draft layers are omitted. New layers keep their current visibility." };
+        var selectAll = new Button { Content = "Select all" };
+        var clearSelection = new Button { Content = "Clear selection" };
+        var summary = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        var selectionTools = new WrapPanel { Orientation = Orientation.Horizontal,
+            ItemSpacing = 8, LineSpacing = 4, Children = { selectAll, clearSelection, summary } };
+        bool busy = false;
+        void RefreshSelection()
+        {
+            int count = checks.Count(check => check.IsChecked == true);
+            summary.Text = $"{count} of {checks.Length} selected";
+            selectAll.IsEnabled = !busy && count < checks.Length;
+            clearSelection.IsEnabled = export.IsEnabled = !busy && count > 0;
+        }
         foreach (var check in checks)
         {
-            check.IsCheckedChanged += (_, _) => export.IsEnabled = checks.Any(c => c.IsChecked == true);
+            check.IsCheckedChanged += (_, _) => RefreshSelection();
             choices.Children.Add(check);
         }
+        selectAll.Click += (_, _) => { foreach (var check in checks) check.IsChecked = true; };
+        clearSelection.Click += (_, _) => { foreach (var check in checks) check.IsChecked = false; };
+        RefreshSelection();
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
             HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, export } };
-        var panel = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8 };
+        var panel = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 8 };
         var scroll = new ScrollViewer { Content = choices };
-        Grid.SetRow(scroll, 1);
-        Grid.SetRow(actions, 2);
+        Grid.SetRow(selectionTools, 1);
+        Grid.SetRow(scroll, 2);
+        Grid.SetRow(actions, 3);
         panel.Children.Add(status);
+        panel.Children.Add(selectionTools);
         panel.Children.Add(scroll);
         panel.Children.Add(actions);
         var dialog = new Window
@@ -79,7 +97,9 @@ public sealed partial class MainWindow
         {
             if (!export.IsEnabled) return;
             var selected = names.Where((_, i) => checks[i].IsChecked == true).ToArray();
-            export.IsEnabled = choices.IsEnabled = false;
+            busy = true;
+            choices.IsEnabled = false;
+            RefreshSelection();
             var token = lifetime.Token;
             try
             {
@@ -108,7 +128,12 @@ public sealed partial class MainWindow
             }
             finally
             {
-                if (!token.IsCancellationRequested) export.IsEnabled = choices.IsEnabled = true;
+                if (!token.IsCancellationRequested)
+                {
+                    busy = false;
+                    choices.IsEnabled = true;
+                    RefreshSelection();
+                }
             }
         };
         await dialog.ShowDialog(this);

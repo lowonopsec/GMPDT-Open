@@ -118,7 +118,7 @@ current angle, or pass 0 to reset it.
 | `draw_gradient` | start, end | Draw a gradient with two colors or 2–16 stops. Modes 0 linear, 1 reflected, 2 diamond, 3 radial, 4 angular, 5 square. Pass `finish=false` to stage an editable draft. |
 | `list_plugins` | — | List discovered PaintClone plugins, load or render errors, supported SDK version, and registered effect IDs. |
 | `list_effects` | — | List stable effect IDs, descriptions, live-layer support, parameter names, choices, ranges, and defaults. |
-| `apply_effect` | effect | Apply an effect to the active layer. Use the ID from list_effects. Provide named parameters or a complete ordered values array. |
+| `apply_effect` | effect | Apply an effect to the active layer. Use the ID from list_effects. Provide named parameters or a complete ordered values array. Returns changed=false for a pixel-identical result. A changed result makes one history entry and updates Repeat Last Effect. |
 | `history` | action | Undo or redo one change on the active tab. |
 | `save_as` | path | Save a local .ora or supported layered 8-bit RGB .psd, or export PNG, JPEG, BMP, GIF, TIFF, WebP, ICO, AVIF, JPEG XL, QOI, TGA, JPEG 2000, or DDS. Raster exports flatten multilayer documents. Existing files require overwrite=true. |
 | `update_text` | — | Edit the contents or position of an active text draft. |

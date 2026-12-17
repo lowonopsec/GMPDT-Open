@@ -4,14 +4,22 @@
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <PaintCloneSdk Condition="'$(PaintCloneSdk)' == ''">$(MSBuildThisFileDirectory)PaintClone.PluginSdk.dll</PaintCloneSdk>
+    <_SdkAssembly Condition="'$(PaintCloneSdk)' != ''">$(PaintCloneSdk)</_SdkAssembly>
+    <_SdkAssembly Condition="'$(PaintCloneSdk)' == ''">$(MSBuildThisFileDirectory)PaintClone.PluginSdk.dll</_SdkAssembly>
+    <_SdkProject>$(MSBuildThisFileDirectory)../PluginSdk/PaintClone.PluginSdk.csproj</_SdkProject>
   </PropertyGroup>
-  <ItemGroup Condition="Exists('$(PaintCloneSdk)')">
-    <Reference Include="PaintClone.PluginSdk" HintPath="$(PaintCloneSdk)" Private="false" />
+  <ItemGroup Condition="Exists('$(_SdkAssembly)')">
+    <Reference Include="PaintClone.PluginSdk" HintPath="$(_SdkAssembly)" Private="false" />
   </ItemGroup>
-  <ItemGroup Condition="!Exists('$(PaintCloneSdk)') And Exists('../PluginSdk/PaintClone.PluginSdk.csproj')">
-    <ProjectReference Include="../PluginSdk/PaintClone.PluginSdk.csproj" Private="false" />
+  <ItemGroup Condition="'$(PaintCloneSdk)' == '' And !Exists('$(_SdkAssembly)') And Exists('$(_SdkProject)')">
+    <ProjectReference Include="$(_SdkProject)" Private="false" />
   </ItemGroup>
+  <Target Name="CheckGmpdtSdkReference" BeforeTargets="ResolveReferences" Condition="'$(DesignTimeBuild)' != 'true' And !Exists('$(_SdkAssembly)')">
+    <Error Code="GMPDTSDK001" Condition="'$(PaintCloneSdk)' != ''"
+           Text="PaintCloneSdk was set to '$(PaintCloneSdk)', but that file was not found. Point it to PaintClone.PluginSdk.dll from the editor you target, or omit PaintCloneSdk to use the default." />
+    <Error Code="GMPDTSDK001" Condition="'$(PaintCloneSdk)' == '' And !Exists('$(_SdkProject)')"
+           Text="PaintClone.PluginSdk.dll was not found. Keep PluginStarter beside PluginSdk in the GMPDT source tree, copy the matching DLL beside this project, or set -p:PaintCloneSdk to its full path." />
+  </Target>
   <ItemGroup>
     <None Update="plugin.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

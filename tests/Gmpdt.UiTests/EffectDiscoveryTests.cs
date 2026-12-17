@@ -134,6 +134,60 @@ public sealed class EffectDiscoveryTests
         Assert.Equal(original, Px.Get(document.Active.Bmp));
     }
 
+    [AvaloniaTheory]
+    [InlineData("Invert Colors", true)]
+    [InlineData("no matching effect Q7ZX", false)]
+    public void Immediate_Enter_Uses_The_Latest_Query_And_Never_Previous_Results(string query, bool hasMatch)
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var finder = OpenFinder(window);
+        var search = Named<TextBox>(finder, "Search effects");
+        var results = Named<ListBox>(finder, "Effect results");
+        search.Text = "Vignette";
+        Pump(window, () => results.SelectedItem is EffectDiscoveryEntry { Name: "Vignette" });
+        Assert.True(search.Focus());
+
+        // Route the next keystroke before the dispatcher can deliver TextChanged.
+        search.Text = query;
+        search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.DoesNotContain(window.OwnedWindows, dialog => dialog.Title == "Vignette");
+        if (hasMatch)
+        {
+            Pump(window, () => window.OwnedWindows.Any(dialog => dialog.Title == "Invert Colors" && dialog.IsVisible));
+            Assert.DoesNotContain(finder, window.OwnedWindows);
+        }
+        else
+        {
+            Assert.Contains(finder, window.OwnedWindows);
+            Assert.Empty(results.Items);
+            Assert.False(Named<Button>(finder, "Preview selected effect").IsEnabled);
+            Assert.True(search.IsFocused);
+        }
+    }
+
+    [AvaloniaFact]
+    public void Arrow_Navigation_From_A_Result_Moves_Focus_And_Selection_Together()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var finder = OpenFinder(window);
+        var search = Named<TextBox>(finder, "Search effects");
+        var results = Named<ListBox>(finder, "Effect results");
+        search.Text = "shadow";
+        Pump(window, () => results.ItemCount >= 2 && results.SelectedIndex == 0);
+        using (finder.CaptureRenderedFrame()) { }
+        var first = Assert.IsType<ListBoxItem>(results.ContainerFromIndex(0));
+        var second = Assert.IsType<ListBoxItem>(results.ContainerFromIndex(1));
+        Assert.True(first.Focus());
+
+        finder.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+        Assert.Equal(1, results.SelectedIndex);
+        Assert.True(second.IsFocused);
+    }
+
     [Fact]
     public void Recent_store_moves_duplicates_to_front_and_keeps_a_bounded_stable_order()
     {

@@ -71,6 +71,22 @@ internal static class LayerVisibilityPresets
         return changed;
     }
 
+    internal static bool Rename(Document document, string name, string replacement)
+    {
+        if (!ValidName(replacement)) throw new ArgumentException($"Choose a name of up to {MaxNameLength} characters.");
+        var names = Names(document);
+        if (name == replacement || !names.Contains(name)) return false;
+        if (names.Contains(replacement)) throw new InvalidOperationException("Choose an unused preset name.");
+        // Don't recapture: new layers must remain outside the saved set.
+        foreach (var layer in document.Layers)
+        {
+            if (layer.Settings.VisibilityPresets is not { } entries || !entries.TryGetValue(name, out bool visible)) continue;
+            layer.Settings = layer.Settings with { VisibilityPresets = entries.Remove(name).Add(replacement, visible) };
+        }
+        document.Commit("Rename Visibility Preset", false);
+        return true;
+    }
+
     internal static bool Delete(Document document, string name)
     {
         bool changed = false;

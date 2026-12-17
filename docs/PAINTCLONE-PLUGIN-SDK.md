@@ -22,6 +22,19 @@ Windows or Linux (no PowerShell required):
 dotnet publish PluginStarter/PaintClone.Example.csproj -c Release --self-contained false -o .plugins/example.starter
 ```
 
+If you copy the starter outside the repository, build against the SDK DLL
+shipped beside the editor executable in the build you target. Either copy
+`PaintClone.PluginSdk.dll` beside the starter project or specify its full path:
+
+```sh
+dotnet publish PaintClone.Example.csproj -c Release --self-contained false -p:PaintCloneSdk="/path/to/installed/GMPDT/PaintClone.PluginSdk.dll" -o .plugins/example.starter
+```
+
+An explicit `PaintCloneSdk` path takes precedence. If it is incorrect, the build
+reports `GMPDTSDK001` instead of silently building against a different SDK.
+This reference is for compilation only: leave the SDK DLL out of the published
+plugin package. The running editor supplies the contract.
+
 The installable folder is `.plugins/example.starter`, not the source folder.
 Alternatively, from **inside** `PluginStarter/` (or an extracted legacy starter
 ZIP with its SDK assembly), run this PowerShell script:

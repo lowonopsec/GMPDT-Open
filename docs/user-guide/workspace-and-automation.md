@@ -95,9 +95,11 @@ reserved for typing, menus and unfinished edits.
   move a set to another machine. Unchanged commands use the receiving
   version's defaults.
 - **Import…** replaces the pending list, not your live keys. Export any
-  unsaved setup you want to keep first. Review with **Changed only**, then
-  **Save** to apply or **Cancel** to keep your previous bindings. Unknown
-  commands or conflicting bindings are rejected as a set.
+  unsaved setup you want to keep first. **Changes from current** opens
+  automatically and shows each old → new binding, even where the file restores
+  a default. Search by either key or turn off the filter to see all commands.
+  Choose **Save** to apply or **Cancel** to keep your previous bindings.
+  Unknown commands or conflicting bindings are rejected as a set.
 
 ## Recover work without replacing the original
 

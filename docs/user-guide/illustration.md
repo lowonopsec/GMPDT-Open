@@ -71,7 +71,8 @@ each expression, then hide the background if you need transparent sprites.
 2. Switch to another expression and save it as **Blink**. Repeat as needed.
    Presets remember visibility, not old pixels: touching up the shared line
    art updates every look. Layers added later use their current visibility
-   until you update a preset.
+   until you update a preset. Use **Visibility Presets → Rename** to
+   change a name in one undo step without recapturing the visible layers.
 3. Choose **Layers → Visibility Presets → Export PNGs to ZIP…**. Uncheck
    any looks you don't want to share, then choose **Save ZIP…**. Extract
    the ZIP to get full-canvas PNGs such as `01 Blink.png` and `02 Smile.png`.
@@ -80,6 +81,9 @@ each expression, then hide the background if you need transparent sprites.
    Exporting just **Smile** still gives you `02 Smile.png` as long as the
    list of saved preset names hasn't changed. Every PNG has the same origin
    and dimensions.
+
+To export only a few looks, choose **Clear selection**, then check just
+what you need. **Select all** restores the whole list.
 
 Unlike **Export All Layers as PNG**, this renders the combined artwork with
 layer masks, clips, folder blending and effects. Draft layers stay out.

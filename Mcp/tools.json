@@ -799,7 +799,7 @@
   },
   {
     "name": "apply_effect",
-    "description": "Apply an effect to the active layer. Use the ID from list_effects. Provide named parameters or a complete ordered values array.",
+    "description": "Apply an effect to the active layer. Use the ID from list_effects. Provide named parameters or a complete ordered values array. Returns changed=false for a pixel-identical result. A changed result makes one history entry and updates Repeat Last Effect.",
     "inputSchema": {
       "type": "object",
       "properties": {

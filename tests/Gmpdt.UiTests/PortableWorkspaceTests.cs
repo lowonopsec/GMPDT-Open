@@ -116,6 +116,57 @@ public sealed class PortableWorkspaceTests : IDisposable
         finally { if (dialog.IsVisible) dialog.Close(); owner.Close(); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ImportShowsShortcutsThatReturnToDefaultAndDoesNotApplyUntilSave(bool save)
+    {
+        File.WriteAllBytes(FilePath, PortableWorkspace.ExportKeys(new()));
+        var owner = new MainWindow { PickWorkspaceProfile = (_, _, _) => Task.FromResult(FilePath) };
+        var current = new Dictionary<string, EditorChord?> { ["brush"] = new(Key.F8, KeyModifiers.None), ["pencil"] = null };
+        owner.Show();
+        owner.ApplyEditorShortcuts(current);
+        Dictionary<string, EditorChord?> saved = null;
+        var dialog = owner.BuildEditorShortcutsDialog(values =>
+        {
+            saved = values;
+            owner.ApplyEditorShortcuts(values);
+        });
+        _ = dialog.ShowDialog(owner);
+        try
+        {
+            Pump();
+            Click(dialog, "Import…");
+            var list = dialog.GetLogicalDescendants().OfType<ListBox>().Single();
+            var review = dialog.GetLogicalDescendants().OfType<CheckBox>().Single();
+            Assert.Equal("Changes from current", review.Content);
+            Assert.True(review.IsChecked == true);
+            Assert.Equal(new[] { "brush", "pencil" }, list.Items.Cast<ListBoxItem>().Select(item => item.Tag));
+            Assert.Equal("Tool: Paintbrush, F8 → B", AutomationProperties.GetName((ListBoxItem)list.Items[0]));
+            Assert.Equal("Tool: Pencil, Unassigned → P", AutomationProperties.GetName((ListBoxItem)list.Items[1]));
+            Assert.Null(saved);
+
+            var search = dialog.GetLogicalDescendants().OfType<TextBox>().Single();
+            search.Text = "=F8";
+            Pump();
+            Assert.Equal("brush", ((ListBoxItem)Assert.Single(list.Items)).Tag);
+            search.Text = "=B";
+            Pump();
+            Assert.Equal("brush", ((ListBoxItem)Assert.Single(list.Items)).Tag);
+
+            Click(dialog, save ? "Save" : "Cancel");
+            if (save) Assert.Empty(saved);
+            else Assert.Null(saved);
+            var reopen = owner.BuildEditorShortcutsDialog(values => saved = values);
+            _ = reopen.ShowDialog(owner);
+            Pump();
+            Click(reopen, "Save");
+            if (save) Assert.Empty(saved);
+            else Assert.Equal(current, saved);
+        }
+        finally { if (dialog.IsVisible) dialog.Close(); owner.Close(); }
+    }
+
     [Fact]
     public void LayoutCapacityNeverSilentlyDropsAnOlderSetup()
     {

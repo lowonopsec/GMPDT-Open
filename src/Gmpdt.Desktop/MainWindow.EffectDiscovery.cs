@@ -249,7 +249,9 @@ public sealed partial class MainWindow
             window.Close();
         }
 
-        search.TextChanged += (_, _) => FilterRows();
+        // TextChanged is deferred. Keep the result and its action in sync
+        // before the next Enter, even if the dispatcher has not painted yet.
+        search.TextChanging += (_, _) => FilterRows();
         category.SelectionChanged += (_, _) => FilterRows();
         onlyFavorites.IsCheckedChanged += (_, _) =>
         {
@@ -296,18 +298,18 @@ public sealed partial class MainWindow
                 window.Close();
                 return;
             }
-            if (e.Source != search && e.Source != results &&
-                !(e.Source is Control source && source.FindAncestorOfType<ListBox>() == results)) return;
-            if (e.Key == Key.Enter)
+            if (e.Key == Key.Enter && (search.IsKeyboardFocusWithin || results.IsKeyboardFocusWithin))
             {
                 e.Handled = true;
                 Accept();
             }
-            else if (e.Key is Key.Up or Key.Down && filtered.Length > 0)
+            else if (search.IsKeyboardFocusWithin && e.Key is Key.Up or Key.Down && filtered.Length > 0)
             {
+                // Only proxy arrows from search. When a row has focus, the
+                // ListBox moves focus and selection together itself.
                 e.Handled = true;
                 results.SelectedIndex = Math.Clamp(results.SelectedIndex + (e.Key == Key.Up ? -1 : 1), 0, filtered.Length - 1);
-                results.ScrollIntoView(results.SelectedIndex);
+                results.ScrollIntoView(results.SelectedItem);
             }
         }, RoutingStrategies.Tunnel);
         if (ownerTab == null) status.Text = "Open an image to preview or apply an effect.";

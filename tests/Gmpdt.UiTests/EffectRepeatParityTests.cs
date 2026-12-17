@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -24,6 +25,7 @@ namespace Gmpdt.UiTests;
 /// failed previews never replace them, palette colour slots resolve on use, and a repeat
 /// is a single undoable edit.
 /// </summary>
+[Collection("Plugin catalog trust")]
 public class EffectRepeatParityTests
 {
     private sealed class Session : IDisposable
@@ -84,6 +86,177 @@ public class EffectRepeatParityTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(history + 1, document.HI);
         Assert.True(afterFirst.SequenceEqual(Px.Get(document.Active.Bmp)));
+    }
+
+    [AvaloniaFact]
+    public void McpApplyUpdatesRepeatMenuAndShortcutWithExactAcceptedParameters()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var document = session.View.Document;
+        window.EffectRecentsPath = null;
+        FillHorizontalGradient(document);
+        var source = Px.Get(document.Active.Bmp);
+        int history = document.HI;
+
+        var result = Execute(window, "apply_effect", new
+        {
+            effect = "Vignette", parameters = new { Amount = 20, Radius = 100 },
+        });
+        Assert.True(result.GetProperty("changed").GetBoolean());
+        var exact = new double[] { 20, 100 };
+        Assert.Equal("Vignette", result.GetProperty("id").GetString());
+        Assert.Equal(history + 1, document.HI);
+        Assert.Equal("Repeat Vignette", window.FindControl<MenuItem>("RepeatEffectMenu")!.Header);
+        Assert.Equal(exact, window.RepeatableEffectValues);
+        var afterFirst = Px.Get(document.Active.Bmp);
+        var effect = Fx.FindEffect("Vignette");
+        Assert.Equal(effect.Run(source, document.W, document.H, exact), afterFirst);
+
+        session.View.Focus();
+        window.KeyPressQwerty(PhysicalKey.F, RawInputModifiers.Control);
+        PumpUntil(window, () => document.HI == history + 2);
+        Assert.Equal("Vignette", document.Hist[document.HI].Name);
+        Assert.Equal(effect.Run(afterFirst, document.W, document.H, exact), Px.Get(document.Active.Bmp));
+
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(afterFirst, Px.Get(document.Active.Bmp));
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(history, document.HI);
+        Assert.Equal(source, Px.Get(document.Active.Bmp));
+    }
+
+    [AvaloniaFact]
+    public void McpNoOpAndInvalidEffectLeaveHistoryTimelapseAndRepeatUnchanged()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var document = session.View.Document;
+        window.EffectRecentsPath = null;
+        FillHorizontalGradient(document);
+        Execute(window, "apply_effect", new { effect = "Vignette", values = new[] { 20, 100 } });
+        Execute(window, "apply_effect", new { effect = "Invert Colors" });
+        Execute(window, "history", new { action = "undo" });
+        // Destructive effects remain the repeat target even after Undo, as in the UI.
+        var redo = document.Hist[document.HI + 1];
+        int history = document.HI;
+        int frames = document.Timelapse.Count;
+        var savedRepeat = window.RepeatableEffect;
+        Assert.NotNull(savedRepeat);
+        var savedValues = window.RepeatableEffectValues;
+        var pixels = Px.Get(document.Active.Bmp);
+        var snapshot = document.Hist[history];
+
+        var unchanged = Execute(window, "apply_effect", new
+        {
+            effect = "Brightness / Contrast", values = new[] { 0, 0 },
+        });
+        Assert.False(unchanged.GetProperty("changed").GetBoolean());
+        Assert.Equal("Brightness / Contrast", unchanged.GetProperty("id").GetString());
+
+        Assert.Throws<ArgumentException>(() => Execute(window, "apply_effect", new { effect = "No such effect" }));
+        Assert.Throws<ArgumentException>(() => Execute(window, "apply_effect",
+            new { effect = "Brightness / Contrast", values = new[] { 0 } }));
+        Assert.Equal(history, document.HI);
+        Assert.Same(snapshot, document.Hist[history]);
+        Assert.Same(redo, document.Hist[history + 1]);
+        Assert.Equal(frames, document.Timelapse.Count);
+        Assert.Equal(pixels, Px.Get(document.Active.Bmp));
+        Assert.Same(savedRepeat, window.RepeatableEffect);
+        Assert.Equal(savedValues, window.RepeatableEffectValues);
+    }
+
+    [AvaloniaFact]
+    public void TransparentAlphaLockNoOpDoesNotReplaceRepeat()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EffectRecentsPath = null;
+        Execute(window, "apply_effect", new { effect = "Invert Colors" });
+        var previous = window.RepeatableEffect;
+
+        Execute(window, "new_image", new { width = 8, height = 8, transparent = true });
+        var document = session.View.Document;
+        Execute(window, "set_layer", new { alphaLock = true });
+        int history = document.HI;
+        var original = Px.Get(document.Active.Bmp);
+        var result = Execute(window, "apply_effect", new { effect = "Brightness / Contrast", values = new[] { 90, 0 } });
+        Assert.False(result.GetProperty("changed").GetBoolean());
+        Assert.Equal(original, Px.Get(document.Active.Bmp));
+        Assert.Equal(history, document.HI);
+        Assert.Same(previous, window.RepeatableEffect);
+    }
+
+    [AvaloniaFact]
+    public void ApprovedPluginRepeatsAndRevokedPluginCannotRenderOrRemainARepeatTarget()
+    {
+        var folder = Directory.CreateTempSubdirectory("gmpdt-effect-repeat-");
+        const string packageId = "example.starter";
+        const string key = packageId + "/tint";
+        try
+        {
+            var packagePath = Path.Combine(folder.FullName, packageId);
+            Directory.CreateDirectory(packagePath);
+            foreach (var file in new[] { "plugin.json", "PaintClone.Example.dll" })
+                File.Copy(Path.Combine(AppContext.BaseDirectory, "PluginFixtures", file), Path.Combine(packagePath, file));
+
+            PluginHost.Start(folder.FullName, preferences: true, noPlugins: false, sessionEnabled: null);
+            using var session = new Session();
+            var window = session.Window;
+            var document = session.View.Document;
+            window.EffectRecentsPath = null;
+            Assert.Throws<ArgumentException>(() => Execute(window, "apply_effect", new { effect = key }));
+            Assert.Null(window.RepeatableEffect);
+            int history = document.HI;
+
+            var package = Assert.Single(PluginHost.Packages);
+            package.ReviewDigest = PluginHost.Review(package);
+            PluginHost.SaveEnabled(new[] { packageId }, new[] { packageId });
+            window.RefreshPlugins();
+
+            var approved = Execute(window, "apply_effect", new
+            {
+                effect = key, parameters = new { Tint = "#FF000000", Strength = .5, Mode = "Mix" },
+            });
+            Assert.True(approved.GetProperty("changed").GetBoolean());
+            Assert.Equal(history + 1, document.HI);
+            var previous = window.RepeatableEffect!;
+            Assert.Equal(key, previous.Key);
+            Assert.Equal(new[] { (double)unchecked((int)0xFF000000), .5, 0 }, window.RepeatableEffectValues);
+            Assert.Equal(unchecked((int)0xFF808080), document.Active.Bmp.GetPixel(0, 0).ToArgb());
+            Complete(window, window.RepeatLastEffectAsync());
+            Assert.Equal(history + 2, document.HI);
+            Assert.Equal(unchecked((int)0xFF404040), document.Active.Bmp.GetPixel(0, 0).ToArgb());
+
+            // A synthetic render failure on the disposable approved fixture cannot
+            // write pixels or erase the last successful exact settings.
+            var runner = previous.Run;
+            try
+            {
+                previous.Run = (_, _, _, _) => throw new InvalidOperationException("Test renderer failed.");
+                Assert.Throws<InvalidOperationException>(() => Execute(window, "apply_effect", new { effect = key }));
+                previous.Run = (_, _, _, _) => Array.Empty<int>();
+                Assert.Throws<InvalidOperationException>(() => Execute(window, "apply_effect", new { effect = key }));
+            }
+            finally { previous.Run = runner; }
+            Assert.Same(previous, window.RepeatableEffect);
+            Assert.Equal(history + 2, document.HI);
+            Assert.Equal(unchecked((int)0xFF404040), document.Active.Bmp.GetPixel(0, 0).ToArgb());
+
+            PluginHost.SaveEnabled(new[] { packageId }, Array.Empty<string>());
+            window.RefreshPlugins();
+            Assert.Null(window.RepeatableEffect);
+            Assert.Throws<ArgumentException>(() => Execute(window, "apply_effect", new { effect = key }));
+            Complete(window, window.RepeatLastEffectAsync());
+            Assert.Equal(history + 2, document.HI);
+        }
+        finally
+        {
+            PluginHost.Load(Path.Combine(folder.FullName, "disabled"), noPlugins: true, sessionEnabled: null);
+            folder.Delete(recursive: true);
+        }
     }
 
     [AvaloniaFact]

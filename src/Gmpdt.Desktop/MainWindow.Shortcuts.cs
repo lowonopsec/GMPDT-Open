@@ -159,6 +159,8 @@ public sealed partial class MainWindow
     internal Window BuildEditorShortcutsDialog(Action<Dictionary<string, EditorChord?>> saveOverride = null)
     {
         var staged = new Dictionary<string, EditorChord?>(shortcutOverrides, StringComparer.Ordinal);
+        var currentKeys = EditorShortcuts.Commands.ToDictionary(c => c.Id, c => EditorShortcuts.Effective(c, staged));
+        bool reviewingImport = false;
         EditorShortcut capture = null;
         var dialog = new Window
         {
@@ -172,7 +174,7 @@ public sealed partial class MainWindow
         Grid.SetColumn(changed, 1);
         filter.Children.Add(search);
         filter.Children.Add(changed);
-        var noResults = new TextBlock { Text = "No matches. Clear the search or turn off Changed only.",
+        var noResults = new TextBlock {
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false };
         var bindings = new ListBox { SelectionMode = Avalonia.Controls.SelectionMode.Single };
@@ -218,26 +220,38 @@ public sealed partial class MainWindow
             bool exactKey = query.StartsWith('=');
             if (exactKey) query = query[1..].Trim();
             bindings.Items.Clear();
+            bool anyChanges = false;
             foreach (var command in EditorShortcuts.Commands)
             {
                 var effective = EditorShortcuts.Effective(command, staged);
-                if (changed.IsChecked == true && effective == command.Default) continue;
+                var baseline = reviewingImport ? currentKeys[command.Id] : command.Default;
+                bool different = effective != baseline;
+                anyChanges |= different;
+                if (changed.IsChecked == true && !different) continue;
                 var binding = effective?.ToString() ?? "Unassigned";
-                if (exactKey ? !binding.Equals(query, StringComparison.OrdinalIgnoreCase)
+                string previous = reviewingImport && different ? baseline?.ToString() ?? "Unassigned" : null;
+                if (exactKey ? !binding.Equals(query, StringComparison.OrdinalIgnoreCase) &&
+                               !string.Equals(previous, query, StringComparison.OrdinalIgnoreCase)
                     : !command.Label.Contains(query, StringComparison.OrdinalIgnoreCase) &&
                       !command.Id.Contains(query, StringComparison.OrdinalIgnoreCase) &&
-                      !binding.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+                      !binding.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                      previous?.Contains(query, StringComparison.OrdinalIgnoreCase) != true) continue;
+                string display = previous == null ? binding : $"{previous} → {binding}";
                 var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12,
                     Children = { new TextBlock { Text = command.Label, TextTrimming = TextTrimming.CharacterEllipsis } } };
-                var keyLabel = new TextBlock { Text = binding };
+                var keyLabel = new TextBlock { Text = display };
                 Grid.SetColumn(keyLabel, 1);
                 row.Children.Add(keyLabel);
                 var item = new ListBoxItem { Content = row, Tag = command.Id };
-                AutomationProperties.SetName(item, command.Label + ", " + binding);
+                AutomationProperties.SetName(item, command.Label + ", " + display);
                 bindings.Items.Add(item);
                 if (keepId == command.Id) bindings.SelectedItem = item;
             }
             if (bindings.SelectedItem == null && bindings.ItemCount > 0) bindings.SelectedIndex = 0;
+            noResults.Text = changed.IsChecked == true && !anyChanges
+                ? (reviewingImport ? "These shortcuts match your current keys." : "All shortcuts are set to their defaults.") +
+                    $" Turn off {changed.Content} to see all commands."
+                : $"No matches. Clear the search or turn off {changed.Content}.";
             noResults.IsVisible = bindings.ItemCount == 0;
             record.IsEnabled = reset.IsEnabled = disable.IsEnabled = !noResults.IsVisible;
             if (bindings.SelectedIndex >= 0) bindings.ScrollIntoView(bindings.SelectedIndex);
@@ -293,12 +307,15 @@ public sealed partial class MainWindow
             try
             {
                 var path = await PickWorkspaceProfile(dialog, "Import shortcuts", PortableWorkspace.KeysSuffix);
-                if (path == null) return;
+                if (path == null || !dialog.IsVisible) return;
                 staged = PortableWorkspace.ReadKeys(path);
+                reviewingImport = true;
+                changed.Content = "Changes from current";
+                ToolTip.SetTip(changed, "Show how the pending keys differ from the shortcuts you were using before opening this dialog.");
                 search.Text = "";
-                changed.IsChecked = false;
+                changed.IsChecked = true;
                 Refresh();
-                notice.Text = $"Loaded {staged.Count} overrides. Save replaces your shortcuts; Cancel keeps the previous set.";
+                notice.Text = "Review the changes, then Save to apply them or Cancel to keep your current keys.";
             }
             catch (Exception error) when (PortableWorkspace.IsFileError(error))
             {

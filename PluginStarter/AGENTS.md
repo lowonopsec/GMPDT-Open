@@ -1,6 +1,6 @@
 # PaintClone plugin starter
 
-Read PAINTCLONE-PLUGIN-SDK.md before changing this project. Compile against the supplied PaintClone.PluginSdk.dll and target .NET 8. Use the starter's renderer signatures and register effects with stable IDs.
+Read PAINTCLONE-PLUGIN-SDK.md before changing this project. Target .NET 8. In the source tree the starter references the adjacent PluginSdk project. In a standalone starter, compile against the target editor’s PaintClone.PluginSdk.dll (beside the project or via -p:PaintCloneSdk); don't redistribute that DLL in the installable package. Use the starter's renderer signatures and register effects with stable IDs.
 
 - Update plugin.json so the package ID, assembly filename, and fully qualified entry type match the project.
 - Keep processing deterministic and cancellation-aware. Preserve alpha when the effect should leave transparency intact.

@@ -73,6 +73,14 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(list, "Effect steps");
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var preview = new CheckBox { Content = "Preview on canvas", IsChecked = true };
+        var comparison = new Slider
+        {
+            Minimum = 0, Maximum = 100, SmallChange = 5, LargeChange = 25,
+            MinWidth = 100, IsEnabled = false,
+        };
+        const string comparisonName = "Before/after split";
+        AutomationProperties.SetName(comparison, comparisonName);
+        ToolTip.SetTip(comparison, "Left: committed canvas. Right: staged effects. Drag or use the arrow keys.");
         var previewStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var add = new Button { Content = "Add Effect" };
         var edit = new Button { Content = "Edit Parameters" };
@@ -122,6 +130,7 @@ public sealed partial class MainWindow
 
         void ClearStackPreview(string message)
         {
+            comparison.IsEnabled = false;
             view.ClearEditFrame();
             previewStatus.Text = message;
         }
@@ -141,7 +150,7 @@ public sealed partial class MainWindow
             if (closed) return false;
             if (preview.IsChecked != true)
             {
-                ClearStackPreview("Showing the layer before these edits.");
+                ClearStackPreview("Showing the canvas before these edits.");
                 return false;
             }
             if (!PreviewTargetIsCurrent())
@@ -196,7 +205,15 @@ public sealed partial class MainWindow
                     if (closed) return;
                     if (revision != previewRevision) continue;
                     if (!CanRenderPreview()) return;
+                    if (!view.TryEditPreviewViewport(out _, out _))
+                    {
+                        ClearStackPreview("The canvas is outside the visible area.");
+                        return;
+                    }
                     ShowEffectPreviewFrame(document, layer, pixels, width, height, pixelsIncludeLayerEffects: true);
+                    // Publishing a new frame resets the wipe. Keep the artist's divider across edits.
+                    view.SetEditFrameWipe(comparison.Value / comparison.Maximum);
+                    comparison.IsEnabled = true;
                     previewStatus.Text = "Preview ready";
                     return;
                 }
@@ -334,6 +351,11 @@ public sealed partial class MainWindow
 
         list.SelectionChanged += (_, _) => UpdateButtons();
         preview.IsCheckedChanged += (_, _) => QueuePreview();
+        comparison.ValueChanged += (_, _) =>
+        {
+            if (comparison.IsEnabled && PreviewTargetIsCurrent())
+                view.SetEditFrameWipe(comparison.Value / comparison.Maximum);
+        };
         window.Opened += (_, _) => { opened = true; QueuePreview(); };
         add.Click += async (_, _) => await Configure(false);
         edit.Click += async (_, _) => await Configure(true);
@@ -431,10 +453,17 @@ public sealed partial class MainWindow
         Place(list, 2);
         Place(Buttons(add, edit, duplicate, toggle, remove, up, down), 3);
         Place(Buttons(vhs, open, append, save), 4);
+        var comparisonLabel = new TextBlock { Text = comparisonName, VerticalAlignment = VerticalAlignment.Center };
+        var previewControls = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 9 };
+        Grid.SetColumn(comparisonLabel, 1);
+        Grid.SetColumn(comparison, 2);
+        previewControls.Children.Add(preview);
+        previewControls.Children.Add(comparisonLabel);
+        previewControls.Children.Add(comparison);
         Place(new StackPanel
         {
             Spacing = 4,
-            Children = { preview, previewStatus, status, new StackPanel
+            Children = { previewControls, previewStatus, status, new StackPanel
             {
                 Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
                 Spacing = 8, Children = { cancel, apply },

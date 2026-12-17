@@ -358,15 +358,53 @@ namespace PaintClone
 
         private object AutomationApplyEffect(JsonElement args)
         {
-            if (doc.Active.Settings.Adjustment != null)
+            var layer = doc.Active;
+            if (layer.Settings.Adjustment != null)
                 throw new InvalidOperationException("Select a raster layer.");
             var settings = ReadAutomationEffectSettings(args, requireLive: false);
             var effect = settings.Resolve();
-            var result = Fx.RenderEffect(effect, Px.Get(doc.Active.Bmp), doc.W, doc.H, settings.Values, doc.Mask, default)
-                ?? throw new InvalidOperationException("The effect did not return any pixels.");
-            Px.Set(doc.Active.Bmp, result);
-            doc.Commit(effect.Name);
-            return new { effect = effect.Name, id = effect.Key };
+            var values = settings.Values;
+            var result = Fx.RenderEffect(effect, Px.Get(layer.Bmp), doc.W, doc.H, values, doc.Mask, default);
+            if (result == null || result.Length != (long)doc.W * doc.H)
+                throw new InvalidOperationException("The effect did not produce a full-size image.");
+
+            // A no-op must not rasterize editable content, discard redo, or replace the
+            // repeat target. Compare against the still-untouched bitmap: an effect may
+            // return its input array, and keeping a second full canvas would be expensive.
+            bool changed = PrepareAutomationEffectOutput(layer.Bmp, result, layer.Settings.AlphaLock);
+            if (changed)
+            {
+                Px.Set(layer.Bmp, result);
+                doc.Commit(effect.Name, preserveLayerAlpha: false);
+                RememberCommittedEffect(effect, values);
+            }
+            return new { effect = effect.Name, id = effect.Key, changed };
+        }
+
+        private static unsafe bool PrepareAutomationEffectOutput(SD.Bitmap bitmap, int[] result, bool alphaLocked)
+        {
+            int width = bitmap.Width, height = bitmap.Height;
+            var locked = bitmap.LockBits(new SD.Rectangle(0, 0, width, height), SDI.ImageLockMode.ReadOnly, SDI.PixelFormat.Format32bppArgb);
+            try
+            {
+                bool changed = false;
+                for (int y = 0; y < height; y++)
+                {
+                    var row = new ReadOnlySpan<int>((byte*)locked.Scan0 + (long)y * locked.Stride, width);
+                    var output = result.AsSpan(y * width, width);
+                    // Match the interactive preview/quick/repeat path: alpha lock preserves
+                    // the original straight-ARGB pixel wherever opacity is zero.
+                    if (alphaLocked)
+                        for (int x = 0; x < width; x++) output[x] = Px.WithOriginalAlpha(row[x], output[x]);
+                    if (!changed && !row.SequenceEqual(output))
+                    {
+                        if (!alphaLocked) return true;
+                        changed = true;
+                    }
+                }
+                return changed;
+            }
+            finally { bitmap.UnlockBits(locked); }
         }
 
         private object AutomationSave(JsonElement args)

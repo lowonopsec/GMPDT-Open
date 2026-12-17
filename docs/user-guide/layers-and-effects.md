@@ -305,7 +305,10 @@ is a separate undo step. Commands that open their own tools still open normally.
 3. Pick a row and use **Edit Parameters**, **Toggle Effect**, or **Move Up/Down**.
    **Duplicate** inserts a copy just below that row. For example, duplicate
    Film Grain and edit the copy to compare two settings by toggling each one.
-   Uncheck **Preview on canvas** to compare with the layer before your changes.
+   Use **Before/after split** to compare the committed canvas on the left with
+   your staged changes on the right. Focus the slider and use the arrow keys
+   to move the divider. **Apply** always uses the entire staged stack.
+   Uncheck **Preview on canvas** to turn the live preview off.
 4. To keep your effects and add another look, choose **Append ▾**. Pick another
    layer to copy its compatible effects without copying its artwork, or choose
    **Saved recipe…** to add a `.gmpfx` file. The new steps run last and can be

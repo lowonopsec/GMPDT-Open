@@ -90,8 +90,7 @@ public sealed partial class AnimationTimeline
     {
         ArgumentNullException.ThrowIfNull(timeline);
         if (timeline.Count == 0) throw new InvalidOperationException("Create at least one frame.");
-        string temporary = SiblingTemp(path);
-        try
+        AtomicDocumentWrite.Write(path, temporary =>
         {
             var tweens = Enumerable.Range(0, timeline.Count)
                 .Select(i => timeline.EditableTweenAt(i))
@@ -122,11 +121,8 @@ public sealed partial class AnimationTimeline
             }
             if (new FileInfo(temporary).Length > MaximumProjectBytes)
                 throw new InvalidOperationException("This animation exceeds the project file size limit.");
-            cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporary, Path.GetFullPath(path), overwrite);
-            timeline.MarkSaved();
-        }
-        finally { File.Delete(temporary); }
+        }, overwrite, cancellationToken: cancellationToken);
+        timeline.MarkSaved();
     }
 
     // Decode into a separate model. A malformed project cannot replace the currently open timeline.

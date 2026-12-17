@@ -64,10 +64,21 @@ public sealed class LayerPresetExportTests
             Assert.Equal(new[] { "01 A_B.png", "02 A_B.png" }, boxes.Select(c => ((TextBlock)c.Content).Text));
             var save = dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Save ZIP…"));
             Assert.All(boxes, box => Assert.True(box.IsChecked));
-            foreach (var box in boxes) box.IsChecked = false;
+            var selectAll = dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Select all"));
+            var clear = dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Clear selection"));
+            Assert.False(selectAll.IsEnabled);
+            clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.All(boxes, box => Assert.False(box.IsChecked));
+            Assert.False(clear.IsEnabled);
             Assert.False(save.IsEnabled);
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "0 of 2 selected");
             boxes[1].IsChecked = true;
             Assert.True(save.IsEnabled);
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "1 of 2 selected");
+            selectAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.All(boxes, box => Assert.True(box.IsChecked));
+            Assert.False(selectAll.IsEnabled);
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "2 of 2 selected");
             dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Cancel"))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Empty(window.OwnedWindows);

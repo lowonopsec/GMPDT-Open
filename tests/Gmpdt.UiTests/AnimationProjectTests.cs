@@ -86,6 +86,29 @@ public sealed class AnimationProjectTests : IDisposable
         Assert.Equal("previous project", File.ReadAllText(destination));
     }
 
+    [Fact]
+    public void ReplacingProjectPreservesExistingUnixFileMode()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        string path = FilePath("private.gmpanim");
+        using var timeline = new AnimationTimeline();
+        using var bitmap = Px.Make(4, 4);
+        timeline.Add(bitmap, 110);
+        AnimationTimeline.SaveProject(path, timeline);
+        const UnixFileMode privateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        File.SetUnixFileMode(path, privateMode);
+
+        timeline.Add(bitmap, 180);
+        AnimationTimeline.SaveProject(path, timeline);
+
+        Assert.Equal(privateMode, File.GetUnixFileMode(path));
+        Assert.False(timeline.IsModified);
+        using var reopened = AnimationTimeline.LoadProject(path);
+        Assert.Equal(2, reopened.Count);
+        Assert.Equal(180, reopened[1].Delay);
+        Assert.Equal(path, Assert.Single(Directory.EnumerateFileSystemEntries(temp.FullName)));
+    }
+
     [AvaloniaTheory]
     [InlineData("Project", ".gmpanim", "animation project")]
     [InlineData("Gif", ".gif", "GIF")]

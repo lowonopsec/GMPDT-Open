@@ -134,6 +134,24 @@ public sealed class AtomicDocumentSaveTests
         Assert.Equal(path, Assert.Single(Directory.EnumerateFileSystemEntries(scratch.Path)));
     }
 
+    [Fact]
+    public void CancellationAfterEncodingKeepsPreviousBytesAndCleansStaging()
+    {
+        using var scratch = new Scratch();
+        string path = scratch.At("existing.gmpanim");
+        File.WriteAllText(path, "original");
+        using var cancel = new System.Threading.CancellationTokenSource();
+
+        Assert.ThrowsAny<OperationCanceledException>(() => AtomicDocumentWrite.Write(path, staging =>
+        {
+            File.WriteAllText(staging, "complete updated project");
+            cancel.Cancel();
+        }, cancellationToken: cancel.Token));
+
+        Assert.Equal("original", File.ReadAllText(path));
+        Assert.Equal(path, Assert.Single(Directory.EnumerateFileSystemEntries(scratch.Path)));
+    }
+
     private sealed class Scratch : IDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("gmpdt-save-tests-");

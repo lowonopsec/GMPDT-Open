@@ -2,14 +2,17 @@
 #nullable enable
 using System;
 using System.IO;
+using System.Threading;
 
 namespace PaintClone
 {
     /// <summary>Encodes ordinary document files away from their final name and commits only complete output.</summary>
     internal static class AtomicDocumentWrite
     {
-        internal static void Write(string path, Action<string> encode, bool overwrite = true, Action? verifyReplacement = null)
+        internal static void Write(string path, Action<string> encode, bool overwrite = true,
+            Action? verifyReplacement = null, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string destination = Path.GetFullPath(path);
             string directory = Path.GetDirectoryName(destination)
                 ?? throw new IOException("Choose a file, not a filesystem root.");
@@ -53,6 +56,7 @@ namespace PaintClone
 
                 // Check the previously opened content after encoding and immediately before commit.
                 verifyReplacement?.Invoke();
+                cancellationToken.ThrowIfCancellationRequested();
 
                 // ReplaceFile preserves the destination's access rules on Windows. On Unix, keep the file mode.
                 if (replace && OperatingSystem.IsWindows())

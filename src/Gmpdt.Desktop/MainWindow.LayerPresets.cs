@@ -19,9 +19,11 @@ public sealed partial class MainWindow
         presets.Items.Add(save);
         var apply = new MenuItem { Header = "_Apply", IsEnabled = false };
         var update = new MenuItem { Header = "_Update from Current Visibility", IsEnabled = false };
+        var rename = new MenuItem { Header = "_Rename", IsEnabled = false };
         var delete = new MenuItem { Header = "_Delete", IsEnabled = false };
         presets.Items.Add(apply);
         presets.Items.Add(update);
+        presets.Items.Add(rename);
         presets.Items.Add(delete);
         var export = new MenuItem { Header = "_Export PNGs to ZIP…", IsEnabled = false };
         AutomationProperties.SetName(export, "Export visibility presets as PNGs to ZIP");
@@ -35,11 +37,12 @@ public sealed partial class MainWindow
             presets.IsEnabled = target != null;
             var names = target == null ? Array.Empty<string>() : LayerVisibilityPresets.Names(target);
             export.IsEnabled = names.Length > 0;
-            Populate(apply, LayerVisibilityPresets.Apply);
-            Populate(update, LayerVisibilityPresets.Capture);
-            Populate(delete, LayerVisibilityPresets.Delete);
+            Populate(apply, (d, n) => LayerVisibilityPresets.Apply(d, n));
+            Populate(update, (d, n) => LayerVisibilityPresets.Capture(d, n));
+            Populate(rename, async (_, n) => await SaveLayerVisibilityAsync(n));
+            Populate(delete, (d, n) => LayerVisibilityPresets.Delete(d, n));
 
-            void Populate(MenuItem parent, Func<Document, string, bool> action)
+            void Populate(MenuItem parent, Action<Document, string> action)
             {
                 parent.Items.Clear();
                 parent.IsEnabled = names.Length > 0;
@@ -61,23 +64,28 @@ public sealed partial class MainWindow
         };
     }
 
-    internal async Task SaveLayerVisibilityAsync()
+    internal async Task SaveLayerVisibilityAsync(string renameFrom = null)
     {
         if (doc == null) return;
         FinishPendingOperation();
         CommitLayerOpacity();
         var target = doc;
         var revision = target.DisplayRevision;
-        var name = new TextBox { MaxLength = LayerVisibilityPresets.MaxNameLength, Watermark = "e.g. Night lighting" };
-        if (!await ShowLayerFolderDialog("Save layer visibility", ("Preset name", name)) ||
+        var name = new TextBox { Text = renameFrom, MaxLength = LayerVisibilityPresets.MaxNameLength, Watermark = "e.g. Night lighting" };
+        string title = renameFrom == null ? "Save layer visibility" : "Rename visibility preset";
+        if (!await ShowLayerFolderDialog(title, ("Preset name", name)) ||
             doc != target || revision != target.DisplayRevision) return;
         string value = name.Text?.Trim();
-        if (LayerVisibilityPresets.Names(target).Contains(value))
+        if (renameFrom == null && LayerVisibilityPresets.Names(target).Contains(value))
         {
             await Dialogs.Info(this, "Visibility presets", "That preset already exists. Choose Update from Current Visibility to replace it.");
             return;
         }
-        try { LayerVisibilityPresets.Capture(target, value); }
+        try
+        {
+            if (renameFrom == null) LayerVisibilityPresets.Capture(target, value);
+            else LayerVisibilityPresets.Rename(target, renameFrom, value);
+        }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException)
         {
             await Dialogs.Info(this, "Visibility presets", error.Message);
