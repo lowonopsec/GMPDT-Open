@@ -138,15 +138,21 @@ namespace PaintClone
         }
 
         /// <summary>Loads all valid profiles, returning an empty list if the file is absent or unusable.</summary>
-        public IReadOnlyList<StudioProfile> Load()
+        public IReadOnlyList<StudioProfile> Load() => ReadProfiles(forUpdate: false);
+
+        private IReadOnlyList<StudioProfile> ReadProfiles(bool forUpdate)
         {
             try
             {
-                if (!File.Exists(filePath)) return Array.Empty<StudioProfile>();
                 byte[] bytes = ReadBounded(filePath);
                 if (bytes.Length == 0) return Array.Empty<StudioProfile>();
 
-                var file = JsonSerializer.Deserialize<ProfileFileDto>(bytes, SerializerOptions);
+                // Read the version before deserializing the v1 profile body. A newer
+                // body may not parse as v1 at all, and must not be mistaken for an
+                // empty store that is safe to replace.
+                using var json = JsonDocument.Parse(bytes);
+                EnsureSupportedVersion(json.RootElement);
+                var file = json.RootElement.Deserialize<ProfileFileDto>(SerializerOptions);
                 if (file?.Profiles == null) return Array.Empty<StudioProfile>();
 
                 var profiles = new List<StudioProfile>();
@@ -164,12 +170,29 @@ namespace PaintClone
                 }
                 return profiles;
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException
-                or InvalidDataException or JsonException or NotSupportedException or InvalidOperationException
-                or ArgumentException or FormatException)
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException or JsonException)
+            {
+                // Preserve the existing recovery path for missing and corrupt JSON.
+                return Array.Empty<StudioProfile>();
+            }
+            catch (Exception error) when (!forUpdate && error is (IOException or UnauthorizedAccessException
+                or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException))
             {
                 return Array.Empty<StudioProfile>();
             }
+        }
+
+        private static void EnsureSupportedVersion(JsonElement root)
+        {
+            if (root.ValueKind != JsonValueKind.Object) return;
+            foreach (var property in root.EnumerateObject())
+                if (property.NameEquals("version") || property.Name.Equals("version", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (property.Value.ValueKind != JsonValueKind.Number ||
+                        !property.Value.TryGetInt32(out int version) || version != FormatVersion)
+                        throw new NotSupportedException(
+                            "The saved workspace layouts use a newer or unrecognized format. They have not been changed. Open them in the GMPDT version that saved them.");
+                }
         }
 
         public StudioProfile Find(string name)
@@ -194,7 +217,7 @@ namespace PaintClone
 
             using var update = LockUpdate();
             var profiles = new List<StudioProfile>();
-            foreach (var existing in Load())
+            foreach (var existing in ReadProfiles(forUpdate: true))
             {
                 if (string.Equals(existing.Name, name, StringComparison.OrdinalIgnoreCase))
                 {
@@ -219,7 +242,7 @@ namespace PaintClone
             replacement = NormalizeName(replacement) ?? throw new ArgumentException(
                 $"Give the layout a name of at most {MaxNameLength} characters.", nameof(replacement));
             using var update = LockUpdate();
-            var profiles = new List<StudioProfile>(Load());
+            var profiles = new List<StudioProfile>(ReadProfiles(forUpdate: true));
             int index = profiles.FindIndex(profile => string.Equals(profile.Name, name, StringComparison.OrdinalIgnoreCase));
             if (index < 0) return false;
             int existing = profiles.FindIndex(profile => string.Equals(profile.Name, replacement, StringComparison.OrdinalIgnoreCase));
@@ -234,7 +257,7 @@ namespace PaintClone
         internal bool Delete(string name)
         {
             using var update = LockUpdate();
-            var profiles = new List<StudioProfile>(Load());
+            var profiles = new List<StudioProfile>(ReadProfiles(forUpdate: true));
             if (profiles.RemoveAll(profile => string.Equals(profile.Name, name, StringComparison.OrdinalIgnoreCase)) == 0)
                 return false;
             Write(profiles);

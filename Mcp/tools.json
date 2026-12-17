@@ -1210,21 +1210,16 @@
   },
   {
     "name": "select_brush",
-    "description": "Choose a built-in brush preset.",
+    "description": "Choose a built-in or loaded custom preset from list_brushes.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "name": {
-          "type": "string",
-          "enum": [
-            "Round",
-            "Watercolor",
-            "Oil bristle",
-            "Alcohol marker",
-            "Graphite",
-            "Crayon",
-            "Spray"
-          ]
+          "type": "string"
+        },
+        "custom": {
+          "type": "boolean",
+          "description": "Requires name. Use the custom flag from list_brushes to distinguish factory and custom presets with the same name."
         }
       },
       "required": [
@@ -1906,6 +1901,10 @@
       "properties": {
         "name": {
           "type": "string"
+        },
+        "custom": {
+          "type": "boolean",
+          "description": "Requires name. Use the custom flag from list_brushes to distinguish factory and custom presets with the same name."
         }
       },
       "required": [],
@@ -1925,6 +1924,10 @@
       "properties": {
         "name": {
           "type": "string"
+        },
+        "custom": {
+          "type": "boolean",
+          "description": "Requires name. Use the custom flag from list_brushes to distinguish factory and custom presets with the same name."
         },
         "settings": {
           "type": "object",
@@ -2607,6 +2610,10 @@
           "minLength": 1,
           "maxLength": 80
         },
+        "sourceCustom": {
+          "type": "boolean",
+          "description": "Use the custom flag from list_brushes to distinguish a custom and factory source with the same name."
+        },
         "components": {
           "type": "array",
           "minItems": 1,
@@ -2726,6 +2733,10 @@
         "name": {
           "type": "string"
         },
+        "custom": {
+          "type": "boolean",
+          "description": "Requires name. Use the custom flag from list_brushes to distinguish factory and custom presets with the same name."
+        },
         "width": {
           "type": "integer",
           "minimum": 32,
@@ -2818,6 +2829,10 @@
         },
         "name": {
           "type": "string"
+        },
+        "custom": {
+          "type": "boolean",
+          "description": "Requires name. Use the custom flag from list_brushes to distinguish factory and custom presets with the same name."
         },
         "path": {
           "type": "string"

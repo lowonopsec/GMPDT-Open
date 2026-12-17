@@ -208,8 +208,8 @@ namespace PaintClone
 
         private static string FamilyFor(BrushPreset preset, IReadOnlyDictionary<string, string> assignments)
         {
-            if (DigitalIllustrationPresets.Contains(preset)) return "Digital illustration";
-            if (OtherBrushPresets.Contains(preset)) return "Other brushes";
+            if (DigitalIllustrationPresets.Any(item => ReferenceEquals(item, preset))) return "Digital illustration";
+            if (OtherBrushPresets.Any(item => ReferenceEquals(item, preset))) return "Other brushes";
             if (BuiltInBrushFamilies.CollectionFor(preset) is { } collection) return collection;
             if (assignments.TryGetValue(preset.Name, out var group)) return $"Custom / {group}";
             return "Custom";
@@ -286,7 +286,7 @@ namespace PaintClone
                 list.Items.Clear();
                 foreach (var preset in presets)
                     list.Items.Add(CreateBrushRow(preset, deferPreview: searching || brushCollectionBox?.SelectedItem is "Favorites"));
-                list.SelectedIndex = Array.IndexOf(presets, brushPreset);
+                list.SelectedIndex = Array.FindIndex(presets, preset => ReferenceEquals(preset, brushPreset));
             }
             finally { syncingBrushList = false; }
 
@@ -320,8 +320,8 @@ namespace PaintClone
                 ClearBrushSearch();
                 brushCollectionBox.SelectedItem = BuiltInBrushFamilies.CollectionFor(preset) is { } family
                     ? BuiltInBrushFamilies.Collections.Single(collection => collection.Name == family)
-                    : DigitalIllustrationPresets.Contains(preset) ? "Digital illustration"
-                    : OtherBrushPresets.Contains(preset) ? "Other brushes" : "Custom";
+                    : DigitalIllustrationPresets.Any(item => ReferenceEquals(item, preset)) ? "Digital illustration"
+                    : OtherBrushPresets.Any(item => ReferenceEquals(item, preset)) ? "Other brushes" : "Custom";
             }
             finally { syncingBrushList = false; }
             RebuildBrushList(list);

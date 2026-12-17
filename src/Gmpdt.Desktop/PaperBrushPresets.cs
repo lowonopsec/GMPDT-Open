@@ -78,13 +78,13 @@ internal static class BuiltInBrushFamilies
 {
     internal static readonly AnimeBrushCollection[] Collections = [.. AnimeBrushPresets.Collections, PaperBrushPresets.Collection];
     internal static readonly BrushPreset[] All = Collections.SelectMany(group => group.Entries).Select(entry => entry.Preset).ToArray();
-    private static readonly Dictionary<string, (string Group, string Use)> Metadata = Collections
-        .SelectMany(group => group.Entries.Select(entry => (entry.Preset.Name, Data: (group.Name, entry.UseCase))))
-        .ToDictionary(record => record.Name, record => record.Data, StringComparer.Ordinal);
+    private static readonly Dictionary<BrushPreset, (string Group, string Use)> Metadata = Collections
+        .SelectMany(group => group.Entries.Select(entry => (entry.Preset, Data: (group.Name, entry.UseCase))))
+        .ToDictionary(record => record.Preset, record => record.Data, (IEqualityComparer<BrushPreset>)ReferenceEqualityComparer.Instance);
 
     internal static string UseCaseFor(BrushPreset preset) =>
-        preset != null && Metadata.TryGetValue(preset.Name, out var entry) ? entry.Use : null;
+        preset != null && Metadata.TryGetValue(preset, out var entry) ? entry.Use : null;
 
     internal static string CollectionFor(BrushPreset preset) =>
-        preset != null && Metadata.TryGetValue(preset.Name, out var entry) ? entry.Group : null;
+        preset != null && Metadata.TryGetValue(preset, out var entry) ? entry.Group : null;
 }

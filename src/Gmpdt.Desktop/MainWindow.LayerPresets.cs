@@ -53,8 +53,7 @@ public sealed partial class MainWindow
                     item.Click += (_, _) =>
                     {
                         if (target != doc) return;
-                        FinishPendingOperation();
-                        CommitLayerOpacity();
+                        FinishVisibilityPresetOperation();
                         if (target == doc && LayerVisibilityPresets.Names(target).Contains(name))
                             action(target, name);
                     };
@@ -64,11 +63,20 @@ public sealed partial class MainWindow
         };
     }
 
+    private void FinishVisibilityPresetOperation()
+    {
+        // A keyboard or accessibility command can invoke the preset while the
+        // canvas still owns the mask pointer. Settle it as its own edit before
+        // a preset snapshot or export reads that temporary coverage.
+        EndMaskStroke(true);
+        FinishPendingOperation();
+        CommitLayerOpacity();
+    }
+
     internal async Task SaveLayerVisibilityAsync(string renameFrom = null)
     {
         if (doc == null) return;
-        FinishPendingOperation();
-        CommitLayerOpacity();
+        FinishVisibilityPresetOperation();
         var target = doc;
         var revision = target.DisplayRevision;
         var name = new TextBox { Text = renameFrom, MaxLength = LayerVisibilityPresets.MaxNameLength, Watermark = "e.g. Night lighting" };

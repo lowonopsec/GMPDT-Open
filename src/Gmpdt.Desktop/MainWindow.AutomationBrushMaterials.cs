@@ -20,8 +20,7 @@ namespace PaintClone
             if (command != "copy_brush_materials") return false;
 
             string sourceName = RequiredString(args, "sourceName", 80);
-            BrushPreset source = BrushPreset.Builtins.Concat(BuiltInBrushFamilies.All).Concat(CustomBrushPresets)
-                .FirstOrDefault(brush => brush.Name.Equals(sourceName, StringComparison.OrdinalIgnoreCase));
+            var source = FindAutomationBrush(sourceName, ReadAutomationBrushOrigin(args, "sourceCustom"));
             if (source == null) throw new ArgumentException("Unknown source brush. Use list_brushes.");
             if (brushPreset == null) throw new InvalidOperationException("Select a destination brush first.");
 
@@ -73,6 +72,7 @@ namespace PaintClone
             {
                 name = saved.Name,
                 sourceName = source.Name,
+                sourceCustom = !IsBuiltInBrush(source),
                 copiedComponents = components,
                 hasTip = saved.Tip != null,
                 materialCount = saved.Materials?.Length ?? 0,

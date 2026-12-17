@@ -48,6 +48,8 @@ original arrangement.
   switch. You can also rename or delete saved layouts in **Manage Layouts**.
   The file includes panel widths, sides, order, visibility, floating state and
   illustration controls, not artwork, keyboard bindings or monitor positions.
+  If GMPDT reports a newer saved-layout format, open the layouts in the
+  version that saved them. The older app leaves the original file untouched.
 - For a Layers-only sidebar, choose **Studio → Arrange Panels → History →
   Show Panel** to uncheck it; do the same for Colors. Hidden panes don't leave
   gaps. If you hide all three, the sidebar and its divider disappear. A hidden

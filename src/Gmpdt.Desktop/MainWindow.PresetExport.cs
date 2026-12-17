@@ -27,8 +27,7 @@ public sealed partial class MainWindow
     {
         var target = doc;
         if (target == null) return;
-        FinishPendingOperation();
-        CommitLayerOpacity();
+        FinishVisibilityPresetOperation();
         if (windowClosed || doc != target) return;
         var revision = target.DisplayRevision;
         var names = LayerVisibilityPresets.Names(target);

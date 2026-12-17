@@ -138,8 +138,7 @@ public sealed partial class MainWindow
         }
 
         string saveAs = OptionalString(args, "saveAs", CustomBrushLibrary.MaxNameLength);
-        bool update = saveAs == null && CustomBrushPresets.Any(item =>
-            item.Name.Equals(brush.Name, StringComparison.OrdinalIgnoreCase));
+        bool update = saveAs == null && IsStoredAutomationBrush(brush);
         if (saveAs != null) edited = edited with { Name = saveAs };
         if (!CustomBrushLibrary.TryValidate(edited, out var normalized, out var validation))
             throw new ArgumentException(validation);
@@ -188,6 +187,7 @@ public sealed partial class MainWindow
         return new
         {
             name = brush.Name,
+            custom = !IsBuiltInBrush(brush),
             tip = brush.Tip == null ? null : new { width = brush.TipWidth, height = brush.TipHeight },
             materialOrder = brush.MaterialOrder.ToString(),
             materials = (brush.Materials ?? Array.Empty<BrushMaterial>()).Select((m, index) =>

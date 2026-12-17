@@ -83,6 +83,10 @@ current angle, or pass 0 to reset it.
   paper texture. It protects factory presets by saving custom copies. Request a
   separate copy with `saveAs`; an export does not overwrite by default.
   `preview_brush` returns the desktop brush swatch or a disposable pressure-aware test pad without editing artwork.
+  Pass `custom: true` for a custom preset or `custom: false` for a factory preset
+  together with `name` when a name is shared. These selectors also work with
+  `select_brush`, `get_brush_settings`, `update_brush_settings` and `brush_lab_assets`.
+  Bare names keep factory-first compatibility; editing a factory brush never replaces a same-named custom preset.
 
 ## Protocol, errors and trust
 
@@ -133,7 +137,7 @@ current angle, or pass 0 to reset it.
 | `save_palette` | path | Export the active palette by the file extension. |
 | `use_swatch` | index | Set the primary or secondary color from a swatch, preserving its opacity. |
 | `load_brush` | path | Import a local image tip or PaintClone JSON brush preset. |
-| `select_brush` | name | Choose a built-in brush preset. |
+| `select_brush` | name | Choose a factory or loaded custom brush. Pass the `Name` and optional `custom` flag from `list_brushes` as `name` and `custom`. |
 | `set_adjustment` | effect | Add or update an editable effect layer for the stack below it. |
 | `set_layer_effect` | — | Apply an editable effect to only the active layer, or remove it. |
 | `edit_text_layer` | — | Open the current editable text layer for update_text, finish_edit or cancel_edit. |
@@ -145,7 +149,7 @@ current angle, or pass 0 to reset it.
 | `resize_selection` | radius | Expand or contract the current selection radius in pixels. |
 | `get_editor` | — | Inspect `toolId`, tool name, brush settings and colors. `toolCommands` lists stable `id`, display `name`, and direct `shortcut` (empty if unassigned or reached only by cycling). The original `tools` name list is retained. |
 | `set_editor` | — | Use a stable ID like `{"tool":"tool.picker"}` or an existing name like `{"tool":"Color Picker"}`. Search the same ID with **Find Command**. Optional `brushSize` (0.25–500), `hardness` (0–100), `primary` and `secondary` are validated before switching. Omit size to restore the tool’s remembered brush or eraser width. |
-| `list_brushes` | — | List built-in and loaded custom brushes; Anime / VN entries include collection and useCase. Use their names with select_brush. |
+| `list_brushes` | — | List built-in and loaded custom brushes; Anime / VN entries include collection and useCase. Pass `Name` as `name`; use the `custom` flag when names collide. |
 | `detect_plugins` | — | Rescan the installed plugin catalog and reload enabled packages. Does not install or authorize code. |
 | `edit_selection` | action | Select all, invert, fill, or erase selection. Fill and erase return changed=true only when active-layer pixels changed and an undo entry was added. |
 | `edit_image` | action | Resize the image with a choice of resampling, crop to a selection, flip, rotate, or flatten. |
@@ -155,11 +159,11 @@ current angle, or pass 0 to reset it.
 | `comic_page` | — | Create an A5, US comic, or web portrait page with an editable panel grid. |
 | `comic_panel_layout` | action | Preview, commit, or cancel a panel split on the same document. Commit adds one undo step. |
 | `manuscript_guides` | — | Set or toggle the screen-only manuscript guides. |
-| `get_brush_settings` | — | Inspect editable settings for the active or named preset. |
+| `get_brush_settings` | — | Inspect settings for the active or named preset; optional `custom` disambiguates a name. |
 | `update_brush_settings` | settings | Save a settings patch. Factory brushes become custom copies; custom brushes update in place. |
 | `load_brush_pack` | path | Import a local GMPDT brush pack as new custom presets without replacing existing ones. |
 | `animation` | action | Inspect and edit the timeline, manage editable projects, animate built-in effects, or export GIF/APNG. See the schema for per-action arguments. |
-| `copy_brush_materials` | sourceName | Copy selected material components from an installed brush to a new custom preset. |
+| `copy_brush_materials` | sourceName | Copy material components from an installed brush to a new custom preset. If source names collide, pass the `custom` flag from `list_brushes` as `sourceCustom`. The reply includes the resolved source origin. Without the flag, the factory preset takes precedence. |
 | `comic_project` | action | List or organize pages, save a new native comic project, or open pages without closing existing tabs. |
 | `export_comic_print` | path | Export a DPI-tagged PNG of the trim, full canvas, or safe area; overwrite is off by default. |
 | `brush_lab_assets` | action | Inspect, import, edit or export the active or named brush’s assets. |

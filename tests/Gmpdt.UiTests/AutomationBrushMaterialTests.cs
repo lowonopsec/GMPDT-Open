@@ -137,4 +137,70 @@ public sealed class AutomationBrushMaterialTests
         Assert.True(result.GetProperty("hasPaperTexture").GetBoolean());
         Assert.Equal("Round Materials", result.GetProperty("name").GetString());
     }
+    [AvaloniaFact]
+    public void QualifiedSourceCopiesTheCustomAssetsWithoutChangingLegacyFactoryLookup()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var store = window.CustomBrushStore;
+        var factory = BrushPreset.Builtins.Single(preset => preset.Name == "Round");
+        var destination = BrushPreset.Builtins.Single(preset => preset.Name == "Fine Inker");
+        store.Save(factory with
+        {
+            TipWidth = 2, TipHeight = 2, Tip = [255, 0, 0, 255],
+            Materials = [new BrushMaterial(1, 1, [10, 20, 30, 255])],
+            MaterialOrder = BrushMaterialOrder.SeededRandom,
+            Advanced = new BrushAdvancedSettings(PaperTexture: new BrushPaperTexture(
+                new BrushMaterial(1, 1, [30, 40, 50, 255]))),
+        });
+        window.ReloadCustomBrushLibrary();
+        var custom = Assert.Single(window.CustomBrushPresets);
+        var originalFile = Assert.Single(Directory.GetFiles(store.Folder, "*.json"));
+        var original = File.ReadAllBytes(originalFile);
+        var document = window.FindControl<DocumentView>("View")!.Document;
+        int history = document.HI;
+
+        JsonElement CopyThroughEditor(object args)
+        {
+            window.SelectCustomBrushPreset(destination);
+            return JsonSerializer.SerializeToElement(window.ExecuteAutomation("copy_brush_materials", Args(args)));
+        }
+
+        var legacy = CopyThroughEditor(new { sourceName = "Round" });
+        Assert.False(legacy.GetProperty("hasTip").GetBoolean());
+        Assert.False(legacy.GetProperty("hasPaperTexture").GetBoolean());
+        Assert.Equal(0, legacy.GetProperty("materialCount").GetInt32());
+        Assert.Equal("Fine Inker Materials", legacy.GetProperty("name").GetString());
+
+        var actual = CopyThroughEditor(new { sourceName = "Round", sourceCustom = true, name = "Custom Round components" });
+        Assert.True(actual.GetProperty("hasTip").GetBoolean());
+        Assert.True(actual.GetProperty("hasPaperTexture").GetBoolean());
+        Assert.Equal(1, actual.GetProperty("materialCount").GetInt32());
+        Assert.True(actual.GetProperty("sourceCustom").GetBoolean());
+        Assert.False(legacy.GetProperty("sourceCustom").GetBoolean());
+        var copy = window.CurrentBrush;
+        Assert.Equal(custom.Tip, copy.Tip);
+        Assert.Equal(custom.Materials[0].Rgba, copy.Materials[0].Rgba);
+        Assert.Equal(custom.Advanced.PaperTexture.Tile.Rgba, copy.Advanced.PaperTexture.Tile.Rgba);
+        Assert.Equal(custom.MaterialOrder, copy.MaterialOrder);
+        Assert.NotSame(custom.Tip, copy.Tip);
+        Assert.Equal(destination.Grain, copy.Grain);
+
+        var explicitFactory = CopyThroughEditor(new { sourceName = "Round", sourceCustom = false, name = "Factory components" });
+        Assert.False(explicitFactory.GetProperty("sourceCustom").GetBoolean());
+        Assert.False(explicitFactory.GetProperty("hasTip").GetBoolean());
+        Assert.Equal(original, File.ReadAllBytes(originalFile));
+        Assert.Equal(4, store.Load().Count);
+        Assert.Equal(history, document.HI);
+    }
+
+    [AvaloniaFact]
+    public void UnknownSourceOriginIsRejectedBeforeSavingACopy()
+    {
+        using var session = new Session();
+        Assert.Throws<ArgumentException>(() => session.Window.ExecuteAutomation("copy_brush_materials",
+            Args(new { sourceName = "Round", sourceCustom = true })));
+        Assert.Empty(session.Window.CustomBrushPresets);
+    }
+
 }

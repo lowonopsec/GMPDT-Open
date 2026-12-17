@@ -64,7 +64,7 @@ namespace PaintClone
             // Updating a library preset edits that preset; factory/family brushes are copied to
             // the user's library so built-ins are never mutated. Save precedes selection, so a
             // failed write cannot leave the active in-memory brush silently diverged from disk.
-            bool isCustom = CustomBrushPresets.Any(item => item.Name.Equals(source.Name, StringComparison.OrdinalIgnoreCase));
+            bool isCustom = IsStoredAutomationBrush(source);
             var saved = isCustom ? RequireBrushLibrary().Save(normalized) : SaveNewCustomBrush(RequireBrushLibrary(), normalized, "copy");
             RememberCustomBrush(saved);
             SelectCustomBrushPreset(saved);
@@ -72,25 +72,44 @@ namespace PaintClone
             return true;
         }
 
-        private BrushPreset ResolveAutomationBrush(JsonElement args)
+        private BrushPreset ResolveAutomationBrush(JsonElement args, bool requireName = false)
         {
-            string name = null;
-            if (args.TryGetProperty("name", out var nameValue))
+            bool? custom = ReadAutomationBrushOrigin(args, "custom");
+            if (!args.TryGetProperty("name", out var nameValue))
             {
-                if (nameValue.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(nameValue.GetString()))
-                    throw new ArgumentException("name must be a non-empty brush name.");
-                name = nameValue.GetString().Trim();
+                if (requireName || custom.HasValue) throw new ArgumentException("Provide the brush name.");
+                return brushPreset ?? throw new ArgumentException("There is no active brush preset. Pass name or select a preset first.");
             }
-            var presets = BrushPreset.Builtins.Concat(BuiltInBrushFamilies.All).Concat(CustomBrushPresets);
-            var selected = name == null ? brushPreset : presets.FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            return selected ?? throw new ArgumentException(name == null
-                ? "There is no active brush preset. Pass name or select a preset first."
-                : "Unknown brush preset. Use list_brushes.");
+            if (nameValue.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(nameValue.GetString()))
+                throw new ArgumentException("name must be a non-empty brush name.");
+
+            return FindAutomationBrush(nameValue.GetString().Trim(), custom)
+                ?? throw new ArgumentException("Unknown brush preset. Use list_brushes.");
         }
+
+        private static bool? ReadAutomationBrushOrigin(JsonElement args, string property)
+        {
+            if (!args.TryGetProperty(property, out var origin)) return null;
+            if (origin.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new ArgumentException(property + " must be a boolean.");
+            return origin.GetBoolean();
+        }
+
+        private BrushPreset FindAutomationBrush(string name, bool? custom)
+        {
+            // Match the native Favorites lookup by name plus origin. Without the
+            // discriminator, retain the historical factory-first search order.
+            BrushFavorite[] addresses = custom is bool isCustom ? [new(name, isCustom)] : [new(name, false), new(name, true)];
+            return ResolveBrushes(addresses).FirstOrDefault();
+        }
+
+        private bool IsStoredAutomationBrush(BrushPreset brush) =>
+            CustomBrushPresets.Any(item => ReferenceEquals(item, brush));
 
         private static object BrushSettings(BrushPreset brush) => new
         {
             name = brush.Name,
+            custom = !IsBuiltInBrush(brush),
             settings = new
             {
                 grain = brush.Grain, scatter = brush.Scatter, rotation = brush.Rotation,

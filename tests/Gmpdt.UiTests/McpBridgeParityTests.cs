@@ -144,6 +144,18 @@ public class McpBridgeParityTests
         Assert.All(tools.EnumerateArray(),
             tool => Assert.Equal("object", tool.GetProperty("inputSchema").GetProperty("type").GetString()));
 
+        var brush = tools.EnumerateArray().Single(tool => tool.GetProperty("name").GetString() == "select_brush")
+            .GetProperty("inputSchema").GetProperty("properties");
+        Assert.Equal("string", brush.GetProperty("name").GetProperty("type").GetString());
+        Assert.False(brush.GetProperty("name").TryGetProperty("enum", out _));
+        Assert.Equal("boolean", brush.GetProperty("custom").GetProperty("type").GetString());
+
+        var materialCopy = tools.EnumerateArray().Single(tool => tool.GetProperty("name").GetString() == "copy_brush_materials")
+            .GetProperty("inputSchema");
+        Assert.Equal("boolean", materialCopy.GetProperty("properties").GetProperty("sourceCustom").GetProperty("type").GetString());
+        Assert.DoesNotContain(materialCopy.GetProperty("required").EnumerateArray(),
+            property => property.GetString() == "sourceCustom");
+
         // Schema validation happens before the call reaches the editor.
         JsonElement rejected = await bridge.RequestAsync("tools/call", new { name = "new_image", arguments = new { width = 0, height = 32 } });
         Assert.Equal(-32602, rejected.GetProperty("error").GetProperty("code").GetInt32());

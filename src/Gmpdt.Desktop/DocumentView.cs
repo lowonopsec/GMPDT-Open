@@ -593,6 +593,7 @@ namespace PaintClone
                 (int)Math.Ceiling((visible.Bottom - origin.Y) / tile));
         }
 
+        // One shared tile without a dispatcher-owned styled brush on the render path.
         private static readonly Lazy<IBrush> CheckerPattern = new(() =>
         {
             const double period = 16;
@@ -608,7 +609,7 @@ namespace PaintClone
                 DestinationRect = new RelativeRect(0, 0, period, period, RelativeUnit.Absolute),
                 Stretch = Stretch.Fill,
                 TileMode = TileMode.Tile,
-            };
+            }.ToImmutable();
         });
 
         private void DrawCheckerboard(DrawingContext context, Rect rect, Rect anchor)
