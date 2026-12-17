@@ -76,7 +76,7 @@ namespace PaintClone
                 await Task.Run(() =>
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    EditTimelapse.SaveGif(temp, frames, size, fps, card);
+                    EditTimelapse.SaveGif(temp, frames, size, fps, card, cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
                 }, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -93,8 +93,7 @@ namespace PaintClone
             }
         }
 
-        private static string TimelapseGifPath(string path) =>
-            string.IsNullOrEmpty(Path.GetExtension(path)) ? path + ".gif" : path;
+        private static string TimelapseGifPath(string path) => AnimationOutputPath(path, ".gif");
 
         internal async Task<bool> ExportPickedTimelapseAsync(Document document, int framesPerSecond,
             bool includeProjectSummary, string path)

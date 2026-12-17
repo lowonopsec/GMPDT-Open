@@ -70,48 +70,12 @@ internal sealed class McpBridgeTestFixture : IAsyncDisposable
             return null;
         }
 
-        var searched = new List<string>();
-        var output = new DirectoryInfo(AppContext.BaseDirectory);
-        string configuration = output.Name;
-        var artifactsBin = output.Parent?.Parent;
-        if (artifactsBin?.Name == "bin")
+        McpBridgeLaunch launch = FindBuiltBridge(new DirectoryInfo(AppContext.BaseDirectory),
+            CandidateRoots(), out var searched);
+        if (launch != null)
         {
-            string artifact = Path.Combine(artifactsBin.FullName, "PaintClone.Mcp", configuration, "GMPDT.Mcp.dll");
-            searched.Add(artifact);
-            if (File.Exists(artifact))
-            {
-                diagnostic = null;
-                return FromPath(artifact);
-            }
-        }
-        foreach (string root in CandidateRoots())
-        {
-            foreach (string buildConfig in new[] { "Release", "Debug" }.OrderByDescending(
-                config => string.Equals(output.Parent?.Name, config, StringComparison.OrdinalIgnoreCase)))
-            {
-                string directory = Path.Combine(root, "Mcp", "bin", buildConfig, "net10.0");
-                foreach (string name in BridgeFileNames())
-                {
-                    string path = Path.Combine(directory, name);
-                    searched.Add(path);
-                    if (File.Exists(path))
-                    {
-                        diagnostic = null;
-                        return FromPath(path);
-                    }
-                }
-            }
-        }
-
-        foreach (string name in BridgeFileNames())
-        {
-            string path = Path.Combine(AppContext.BaseDirectory, name);
-            searched.Add(path);
-            if (File.Exists(path))
-            {
-                diagnostic = null;
-                return FromPath(path);
-            }
+            diagnostic = null;
+            return launch;
         }
 
         diagnostic =
@@ -122,6 +86,48 @@ internal sealed class McpBridgeTestFixture : IAsyncDisposable
             "GMPDT_MCP_BRIDGE to the full path of GMPDT.Mcp.dll. Searched: " +
             string.Join("; ", searched.Distinct(StringComparer.Ordinal));
         return null;
+    }
+
+    internal static McpBridgeLaunch FindBuiltBridge(DirectoryInfo output, IEnumerable<string> roots,
+        out List<string> searched)
+    {
+        searched = new List<string>();
+        foreach (string directory in BridgeOutputDirectories(output, roots))
+        {
+            string assembly = Path.Combine(directory, "GMPDT.Mcp.dll");
+            string runtimeConfig = Path.Combine(directory, "GMPDT.Mcp.runtimeconfig.json");
+            searched.Add(assembly);
+            searched.Add(runtimeConfig);
+            // A build-only ProjectReference can copy an apphost without its payload into
+            // the test output. A real framework-dependent bridge has both these files.
+            if (File.Exists(assembly) && File.Exists(runtimeConfig))
+                return FromPath(assembly);
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<string> BridgeOutputDirectories(DirectoryInfo output, IEnumerable<string> roots)
+    {
+        var artifactsBin = output.Parent?.Parent;
+        if (artifactsBin?.Name == "bin")
+            yield return Path.Combine(artifactsBin.FullName, "PaintClone.Mcp", output.Name);
+
+        bool hasRid = output.Parent?.Name == "net10.0";
+        string config = hasRid ? output.Parent.Parent?.Name : output.Parent?.Name;
+        foreach (string root in roots)
+        {
+            foreach (string buildConfig in new[] { "Release", "Debug" }.OrderByDescending(
+                candidate => string.Equals(config, candidate, StringComparison.OrdinalIgnoreCase)))
+            {
+                string directory = Path.Combine(root, "Mcp", "bin", buildConfig, "net10.0");
+                if (hasRid)
+                    yield return Path.Combine(directory, output.Name);
+                yield return directory;
+            }
+        }
+
+        yield return output.FullName;
     }
 
     private static IEnumerable<string> CandidateRoots()
@@ -136,13 +142,6 @@ internal sealed class McpBridgeTestFixture : IAsyncDisposable
             for (int depth = 0; depth < 12 && directory != null; depth++, directory = directory.Parent)
                 if (seen.Add(directory.FullName)) yield return directory.FullName;
         }
-    }
-
-    private static IEnumerable<string> BridgeFileNames()
-    {
-        yield return "GMPDT.Mcp.dll";
-        yield return OperatingSystem.IsWindows() ? "GMPDT.Mcp.exe" : "GMPDT.Mcp";
-        yield return "GMPDT.Mcp.exe";
     }
 
     private static McpBridgeLaunch FromPath(string path) =>

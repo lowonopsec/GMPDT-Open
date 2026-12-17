@@ -711,7 +711,8 @@
                   </Grid>
                   <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="3">
                     <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Properties}" Foreground="{DynamicResource GmpdtThemeMuted}" FontSize="11" />
+                    <TextBlock Text="{Binding Properties}" Foreground="{DynamicResource GmpdtThemeMuted}" FontSize="11"
+                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Properties}" />
                   </StackPanel>
                 </Grid>
               </DataTemplate>

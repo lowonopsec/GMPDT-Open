@@ -51,6 +51,18 @@ public sealed class UiRendererPreferenceTests
     }
 
     [Fact]
+    public void MissingLinuxDisplayIsReportedBeforeInitializingAvalonia()
+    {
+        var linux = UiRendererPlan.Resolve(false, true, null, null);
+        Assert.Contains("graphical session", linux.StartupIssue(" ", null));
+        Assert.Contains("GMPDT_BACKEND=wayland", linux.StartupIssue(null, "wayland-0"));
+        Assert.Null(linux.StartupIssue(":0", "wayland-0"));
+
+        var windows = UiRendererPlan.Resolve(true, false, null, null);
+        Assert.Null(windows.StartupIssue(null, null));
+    }
+
+    [Fact]
     public void UnrecognizedPreferenceUsesAutoWithoutEchoingTheValue()
     {
         var plan = UiRendererPlan.Resolve(false, true, null, "unrecognized");

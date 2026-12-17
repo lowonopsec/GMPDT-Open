@@ -587,24 +587,28 @@ namespace PaintClone
             }
         }
 
-        private bool TryGetSurfaceBounds(Rect image, out SD.Rectangle window)
+        internal bool TryGetSurfaceBounds(Rect image, out SD.Rectangle window)
         {
             window = new SD.Rectangle(0, 0, Document.W, Document.H);
             if (window.IsEmpty) return false;
-            if (Zoom < 1 || ((long)Document.W * Document.H <= 16_777_216 &&
-                Document.W <= 8192 && Document.H <= 8192)) return true;
-
             var visible = image.Intersect(new Rect(Bounds.Size));
             if (visible.Width <= 0 || visible.Height <= 0) return false;
 
-            // At actual size and above, the display only needs the visible pixels. Keep
-            // a margin for panning and for interpolation at the boundary of the crop.
+            // The overview reads whole, document-aligned blocks from the main surface.
+            // Above its maximum zoom, keep using a crop across the 100% boundary
+            // instead of replacing it with a full image on every wheel reversal.
+            if (Zoom <= 1.0 / Block || ((long)Document.W * Document.H <= 16_777_216 &&
+                Document.W <= 8192 && Document.H <= 8192)) return true;
+
             const int overscan = 128;
+            // Keep two screen pixels of filter support, even at the edge of a
+            // previously cached crop after panning or zooming out.
+            int padding = Math.Max(2, (int)Math.Ceiling(2 / Zoom));
             var needed = SD.Rectangle.FromLTRB(
-                Math.Max(0, (int)Math.Floor((visible.Left - PanX) / Zoom) - 2),
-                Math.Max(0, (int)Math.Floor((visible.Top - PanY) / Zoom) - 2),
-                Math.Min(Document.W, (int)Math.Ceiling((visible.Right - PanX) / Zoom) + 2),
-                Math.Min(Document.H, (int)Math.Ceiling((visible.Bottom - PanY) / Zoom) + 2));
+                Math.Max(0, (int)Math.Floor((visible.Left - PanX) / Zoom) - padding),
+                Math.Max(0, (int)Math.Floor((visible.Top - PanY) / Zoom) - padding),
+                Math.Min(Document.W, (int)Math.Ceiling((visible.Right - PanX) / Zoom) + padding),
+                Math.Min(Document.H, (int)Math.Ceiling((visible.Bottom - PanY) / Zoom) + padding));
             if (surface != null && surfaceBounds != window &&
                 window.Contains(surfaceBounds) && surfaceBounds.Contains(needed))
             {
@@ -761,8 +765,11 @@ namespace PaintClone
 
             if (solo)
             {
-                using var preview = CreateSoloLayerPreview(Document);
-                CopyToSurfaceWindow(surface, preview, window, window);
+                using var preview = CreateSoloLayerPreview(Document, window);
+                if (preview.Size == window.Size)
+                    CopyToSurface(surface, preview);
+                else
+                    CopyToSurfaceWindow(surface, preview, window, window);
             }
             else
             {
@@ -778,12 +785,24 @@ namespace PaintClone
             dirty = fullRefreshPending = false;
         }
 
-        internal static SD.Bitmap CreateSoloLayerPreview(Document document)
+        internal static SD.Bitmap CreateSoloLayerPreview(Document document, SD.Rectangle? window = null)
         {
-            var layer = document.Active.View(document.Active.Bmp);
+            Layer source = document.Active;
+            // Per-pixel blending can use the visible rectangle. A crop plus its
+            // composite should cost less than a full composite. Effects and
+            // adjustments may sample neighbors or use absolute canvas positions.
+            bool canCrop = window is { } area &&
+                (long)area.Width * area.Height * 2 < (long)document.W * document.H &&
+                source.Settings.Adjustment == null && !source.Settings.HasLayerEffects &&
+                source.Bmp.Width == document.W && source.Bmp.Height == document.H &&
+                (source.RasterMask == null || source.RasterMask.LongLength == (long)document.W * document.H);
+            using var crop = canCrop ? Px.CloneRegion(source.Bmp, window.Value) : null;
+            var layer = crop == null ? source.View(source.Bmp) : source.View(crop, window);
             layer.Visible = true;
-            layer.Settings = layer.Settings with { Clipped = false };
-            return Document.Compose(new[] { layer }, document.W, document.H);
+            // Coverage controls also imply clipping. Solo shows the actual ink
+            // rather than applying it to a missing basis and drawing nothing.
+            layer.Settings = layer.Settings with { Clipped = false, ClippedCoverage = ClippedCoverage.None };
+            return Document.Compose(new[] { layer }, crop?.Width ?? document.W, crop?.Height ?? document.H);
         }
 
         internal static void CopyToSurface(WriteableBitmap target, SD.Bitmap source, SD.Rectangle? region = null)

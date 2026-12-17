@@ -6,7 +6,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.IO.Compression;
-using System.Threading.Tasks;
+using System.Threading;
 
 namespace PaintClone
 {
@@ -71,29 +71,43 @@ namespace PaintClone
                 : Editing.TotalSeconds >= 1 ? $"{Editing.Seconds}s" : "<1s";
         }
 
-        public static void SaveGif(string path, byte[][] frames, Size size, int fps, ProjectCard card = null)
+        public static void SaveGif(string path, byte[][] frames, Size size, int fps, ProjectCard card = null,
+            CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (card != null) size = new Size(Math.Max(320, size.Width), Math.Max(180, size.Height));
-            IEnumerable<(Bitmap, int)> Decode()
+            GifTimeline.Save(path, size, DecodeGifFrames(frames, size, fps, card, cancellationToken));
+        }
+
+        // The muxer consumes one decoded bitmap at a time. Stop between frames so
+        // cancellation doesn't wait for every remaining decode, resize and encode.
+        internal static IEnumerable<(Bitmap Image, int Delay)> DecodeGifFrames(byte[][] frames, Size size, int fps,
+            ProjectCard card, CancellationToken cancellationToken)
+        {
+            for (int i = 0; i < frames.Length; i++)
             {
-                for (int i = 0; i < frames.Length; i++)
+                cancellationToken.ThrowIfCancellationRequested();
+                Bitmap fitted = null;
+                try
                 {
-                    Bitmap fitted = null;
-                    try
-                    {
-                        using var stream = new MemoryStream(frames[i], false);
-                        using var image = Image.FromStream(stream, false, true);
-                        fitted = Fit(image, size);
-                    }
-                    catch (ArgumentException) { }
-                    catch (System.Runtime.InteropServices.ExternalException) { }
-                    if (fitted != null)
-                        using (fitted) yield return (fitted, i == frames.Length - 1 ? 1000 : 1000 / fps);
+                    using var stream = new MemoryStream(frames[i], false);
+                    using var image = Image.FromStream(stream, false, true);
+                    fitted = Fit(image, size);
                 }
-                if (card != null)
-                    using (var summary = DrawProjectCard(card, size)) yield return (summary, 4000);
+                catch (ArgumentException) { }
+                catch (System.Runtime.InteropServices.ExternalException) { }
+                if (fitted != null)
+                {
+                    using (fitted)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        yield return (fitted, i == frames.Length - 1 ? 1000 : 1000 / fps);
+                    }
+                }
             }
-            GifTimeline.Save(path, size, Decode());
+            cancellationToken.ThrowIfCancellationRequested();
+            if (card != null)
+                using (var summary = DrawProjectCard(card, size)) yield return (summary, 4000);
         }
 
         static Bitmap DrawProjectCard(ProjectCard card, Size size)

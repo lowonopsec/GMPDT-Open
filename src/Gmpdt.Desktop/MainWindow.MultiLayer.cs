@@ -53,7 +53,11 @@ public sealed partial class MainWindow
         }
         state.Ids.IntersectWith(rows.Select(row => row.Identity));
         state.Ids.Add(current);
-        list.SelectedIndex = rows.Length - 1 - doc.Cur;
+        int primaryIndex = rows.Length - 1 - doc.Cur;
+        list.SelectedIndex = primaryIndex;
+        // AlwaysSelected can retain index zero but clear SelectedItems when
+        // replacing the source. Explicitly restore that missing primary row.
+        if (list.SelectedItems.Count == 0) list.SelectedItems.Add(rows[primaryIndex]);
         foreach (var row in rows)
             if (row.Identity != current && state.Ids.Contains(row.Identity))
                 list.SelectedItems.Add(row);

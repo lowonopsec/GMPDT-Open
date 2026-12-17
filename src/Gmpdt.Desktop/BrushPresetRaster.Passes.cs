@@ -106,7 +106,7 @@ internal sealed partial class BrushPresetRaster
     }
 
     private void PaintBrushPass(int index, SD.PointF a, SD.PointF b, float localRadius, float endRadius,
-        float opacityA, float opacityB, float heading, float hueShift, float addedAngle = 0)
+        float opacityA, float opacityB, float heading, float hueShift, float addedAngle = 0, float taperDistance = 0)
     {
         var render = passRasters[index];
         var pass = render.Spec;
@@ -116,6 +116,6 @@ internal sealed partial class BrushPresetRaster
         float angle = (pass.Rotation + addedAngle) * MathF.PI / 180 + (pass.FollowStroke ? heading : 0);
         PaintComponent(new SD.PointF(a.X + offsetX, a.Y + offsetY), new SD.PointF(b.X + offsetX, b.Y + offsetY),
             localRadius * pass.Width, angle, endRadius < 0 ? -1 : endRadius * pass.Width,
-            opacityA * pass.Opacity, opacityB * pass.Opacity, render.Tip, index + 1, hueShift);
+            opacityA * pass.Opacity, opacityB * pass.Opacity, render.Tip, index + 1, hueShift, taperDistance: taperDistance);
     }
 }

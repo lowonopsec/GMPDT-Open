@@ -26,22 +26,23 @@ namespace PaintClone
             output.Write(new byte[] { 0x21, 0xFF, 0x0B });
             output.Write("NETSCAPE2.0"u8);
             output.Write(new byte[] { 3, 1, 0, 0, 0 });
+            using var encoded = new MemoryStream();
             do
             {
                 var frame = entries.Current;
-                using var encoded = new MemoryStream();
+                encoded.SetLength(0);
                 frame.Image.Save(encoded, ImageFormat.Gif);
-                WriteFrame(output, encoded.ToArray(), frame.Delay);
+                WriteFrame(output, encoded.GetBuffer().AsSpan(0, checked((int)encoded.Length)), frame.Delay);
             } while (entries.MoveNext());
             output.Write((byte)0x3B);
         }
 
-        private static void WriteFrame(BinaryWriter output, byte[] gif, int delay)
+        private static void WriteFrame(BinaryWriter output, ReadOnlySpan<byte> gif, int delay)
         {
             int i = 13;
             int header = gif[10];
             int tableBytes = (header & 0x80) != 0 ? 3 * (2 << (header & 7)) : 0;
-            ReadOnlySpan<byte> table = gif.AsSpan(i, tableBytes);
+            ReadOnlySpan<byte> table = gif.Slice(i, tableBytes);
             i += tableBytes;
             int transparent = -1;
             while (i < gif.Length && gif[i] == 0x21)
@@ -50,16 +51,16 @@ namespace PaintClone
                 if (kind == 0xF9 && gif[i + 2] == 4)
                     transparent = (gif[i + 3] & 1) != 0 ? gif[i + 6] : -1;
                 i += 2;
-                SkipBlocks();
+                SkipBlocks(gif, ref i);
             }
             if (i >= gif.Length || gif[i] != 0x2C) throw new InvalidDataException("Could not encode GIF frame.");
             byte packed = gif[i + 9];
-            var descriptor = gif.AsSpan(i, 10);
+            var descriptor = gif.Slice(i, 10);
             i += 10;
             if ((packed & 0x80) != 0)
             {
                 int size = 3 * (2 << (packed & 7));
-                table = gif.AsSpan(i, size);
+                table = gif.Slice(i, size);
                 i += size;
             }
             if (table.Length < 6) throw new InvalidDataException("GIF frame has no color table.");
@@ -73,16 +74,16 @@ namespace PaintClone
             output.Write((byte)(0x80 | (packed & 0x40) | bits));
             output.Write(table);
             int start = i++;
-            SkipBlocks();
-            output.Write(gif.AsSpan(start, i - start));
+            SkipBlocks(gif, ref i);
+            output.Write(gif.Slice(start, i - start));
 
-            void SkipBlocks()
+            static void SkipBlocks(ReadOnlySpan<byte> bytes, ref int position)
             {
-                while (i < gif.Length)
+                while (position < bytes.Length)
                 {
-                    int n = gif[i++];
+                    int n = bytes[position++];
                     if (n == 0) return;
-                    i += n;
+                    position += n;
                 }
                 throw new InvalidDataException("Invalid GIF data block.");
             }

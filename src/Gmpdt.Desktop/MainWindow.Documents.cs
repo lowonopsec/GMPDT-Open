@@ -131,12 +131,19 @@ namespace PaintClone
 
         private void ActivateDocument(EditorTab tab) => ActivateWorkspaceTab(tab);
 
+        // A canvas draft belongs to the active editor, not to the document snapshot.
+        // Settle it before switching targets or writing pixels, just as on close.
+        private void FinishActiveDocumentEdits()
+        {
+            FinishPendingOperation();
+            CommitLayerOpacity();
+        }
+
         private void ActivateWorkspaceTab(WorkspaceTab tab)
         {
             if (activeWorkspaceTab == tab) return;
             ActivePrecisionPane?.FinishActiveStroke();
-            EndInteractions();
-            CommitLayerOpacity();
+            FinishActiveDocumentEdits();
             if (activeTab != null)
             {
                 activeTab.Viewport = view.Viewport;

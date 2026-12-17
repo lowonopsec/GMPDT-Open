@@ -207,16 +207,31 @@ namespace PaintClone
 
         internal byte MaskCoverageAt(int index) => HasEnabledRasterMask ? RasterMask[index] : (byte)255;
 
-        internal Bitmap CopyMaskedPixels()
+        internal unsafe Bitmap CopyMaskedPixels()
         {
             if (!HasEnabledRasterMask) return Px.Clone(Bmp);
             var result = Px.Make(Bmp.Width, Bmp.Height);
             try
             {
-                var pixels = Px.Get(Bmp);
-                for (int i = 0; i < pixels.Length; i++)
-                    pixels[i] = MultiplyMaskAlpha(pixels[i], RasterMask[i]);
-                Px.Set(result, pixels);
+                // Write the OpenRaster fallback directly, without a canvas-sized managed copy.
+                var area = new Rectangle(Point.Empty, Bmp.Size);
+                var source = Bmp.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                try
+                {
+                    var target = result.LockBits(area, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+                    try
+                    {
+                        for (int y = 0, i = 0; y < area.Height; y++)
+                        {
+                            var src = (int*)((byte*)source.Scan0 + (long)y * source.Stride);
+                            var dst = (int*)((byte*)target.Scan0 + (long)y * target.Stride);
+                            for (int x = 0; x < area.Width; x++, i++)
+                                dst[x] = MultiplyMaskAlpha(src[x], RasterMask[i]);
+                        }
+                    }
+                    finally { result.UnlockBits(target); }
+                }
+                finally { Bmp.UnlockBits(source); }
                 return result;
             }
             catch { result.Dispose(); throw; }
@@ -816,6 +831,46 @@ namespace PaintClone
             return s;
         }
 
+        // Commit already needs a new frozen bitmap. Restore alpha directly from the
+        // old snapshot instead of materializing another two ARGB canvases on the LOH.
+        private static unsafe void PreserveLayerAlpha(Layer layer, int width, int height)
+        {
+            var bitmap = layer.Bmp;
+            var ink = layer.Ink;
+            bool useInk = ink != null && ink.Fits(bitmap);
+            var frozen = layer.Frozen;
+            if (!useInk && (frozen == null || frozen.Width != width || frozen.Height != height ||
+                frozen.Size != bitmap.Size || ReferenceEquals(bitmap, frozen))) return;
+
+            var area = new Rectangle(Point.Empty, bitmap.Size);
+            var source = useInk ? null : frozen.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                var target = bitmap.LockBits(area, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+                try
+                {
+                    for (int y = 0; y < area.Height; y++)
+                    {
+                        var dst = (int*)((byte*)target.Scan0 + (long)y * target.Stride);
+                        if (useInk)
+                        {
+                            int offset = y * area.Width;
+                            for (int x = 0; x < area.Width; x++)
+                                dst[x] = Px.WithOriginalAlpha(ink.PixelAt(offset + x), dst[x]);
+                        }
+                        else
+                        {
+                            var src = (int*)((byte*)source.Scan0 + (long)y * source.Stride);
+                            for (int x = 0; x < area.Width; x++)
+                                dst[x] = Px.WithOriginalAlpha(src[x], dst[x]);
+                        }
+                    }
+                }
+                finally { bitmap.UnlockBits(target); }
+            }
+            finally { if (source != null) frozen.UnlockBits(source); }
+        }
+
         public void Commit(string name, bool pixels = true, bool selectionOnly = false,
             bool preserveLayerAlpha = true, bool keepText = false, bool brushRegionsTracked = false)
         {
@@ -823,24 +878,7 @@ namespace PaintClone
             if (pixels && Cur < Layers.Count)
             {
                 var layer = Layers[Cur];
-                if (preserveLayerAlpha && layer.Settings.AlphaLock)
-                {
-                    var frozenInk = layer.Ink;
-                    if (frozenInk != null && frozenInk.Fits(layer.Bmp))
-                    {
-                        var result = Px.Get(layer.Bmp);
-                        for (int i = 0; i < result.Length; i++)
-                            result[i] = Px.WithOriginalAlpha(frozenInk.PixelAt(i), result[i]);
-                        Px.Set(layer.Bmp, result);
-                    }
-                    else if (layer.Frozen != null && layer.Frozen.Width == W && layer.Frozen.Height == H)
-                    {
-                        var original = Px.Get(layer.Frozen);
-                        var result = Px.Get(layer.Bmp);
-                        for (int i = 0; i < result.Length; i++) result[i] = Px.WithOriginalAlpha(original[i], result[i]);
-                        Px.Set(layer.Bmp, result);
-                    }
-                }
+                if (preserveLayerAlpha && layer.Settings.AlphaLock) PreserveLayerAlpha(layer, W, H);
                 if (!keepText && (layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.ComicPanels != null || layer.Settings.VectorInk != null))
                     layer.Settings = layer.Settings with { Text = null, Shape = null, ComicPanels = null, VectorInk = null };
                 layer.Dirty = true;
@@ -917,7 +955,8 @@ namespace PaintClone
                 foreach (var layer in state.Ls) if (layer.Img != null) images.Add(layer.Img);
             foreach (var img in images) img.Dispose();
             comp?.Dispose();
-            ol?.Dispose();
+            ClearOutline();
+            Mask = null;
             Layers.Clear();
             Hist.Clear();
             Changed = null;
@@ -1026,12 +1065,21 @@ namespace PaintClone
             return x1 < 0 ? Rectangle.Empty : Rectangle.FromLTRB(x0, y0, x1 + 1, y1 + 1);
         }
 
+        private void ClearOutline()
+        {
+            ol?.Dispose();
+            ol = null;
+            olFor = null;
+        }
+
         public GraphicsPath Outline()
         {
-            if (Mask == null) return null;
             if (olFor != Mask)
             {
-                if (ol != null) ol.Dispose();
+                // Deselecting must release the cached path and its canvas-sized
+                // mask too, even if no other selection is ever drawn.
+                ClearOutline();
+                if (Mask == null) return null;
                 var p = new GraphicsPath(); var m = Mask; int w = W, h = H;
                 bool In(int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && m[y * w + x] >= 128; }
                 for (int y = 0; y <= h; y++)
@@ -1101,7 +1149,15 @@ namespace PaintClone
             Cur++;
             if (commit) Commit("Add New Layer");
         }
-        public void DeleteLayer() { if (Layers.Count < 2) return; Active.Bmp.Dispose(); Layers.RemoveAt(Cur); Cur = Math.Max(0, Cur - 1); Commit("Delete Layer"); }
+        public void DeleteLayer()
+        {
+            if (Layers.Count < 2) return;
+            Active.Bmp.Dispose();
+            Layers.RemoveAt(Cur);
+            Cur = Math.Max(0, Cur - 1);
+            // Selecting the surviving layer does not edit its pixels or flatten its editable data.
+            Commit("Delete Layer", pixels: false);
+        }
         public void DuplicateLayer()
         {
             var s = Active; var n = new Layer(Px.Clone(s.Bmp), s.Name + " copy") { Visible = s.Visible, Opacity = s.Opacity, Blend = s.Blend, Settings = s.Settings with { FloodReference = false, FloodReferenceFolder = false }, RasterMask = s.RasterMask, RasterMaskEnabled = s.RasterMaskEnabled, Ink = s.Ink };
@@ -1197,6 +1253,8 @@ namespace PaintClone
         }
 
         // ---- image operations
+        // Alpha lock constrains painting, not geometry. Never restore pre-transform
+        // coverage to the active layer alone when the canvas dimensions match.
         public void FlipImage(bool horizontal)
         {
             foreach (var l in Layers)
@@ -1204,7 +1262,7 @@ namespace PaintClone
                 FlipRasterMask(l, horizontal);
                 l.Bmp.RotateFlip(horizontal ? RotateFlipType.RotateNoneFlipX : RotateFlipType.RotateNoneFlipY);
             }
-            Mask = null; TouchAll(); Commit(horizontal ? "Flip Horizontal" : "Flip Vertical");
+            Mask = null; TouchAll(); Commit(horizontal ? "Flip Horizontal" : "Flip Vertical", preserveLayerAlpha: false);
         }
         public void Rotate(int deg)
         {
@@ -1219,7 +1277,7 @@ namespace PaintClone
                 l.Bmp.RotateFlip(t);
             }
             if (deg != 180) { int x = W; W = H; H = x; }
-            Mask = null; TouchAll(); Commit("Rotate " + (deg == 270 ? "90° Left" : deg == 90 ? "90° Right" : "180°"));
+            Mask = null; TouchAll(); Commit("Rotate " + (deg == 270 ? "90° Left" : deg == 90 ? "90° Right" : "180°"), preserveLayerAlpha: false);
         }
         public void Resize(int nw, int nh, InterpolationMode sampling = InterpolationMode.HighQualityBicubic)
         {
@@ -1259,25 +1317,43 @@ namespace PaintClone
         {
             if (Mask == null) return false;
             var r = SelBounds(); if (r.IsEmpty) return false;
+            bool irregular = false;
+            for (int y = r.Top; y < r.Bottom && !irregular; y++)
+                irregular = Mask.AsSpan(y * W + r.X, r.Width).Contains((byte)0);
             foreach (var l in Layers)
             {
-                var n = Px.Make(r.Width, r.Height);
-                using (var g = Graphics.FromImage(n)) { g.CompositingMode = CompositingMode.SourceCopy; g.DrawImage(l.Bmp, new Rectangle(0, 0, r.Width, r.Height), r, GraphicsUnit.Pixel); }
-                var px = Px.Get(n);
-                bool irregular = false;
-                for (int y = 0; y < r.Height; y++) for (int x = 0; x < r.Width; x++)
+                // This is a crop, not resampling: retain straight alpha and hidden RGB.
+                var n = Px.CloneRegion(l.Bmp, r);
+                try
                 {
-                    if (Mask[(r.Y + y) * W + r.X + x] != 0) continue;
-                    px[y * r.Width + x] = 0;
-                    irregular = true;
+                    if (irregular) ClearUnselected(n, r);
+                    RemapRasterMask(l, r.Width, r.Height, (x, y) => (x + r.X, y + r.Y));
+                    if (l.Settings.HasArtworkFrame)
+                        l.Settings = irregular ? l.Settings.DropArtwork() :
+                            l.Settings.MapArtwork((x, y) => (x - r.X, y - r.Y));
                 }
-                RemapRasterMask(l, r.Width, r.Height, (x, y) => (x + r.X, y + r.Y));
-                if (l.Settings.HasArtworkFrame)
-                    l.Settings = irregular ? l.Settings.DropArtwork() :
-                        l.Settings.MapArtwork((x, y) => (x - r.X, y - r.Y));
-                Px.Set(n, px); l.Bmp.Dispose(); l.Bmp = n;
+                catch { n.Dispose(); throw; }
+                l.Bmp.Dispose(); l.Bmp = n;
             }
-            W = r.Width; H = r.Height; Mask = null; TouchAll(); Commit("Crop to Selection"); return true;
+            W = r.Width; H = r.Height; Mask = null; TouchAll(); Commit("Crop to Selection", preserveLayerAlpha: false); return true;
+        }
+
+        private unsafe void ClearUnselected(Bitmap crop, Rectangle source)
+        {
+            var bits = crop.LockBits(new Rectangle(Point.Empty, crop.Size), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            try
+            {
+                for (int y = 0; y < source.Height; y++)
+                {
+                    var mask = Mask.AsSpan((source.Y + y) * W + source.X, source.Width);
+                    int first = mask.IndexOf((byte)0);
+                    if (first < 0) continue;
+                    var row = (int*)((byte*)bits.Scan0 + (long)y * bits.Stride);
+                    for (int x = first; x < source.Width; x++)
+                        if (mask[x] == 0) row[x] = 0;
+                }
+            }
+            finally { crop.UnlockBits(bits); }
         }
     }
 
@@ -1461,6 +1537,16 @@ namespace PaintClone
         }
 
         private static int[] BlurCpu(int[] s, int w, int h, int bw)
+        {
+#if GMPDT_UNIFIED
+            if (w > 0 && h > 0 && (long)w * h == s.Length && bw > 0)
+                return RollingGaussianBlur(s, w, h, bw, RenderCancellation);
+#endif
+            return LegacyBlurCpu(s, w, h, bw);
+        }
+
+        // Preserve the original legacy path and a pixel oracle for the rolling passes.
+        internal static int[] LegacyBlurCpu(int[] s, int w, int h, int bw)
         {
             int n = w * h;
             var ch = new float[4][]; for (int c = 0; c < 4; c++) ch[c] = new float[n];

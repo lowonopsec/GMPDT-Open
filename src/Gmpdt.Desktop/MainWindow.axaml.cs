@@ -187,7 +187,9 @@ namespace PaintClone
             InstallArtistWorkspace();
             AddHandler(KeyDownEvent, OnDocumentCycleKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
             KeyDown += OnWindowKeyDown;
-            KeyUp += OnWindowKeyUp;
+            // A focused child can handle the release, and changing windows may
+            // send it to a different application entirely. Never latch temporary Pan.
+            AddHandler(KeyUpEvent, OnWindowKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
             Opened += (_, _) =>
             {
                 view.Fit(shrinkOnly: true);
@@ -196,6 +198,8 @@ namespace PaintClone
             };
             Deactivated += (_, _) =>
             {
+                spaceDown = false;
+                panning = false;
                 if (painting) FinishStroke();
                 CancelAreaPainting();
             };
@@ -303,12 +307,50 @@ namespace PaintClone
 
         private void RebuildLayerList()
         {
+            bool previous = syncing;
             syncing = true;
-            var list = this.FindControl<ListBox>("LayerList");
-            var rows = doc?.Layers.AsEnumerable().Reverse().Select(CreateLayerRow).ToArray();
-            list.ItemsSource = rows;
-            SelectLayerRows(list, rows);
-            syncing = false;
+            try
+            {
+                var list = this.FindControl<ListBox>("LayerList");
+                if (list.ItemsSource is LayerRow[] existing && CanRefreshLayerRows(existing))
+                {
+                    for (int i = 0; i < existing.Length; i++)
+                    {
+                        var layer = doc.Layers[existing.Length - i - 1];
+                        existing[i].Refresh(layer, LayerThumbnail(layer));
+                    }
+                    if (!LayerSelectionMatches(list))
+                    {
+                        list.SelectedItems.Clear();
+                        SelectLayerRows(list, existing);
+                    }
+                    return;
+                }
+
+                var rows = doc?.Layers.AsEnumerable().Reverse().Select(CreateLayerRow).ToArray();
+                list.ItemsSource = rows;
+                SelectLayerRows(list, rows);
+            }
+            finally { syncing = previous; }
+        }
+
+        // Preserve realized containers, scroll and focus across edits. Only a
+        // structural change requires replacing the list; selection is independent.
+        private bool CanRefreshLayerRows(LayerRow[] rows)
+        {
+            if (doc == null || rows.Length == 0 || rows.Length != doc.Layers.Count) return false;
+            for (int i = 0; i < rows.Length; i++)
+                if (rows[i].Identity != doc.Layers[rows.Length - i - 1].EditIdentity) return false;
+            return true;
+        }
+
+        private bool LayerSelectionMatches(ListBox list)
+        {
+            if (!layerSelections.TryGetValue(doc, out var state) || state.Primary != doc.Active.EditIdentity ||
+                list.SelectedItems.Count != state.Ids.Count) return false;
+            foreach (var selected in list.SelectedItems)
+                if (selected is not LayerRow row || !state.Ids.Contains(row.Identity)) return false;
+            return true;
         }
 
         private void SyncLayerControls()
@@ -1786,7 +1828,7 @@ namespace PaintClone
         private async Task<bool> SaveDocumentAsync(Document document, bool saveAs)
         {
             if (document == null) return false;
-            if (ReferenceEquals(document, doc)) CommitLayerOpacity();
+            if (ReferenceEquals(document, doc)) FinishActiveDocumentEdits();
             string path = document.FilePath;
             var (layeredOnly, requireOra, _) = GetSaveFormatRequirements(document);
             if (saveAs || string.IsNullOrEmpty(path) || (layeredOnly && !DocumentIo.IsLayeredFormat(path))
@@ -1834,6 +1876,11 @@ namespace PaintClone
         {
             var tab = documents.Find(item => item.Document == document);
             if (tab == null || windowClosed) return false;
+            // A normal Save can replace its own file. A picked path can replace
+            // only after confirmation; a late-arriving file must be left alone.
+            bool overwrite = !picked || File.Exists(path);
+            // The picker can outlive the active tab or a new edit can begin while it is open.
+            if (picked && tab == activeTab) FinishActiveDocumentEdits();
             var (layeredOnly, requireOra, hasNativeCreativeMetadata) = GetSaveFormatRequirements(document);
             if (requireOra && !DocumentIo.KeepsNativeLayerData(path))
             {
@@ -1853,9 +1900,6 @@ namespace PaintClone
                 await Dialogs.Info(this, "Unsupported Format", "Choose GMPDT Project, OpenRaster, or one of the listed image formats.");
                 return false;
             }
-            // A normal Save can replace its own file. A picked path can replace
-            // only after confirmation; a late-arriving file must be left alone.
-            bool overwrite = !picked || File.Exists(path);
             if (picked && overwrite)
             {
                 var snapshot = document.Hist[document.HI];
@@ -1863,7 +1907,8 @@ namespace PaintClone
                 if (!await Dialogs.Confirm(this, "Replace existing image?",
                     $"Replace {Path.GetFileName(path)} with this document?")) return false;
                 if (windowClosed || !documents.Contains(tab)) return false;
-                if (document.Hist[document.HI] != snapshot || document.FilePath != originalPath)
+                if (document.Hist[document.HI] != snapshot || document.FilePath != originalPath ||
+                    (tab == activeTab && HasCanvasDraft))
                 {
                     if (tab == activeTab)
                         this.FindControl<TextBlock>("StatusLeft").Text = "Save canceled: the document changed. Save again to confirm.";
@@ -1953,6 +1998,7 @@ namespace PaintClone
                     $"Replace {Path.GetFileName(path)} with the exported image?")) return;
                 var options = await ChooseJpegExportOptionsAsync(document, path);
                 if (options is not { } jpeg || windowClosed || !documents.Any(tab => tab.Document == document)) return;
+                if (ReferenceEquals(document, doc)) FinishActiveDocumentEdits();
                 using var flat = document.CopyExportComposite();
                 await Task.Run(() => DocumentIo.Export(document, flat, path, jpeg.IncludeCameraDetails, overwrite, jpeg.Quality));
                 if (doc == document) this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);

@@ -791,6 +791,107 @@ public class UiTests
     }
 
     [AvaloniaFact]
+    public void Tab_Switch_Preserves_Pending_Gradient_On_Original_Document()
+    {
+        using var s = new Session();
+        var first = s.View.Document;
+        Execute(s.Window, "new_image", new { width = 800, height = 600 });
+        var second = s.View.Document;
+        s.Window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Control);
+        Assert.Same(first, s.View.Document);
+
+        s.Window.KeyPressQwerty(PhysicalKey.G, RawInputModifiers.None);
+        DragCanvas(s.Window, s.View, 200, 300, 600, 300);
+        Assert.True(State(s.Window).GetProperty("gradientPending").GetBoolean());
+        s.Window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Control);
+        Assert.Same(second, s.View.Document);
+        Assert.Single(second.Hist);
+        s.Window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Control);
+        Assert.Same(first, s.View.Document);
+        Assert.Equal(2, first.Hist.Count);
+        Assert.Equal(unchecked((int)0xff000000), PixelAt(s.View, 100, 250));
+        s.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(-1, PixelAt(s.View, 100, 250));
+    }
+
+    [AvaloniaFact]
+    public void Ctrl_S_Includes_Pending_Gradient_In_Project_And_Undo_History()
+    {
+        using var s = new Session();
+        string path = Path.Combine(Path.GetTempPath(), $"gmpdt-draft-save-{Guid.NewGuid():N}.gmpdt");
+        try
+        {
+            DocumentIo.Save(s.View.Document, path);
+            s.Window.KeyPressQwerty(PhysicalKey.G, RawInputModifiers.None);
+            DragCanvas(s.Window, s.View, 200, 300, 600, 300);
+            Assert.True(State(s.Window).GetProperty("gradientPending").GetBoolean());
+            s.Window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control);
+            Dispatcher.UIThread.RunJobs();
+            using var saved = DocumentIo.Open(path);
+            Assert.Equal(unchecked((int)0xff000000), saved.Composite().GetPixel(100, 250).ToArgb());
+            Assert.False(s.View.Document.Dirty);
+            Assert.False(State(s.Window).GetProperty("gradientPending").GetBoolean());
+            saved.Undo();
+            Assert.Equal(-1, saved.Composite().GetPixel(100, 250).ToArgb());
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [AvaloniaFact]
+    public async System.Threading.Tasks.Task Save_As_Rechecks_Pending_Gradient_Only_On_The_Target_Tab()
+    {
+        using var s = new Session();
+        var original = s.View.Document;
+        var folder = Directory.CreateTempSubdirectory("gmpdt-draft-save-as-");
+        try
+        {
+            Execute(s.Window, "new_image", new { width = 32, height = 32 });
+            var active = s.View.Document;
+            var gradient = new { start = new { x = 8, y = 8 }, end = new { x = 24, y = 8 }, finish = false };
+            Execute(s.Window, "draw_gradient", gradient);
+            Assert.True(await s.Window.SavePickedDocumentAsync(original, Path.Combine(folder.FullName, "original.gmpdt")));
+            Assert.True(State(s.Window).GetProperty("gradientPending").GetBoolean());
+            Assert.Single(active.Hist);
+
+            string path = Path.Combine(folder.FullName, "active.gmpdt");
+            Assert.True(await s.Window.SavePickedDocumentAsync(active, path));
+            Assert.False(State(s.Window).GetProperty("gradientPending").GetBoolean());
+            Assert.Equal(2, active.Hist.Count);
+            var previous = File.ReadAllBytes(path);
+            var replace = s.Window.SavePickedDocumentAsync(active, path);
+            Dispatcher.UIThread.RunJobs();
+            var prompt = Assert.Single(s.Window.OwnedWindows);
+            Assert.Equal("Replace existing image?", prompt.Title);
+            Execute(s.Window, "draw_gradient", gradient);
+            var ok = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "OK"));
+            ok.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.False(await replace);
+            Assert.True(State(s.Window).GetProperty("gradientPending").GetBoolean());
+            Assert.Equal(previous, File.ReadAllBytes(path));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public async System.Threading.Tasks.Task Export_Includes_Pending_Gradient_Without_Marking_Original_Saved()
+    {
+        using var s = new Session();
+        string path = Path.Combine(Path.GetTempPath(), $"gmpdt-draft-export-{Guid.NewGuid():N}.png");
+        try
+        {
+            s.Window.KeyPressQwerty(PhysicalKey.G, RawInputModifiers.None);
+            DragCanvas(s.Window, s.View, 200, 300, 600, 300);
+            Assert.True(State(s.Window).GetProperty("gradientPending").GetBoolean());
+            await s.Window.ExportPickedImageAsync(s.View.Document, path, null);
+            using var saved = DocumentIo.Open(path);
+            Assert.Equal(unchecked((int)0xff000000), saved.Composite().GetPixel(100, 250).ToArgb());
+            Assert.True(s.View.Document.Dirty);
+            Assert.Equal(2, s.View.Document.Hist.Count);
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [AvaloniaFact]
     public void Gradient_Previews_Before_Enter_And_Creates_One_Undoable_Edit()
     {
         using var s = new Session();

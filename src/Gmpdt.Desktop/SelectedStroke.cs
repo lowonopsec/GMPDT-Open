@@ -11,7 +11,7 @@ namespace PaintClone;
 // Save just the regions they can change and apply a feathered selection once.
 internal sealed class SelectedStroke(Bitmap bitmap, byte[] selection)
 {
-    private const int TileSize = 64;
+    internal const int TileSize = 64;
     private readonly Dictionary<Rectangle, int[]> originals = new();
 
     internal unsafe void Capture(Rectangle area)

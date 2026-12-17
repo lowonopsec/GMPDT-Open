@@ -219,51 +219,54 @@ namespace System.Drawing
 
         public void RotateFlip(RotateFlipType type)
         {
-            // The GDI+ enum packs rotation into the low two bits and a horizontal flip into bit 2.
-            // Aliases such as RotateNoneFlipY equal Rotate180FlipX under that encoding.
-            int value = (int)type;
-            int degrees = (value & 3) * 90;
-            bool flipX = (value & 4) != 0;
-
-            var rotated = Rotate(Pixels, degrees);
-            var result = flipX ? Flip(rotated, true) : rotated;
-            if (!ReferenceEquals(result, rotated)) rotated.Dispose();
+            // GDI+ packs quarter turns into the low two bits and a final X flip
+            // into bit 2. Every combination is just a permutation of exact BGRA
+            // pixels. SKCanvas would discard hidden RGB at zero alpha and a flip
+            // used to require both a rotated intermediate and a result bitmap.
+            int transform = (int)type & 7;
+            if (transform == 0) return;
+            bool transpose = (transform & 1) != 0;
+            var result = transpose ? CreateBitmap(Height, Width) : CreateBitmap(Width, Height);
+            try { CopyTransformed(Pixels, result, transform); }
+            catch { result.Dispose(); throw; }
             Pixels.Dispose();
             Pixels = result;
         }
 
-        internal static SKBitmap Rotate(SKBitmap source, int degrees)
+        private static unsafe void CopyTransformed(SKBitmap source, SKBitmap target, int transform)
         {
-            if (degrees == 0) return CopyBitmap(source);
-            bool swap = degrees is 90 or 270;
-            int width = swap ? source.Height : source.Width;
-            int height = swap ? source.Width : source.Height;
-            var target = CreateBitmap(width, height);
-            using (var canvas = new SKCanvas(target))
-            using (var paint = new SKPaint { BlendMode = SKBlendMode.Src, FilterQuality = SKFilterQuality.None })
+            int width = source.Width, height = source.Height;
+            int srcStride = source.RowBytes / sizeof(int), dstStride = target.RowBytes / sizeof(int);
+            int* src = (int*)source.GetPixels();
+            int* dst = (int*)target.GetPixels();
+            if ((transform & 1) == 0)
             {
-                switch (degrees)
+                bool reverseX = transform is 2 or 4, reverseY = transform is 2 or 6;
+                for (int y = 0; y < height; y++)
                 {
-                    case 90: canvas.Translate(width, 0); canvas.RotateDegrees(90); break;
-                    case 180: canvas.Translate(width, height); canvas.RotateDegrees(180); break;
-                    case 270: canvas.Translate(0, height); canvas.RotateDegrees(270); break;
+                    int row = reverseY ? height - 1 - y : y;
+                    var output = new Span<int>(dst + (long)row * dstStride, width);
+                    new ReadOnlySpan<int>(src + (long)y * srcStride, width).CopyTo(output);
+                    if (reverseX) output.Reverse();
                 }
-                canvas.DrawBitmap(source, 0, 0, paint);
+                return;
             }
-            return target;
-        }
 
-        internal static SKBitmap Flip(SKBitmap source, bool horizontal)
-        {
-            var target = CreateBitmap(source.Width, source.Height);
-            using (var canvas = new SKCanvas(target))
-            using (var paint = new SKPaint { BlendMode = SKBlendMode.Src, FilterQuality = SKFilterQuality.None })
+            // Work across small strips so a transpose reuses source cache lines
+            // even for very large canvases. Output row y corresponds to source x.
+            bool reverseColumns = transform is 3 or 7, reverseRows = transform is 1 or 7;
+            const int strip = 32;
+            for (int top = 0; top < height; top += strip)
             {
-                if (horizontal) { canvas.Translate(source.Width, 0); canvas.Scale(-1, 1); }
-                else { canvas.Translate(0, source.Height); canvas.Scale(1, -1); }
-                canvas.DrawBitmap(source, 0, 0, paint);
+                int end = Math.Min(top + strip, height);
+                for (int x = 0; x < width; x++)
+                {
+                    int row = reverseColumns ? width - 1 - x : x;
+                    int* output = dst + (long)row * dstStride;
+                    for (int y = top; y < end; y++)
+                        output[reverseRows ? height - 1 - y : y] = src[(long)y * srcStride + x];
+                }
             }
-            return target;
         }
 
         // ------------------------------------------------------------- persistence

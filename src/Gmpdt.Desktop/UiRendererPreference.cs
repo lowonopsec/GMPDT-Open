@@ -43,6 +43,10 @@ internal sealed record UiRendererPlan(UiRendererPreference Preference, UiWindowS
             return "GMPDT_BACKEND=wayland requires a Wayland session. Unset it to use the default backend.";
         if (ReplacedNativeWayland && string.IsNullOrWhiteSpace(xDisplay))
             return "GMPDT_UI_RENDERER=software needs X11/XWayland on Linux. Start an XWayland session or remove the renderer override.";
+        if (WindowSystem == UiWindowSystem.X11 && string.IsNullOrWhiteSpace(xDisplay))
+            return string.IsNullOrWhiteSpace(waylandDisplay)
+                ? "GMPDT needs a graphical session. Start it from a desktop session with X11/XWayland or Wayland."
+                : "No X11/XWayland display is available. Try GMPDT_BACKEND=wayland to use the native Wayland backend.";
         return null;
     }
 

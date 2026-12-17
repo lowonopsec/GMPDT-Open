@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -66,9 +65,14 @@ internal sealed class BrushLabSurface : Control, IDisposable
     {
         if (pixels == null) return;
         FinishStroke();
-        using (var graphics = SD.Graphics.FromImage(pixels))
-            graphics.Clear(SD.Color.Transparent);
+        ClearPixels();
         Refresh();
+    }
+
+    private void ClearPixels()
+    {
+        using var graphics = SD.Graphics.FromImage(pixels);
+        graphics.Clear(SD.Color.Transparent);
     }
 
     internal void AddWetSwatches()
@@ -96,7 +100,8 @@ internal sealed class BrushLabSurface : Control, IDisposable
 
     private void DrawSample()
     {
-        Clear();
+        // Publish the finished preview only, never a blank intermediate frame.
+        ClearPixels();
         if (preset.Advanced?.WetPigment != null &&
             !(preset.Advanced.RepeatRibbon && preset.Materials is { Length: > 0 }))
             PaintWetSwatches();
@@ -120,13 +125,8 @@ internal sealed class BrushLabSurface : Control, IDisposable
     private void Refresh()
     {
         if (pixels == null || surface == null) return;
-        var source = Px.Get(pixels);
-        using var frame = surface.Lock();
-        if (frame.RowBytes == pixelWidth * 4)
-            Marshal.Copy(source, 0, frame.Address, source.Length);
-        else
-            for (int y = 0; y < pixelHeight; ++y)
-                Marshal.Copy(source, y * pixelWidth, IntPtr.Add(frame.Address, y * frame.RowBytes), pixelWidth);
+        // Both are straight BGRA. Avoid a full managed bitmap per pen event.
+        DocumentView.CopyToSurface(surface, pixels);
         InvalidateVisual();
     }
 

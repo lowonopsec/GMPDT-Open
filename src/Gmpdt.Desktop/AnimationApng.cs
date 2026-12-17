@@ -55,22 +55,26 @@ public sealed partial class AnimationTimeline
                     using var chunks = new ApngChunks(output, index == 0, sequence);
                     using (var zlib = new ZLibStream(chunks, CompressionLevel.Fastest, leaveOpen: true))
                     {
-                        int[] pixels = Px.Get(frame.Image);
+                        // Timeline bitmaps store straight BGRA. Read the existing rows rather than
+                        // allocating a second, frame-sized ARGB array for every frame of APNG/video.
+                        var bitmap = frame.Image.Pixels;
+                        ReadOnlySpan<byte> pixels = bitmap.GetPixelSpan();
+                        int stride = bitmap.RowBytes;
                         for (int y = 0; y < height; y++)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            int source = y * width;
+                            var source = pixels.Slice(y * stride, width * 4);
                             int destination = 1; // PNG filter None.
-                            for (int x = 0; x < width; x++)
+                            for (int x = 0; x < source.Length; x += 4)
                             {
-                                int pixel = pixels[source++];
-                                row[destination++] = (byte)(pixel >>> 16);
-                                row[destination++] = (byte)(pixel >>> 8);
-                                row[destination++] = (byte)pixel;
-                                row[destination++] = (byte)(pixel >>> 24);
+                                row[destination++] = source[x + 2];
+                                row[destination++] = source[x + 1];
+                                row[destination++] = source[x];
+                                row[destination++] = source[x + 3];
                             }
                             zlib.Write(row);
                         }
+                        GC.KeepAlive(bitmap);
                     }
                     chunks.Flush();
                     sequence = chunks.Sequence;

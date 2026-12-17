@@ -228,9 +228,10 @@ namespace PaintClone
 
         internal void Add(SD.PointF point, float rawPressure = 1f, float speed = 0, PenOrientation orientation = default)
         {
+            // Reject invalid input before it can poison spacing, orientation or replay.
+            if (!float.IsFinite(point.X) || !float.IsFinite(point.Y)) return;
             BeginOrientation(point, orientation);
             if (passRasters == null) { AddBase(point, rawPressure, speed); return; }
-            if (!float.IsFinite(point.X) || !float.IsFinite(point.Y)) return;
             bool first = !started;
             if (first) BeginBrushPasses(point);
             var previous = last;
@@ -242,7 +243,6 @@ namespace PaintClone
 
         private void AddBase(SD.PointF point, float rawPressure, float speed)
         {
-            if ((ribbonMaterial != null || scriptProgram != null) && (!float.IsFinite(point.X) || !float.IsFinite(point.Y))) return;
             if (!started && paper is { RandomOffset: true })
             {
                 // Separate from geometry and hue streams. Same first point and preset
@@ -277,7 +277,7 @@ namespace PaintClone
             if (!started)
                 Stamp(point, 0, 0);
             else if (!RequiresPresetDabs && spacing <= Math.Max(0.8f, radius * 0.04f))
-                Paint(last, point, RadiusAt(traveled + distance), 0);
+                PaintSweep(point, distance, 1, 1, 1, 1);
             else if (distance >= remaining)
             {
                 for (float d = remaining; d <= distance; d += spacing)
@@ -324,7 +324,9 @@ namespace PaintClone
                     }
                 }
                 finally { bitmap.UnlockBits(data); }
-                if (postCorrection > 0) touch?.Invoke(region);
+                // The replay can shrink a tip or remove a dab entirely. Invalidate
+                // the old footprint as well, even without path correction.
+                touch?.Invoke(region);
             }
 
             // Keep Modified true: a live preview was invalidated even if its tapered
@@ -399,8 +401,7 @@ namespace PaintClone
             }
             else if (sweep)
             {
-                Paint(last, point, RadiusAt(traveled) * SizeAt(lastPressure, lastSpeed), 0,
-                    RadiusAt(traveled + distance) * SizeAt(sample, speed),
+                PaintSweep(point, distance, SizeAt(lastPressure, lastSpeed), SizeAt(sample, speed),
                     OpacityAt(lastPressure, lastSpeed), OpacityAt(sample, speed));
             }
             else if (distance > 0)
@@ -470,16 +471,33 @@ namespace PaintClone
         private static float SpeedScale(float influence, float speed, BrushResponseCurve curve) =>
             Math.Max(.1f, curve != null ? curve.Evaluate(speed) : 1 + influence * speed);
 
-        private float RadiusAt(float distance)
+        private void PaintSweep(SD.PointF point, float distance, float startSize, float endSize,
+            float startOpacity, float endOpacity)
         {
-            float value = radius * (1 - preset.Taper * (1 - Math.Min(1, distance / (radius * 5))));
+            // Interpolating already-tapered endpoints widens the first mouse sample
+            // and can make a whole long pen stroke thin. Apply taper at the projected
+            // path distance, leaving pressure/tilt interpolation independent of it.
+            bool taper = distance > 0 && ((preset.Taper > 0 && traveled < radius * 5) ||
+                (replayEnd >= 0 && advanced is { EndTaper: > 0 } &&
+                 traveled + distance >= replayEnd - Math.Max(1, radius * 2 * advanced.EndTaperLength)));
+            float start = taper ? radius * (1 + TiltGain(traveled)) : RadiusAt(traveled);
+            float end = taper ? radius * (1 + TiltGain(traveled + distance)) : RadiusAt(traveled + distance);
+            Paint(last, point, start * startSize, 0, end * endSize, startOpacity, endOpacity,
+                taperDistance: taper ? distance : 0);
+        }
+
+        private float RadiusAt(float distance) => TaperedRadius(radius, distance) * (1 + TiltGain(distance));
+
+        private float TaperedRadius(float baseRadius, float distance)
+        {
+            float value = baseRadius * (1 - preset.Taper * (1 - Math.Min(1, distance / (radius * 5))));
             if (replayEnd >= 0 && advanced is { EndTaper: > 0 })
             {
                 float length = Math.Min(replayEnd, Math.Max(1, radius * 2 * advanced.EndTaperLength));
                 float tail = Math.Clamp((replayEnd - distance) / length, 0, 1);
                 value *= 1 - advanced.EndTaper * (1 - tail * tail * (3 - 2 * tail));
             }
-            return value * (1 + TiltGain(distance));
+            return value;
         }
 
         private void Stamp(SD.PointF p, float heading, float distance, float sample = 1f, float speed = 0)
@@ -529,25 +547,25 @@ namespace PaintClone
 
         private void Paint(SD.PointF a, SD.PointF b, float localRadius, float angle,
             float endRadius = -1, float opacityA = 1, float opacityB = 1, BrushMaterial material = null, float hueShift = 0,
-            BrushRibbonSection? ribbonSection = null)
+            BrushRibbonSection? ribbonSection = null, float taperDistance = 0)
         {
-            PaintComponent(a, b, localRadius, angle, endRadius, opacityA, opacityB, material, 0, hueShift, ribbonSection);
+            PaintComponent(a, b, localRadius, angle, endRadius, opacityA, opacityB, material, 0, hueShift, ribbonSection, taperDistance);
             if (passes == null) return;
             for (int i = 0; i < passes.Length; i++)
             {
                 if (passRasters[i].Independent) continue;
                 float heading = passes[i].FollowStroke && (a.X != b.X || a.Y != b.Y) ? MathF.Atan2(b.Y - a.Y, b.X - a.X) :
                     passes[i].FollowStroke && started ? MathF.Atan2(b.Y - last.Y, b.X - last.X) : 0;
-                PaintBrushPass(i, a, b, localRadius, endRadius, opacityA, opacityB, heading, hueShift);
+                PaintBrushPass(i, a, b, localRadius, endRadius, opacityA, opacityB, heading, hueShift, taperDistance: taperDistance);
             }
         }
 
         private unsafe void PaintComponent(SD.PointF a, SD.PointF b, float localRadius, float angle,
             float endRadius, float opacityA, float opacityB, BrushMaterial material, int component, float hueShift,
-            BrushRibbonSection? ribbonSection = null)
+            BrushRibbonSection? ribbonSection = null, float taperDistance = 0)
         {
             if (width <= 0 || height <= 0) return;
-            bool variableRadius = endRadius >= 0 && localRadius != endRadius;
+            bool variableRadius = taperDistance > 0 || (endRadius >= 0 && localRadius != endRadius);
             bool basePass = component == 0, layered = passes != null;
             bool flowPass = basePass && usesFlow && ribbonSection == null, outlinePass = basePass && usesOutline;
             bool airbrushPass = basePass && usesAirbrush;
@@ -578,9 +596,41 @@ namespace PaintClone
 
             var region = new SD.Rectangle(x0, y0, x1 - x0, y1 - y0);
             bool changed = false;
-            deferredSelection?.Capture(region);
-            var data = bitmap.LockBits(region, Imaging.ImageLockMode.ReadWrite, Imaging.PixelFormat.Format32bppArgb);
             float dx = b.X - a.X, dy = b.Y - a.Y, len = dx * dx + dy * dy;
+            // A sparse pointer segment or shift-click can span the whole canvas.
+            // Bound each row by the infinite strip containing the swept capsule;
+            // the original projection and coverage math below still decide every pixel.
+            bool trim = MathF.Abs(dy) > 4 * reach && MathF.Abs(dx) > 4 * reach && float.IsFinite(len);
+            double slope = trim ? (double)dx / dy : 0;
+            // Allow for float projection error, including far-off-canvas endpoints.
+            double padding = 1 + 1e-6 * (Math.Abs(dx) + Math.Abs(dy));
+            double halfSpan = trim ? (reach + padding) * (1 + Math.Abs(slope)) : 0;
+            (int Left, int Right) RowSpan(int y)
+            {
+                double center = a.X + (y + .5 - a.Y) * slope;
+                return ((int)Math.Clamp(Math.Floor(center - halfSpan), x0, x1),
+                    (int)Math.Clamp(Math.Ceiling(center + halfSpan), x0, x1));
+            }
+
+            if (deferredSelection != null)
+            {
+                if (!trim) deferredSelection.Capture(region);
+                else
+                {
+                    // The strip is linear. Its extrema in each tile band lie on
+                    // the first or last row, even when the line runs backwards.
+                    for (int top = y0; top < y1;)
+                    {
+                        int bottom = Math.Min(y1, top - top % SelectedStroke.TileSize + SelectedStroke.TileSize);
+                        var first = RowSpan(top);
+                        var lastRow = RowSpan(bottom - 1);
+                        deferredSelection.Capture(SD.Rectangle.FromLTRB(Math.Min(first.Left, lastRow.Left), top,
+                            Math.Max(first.Right, lastRow.Right), bottom));
+                        top = bottom;
+                    }
+                }
+            }
+            var data = bitmap.LockBits(region, Imaging.ImageLockMode.ReadWrite, Imaging.PixelFormat.Format32bppArgb);
             try
             {
                 // The source is read before this dab writes anything. Only the base
@@ -597,7 +647,8 @@ namespace PaintClone
                     Tile tile = null;
                     int previousTile = -1;
                     float py = y + 0.5f - a.Y;
-                    for (int x = x0; x < x1; x++)
+                    var (left, right) = trim ? RowSpan(y) : (x0, x1);
+                    for (int x = left; x < right; x++)
                     {
                         float px = x + 0.5f - a.X;
                         float t = len == 0 ? 1 : Math.Clamp((px * dx + py * dy) / len, 0, 1);
@@ -607,6 +658,7 @@ namespace PaintClone
                         if (variableRadius)
                         {
                             float pixelRadius = localRadius + (endRadius - localRadius) * t;
+                            if (taperDistance > 0) pixelRadius = TaperedRadius(pixelRadius, traveled + taperDistance * t);
                             pixelReach = Math.Max(.25f, pixelRadius) + (aa ? .5f : 0);
                             if (d >= pixelReach * pixelReach) continue;
                             pixelFade = Math.Max(1f, (1 - hardness) * pixelRadius + .5f);

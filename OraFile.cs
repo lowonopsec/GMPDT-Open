@@ -21,6 +21,20 @@ namespace PaintClone
         internal const string PrintProfileEntry = "gmpdt/color/print-output.icc";
         static readonly XNamespace EditorNamespace = "urn:paintclone:openraster";
         static readonly string[] Ops = { "svg:src-over", "svg:multiply", "svg:plus", "svg:color-burn", "svg:color-dodge", "svg:overlay", "svg:difference", "svg:src-over", "svg:lighten", "svg:darken", "svg:screen", "svg:src-over", "svg:src-over", "svg:src-over" };
+        // Literal attribute whitespace is normalized to spaces by an XML reader.
+        // Verify before publishing the staged file: escaped punctuation alone
+        // doesn't protect a saved project from invalid characters in pasted text.
+        private static string EscapeAttribute(string value)
+        {
+            value ??= string.Empty;
+            try { XmlConvert.VerifyXmlChars(value); }
+            catch (XmlException error)
+            {
+                throw new InvalidDataException("A layer, folder or print profile name contains an invalid XML character. Rename it before saving.", error);
+            }
+            return SecurityElement.Escape(value).Replace("\t", "&#x9;").Replace("\r", "&#xD;").Replace("\n", "&#xA;");
+        }
+
         static void Put(ZipArchive z, string name, Bitmap b)
         {
             using (var ms = new MemoryStream()) { b.Save(ms, ImageFormat.Png); ms.Position = 0; var e = z.CreateEntry(name); using (var s = e.Open()) ms.CopyTo(s); }
@@ -68,7 +82,7 @@ namespace PaintClone
                 sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><image xmlns:pc=\"" + EditorNamespace + "\" version=\"" + oraVersion + "\" w=\"" + d.W + "\" h=\"" + d.H + "\"");
                 if (d.PrintProfile is { } profile)
                 {
-                    sb.Append(" pc:print-profile-name=\"" + SecurityElement.Escape(profile.Name) + "\"");
+                    sb.Append(" pc:print-profile-name=\"" + EscapeAttribute(profile.Name) + "\"");
                     if (changedLayers == null)
                     {
                         using var profileStream = z.CreateEntry(PrintProfileEntry).Open();
@@ -109,7 +123,7 @@ namespace PaintClone
                     }
                     // Outside GMPDT, hide companion coverage projections instead of displaying
                     // white paint over the artwork. The merged preview retains the effect.
-                    sb.Append("<layer name=\"" + SecurityElement.Escape(l.Name) + "\" src=\"" + src + "\" x=\"0\" y=\"0\" visibility=\"" + (l.Visible && !l.Settings.Draft && !l.HasClippedCoverage ? "visible" : "hidden") +
+                    sb.Append("<layer name=\"" + EscapeAttribute(l.Name) + "\" src=\"" + src + "\" x=\"0\" y=\"0\" visibility=\"" + (l.Visible && !l.Settings.Draft && !l.HasClippedCoverage ? "visible" : "hidden") +
                         "\" opacity=\"" + l.Opacity.ToString(CultureInfo.InvariantCulture) + "\" composite-op=\"" + ((int)l.Blend < Ops.Length ? Ops[(int)l.Blend] : "svg:src-over") + "\"");
                     if (l.Blend is BlendMode.Negation or BlendMode.Xor || l.Blend >= BlendMode.Reflect) sb.Append(" pc:blend=\"" + l.Blend + "\"");
                     if (l.Settings != new LayerSettings())
@@ -188,7 +202,7 @@ namespace PaintClone
                 }
                 else xml.Append("<stack isolation=\"auto\"");
                 xml.Append(" name=\"")
-                    .Append(SecurityElement.Escape(string.IsNullOrWhiteSpace(group.Name) ? "Layer Folder" : group.Name))
+                    .Append(EscapeAttribute(string.IsNullOrWhiteSpace(group.Name) ? "Layer Folder" : group.Name))
                     .Append("\">");
                 open.Add(group);
             }

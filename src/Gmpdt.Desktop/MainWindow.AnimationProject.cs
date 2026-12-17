@@ -332,6 +332,18 @@ public sealed partial class MainWindow
 
     internal enum AnimationDestination { Project, Gif, Apng }
 
+    // File pickers can return a typed suffix even when it differs from the filter.
+    // Never offer to replace an editable project with flattened animation bytes.
+    private static string AnimationOutputPath(string path, string extension, string alternative = null)
+    {
+        string suffix = Path.GetExtension(path);
+        if (string.IsNullOrEmpty(suffix)) return path + extension;
+        if (suffix.Equals(extension, StringComparison.OrdinalIgnoreCase) ||
+            suffix.Equals(alternative, StringComparison.OrdinalIgnoreCase)) return path;
+        string choices = alternative == null ? extension : $"{extension} or {alternative}";
+        throw new ArgumentException($"Choose a filename ending in {choices}. No file was written.");
+    }
+
     internal async Task<bool> WritePickedAnimationAsync(Window dialogOwner, AnimationTimeline timeline,
         long projectGeneration, string path, AnimationDestination destination)
     {
@@ -349,7 +361,7 @@ public sealed partial class MainWindow
 
         try
         {
-            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += extension;
+            path = AnimationOutputPath(path, extension, destination == AnimationDestination.Apng ? ".apng" : null);
             bool overwrite = File.Exists(path);
             if (overwrite && !await Dialogs.Confirm(dialogOwner, $"Replace existing {kind}?",
                 $"Replace {Path.GetFileName(path)}?")) return false;

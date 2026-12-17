@@ -61,7 +61,7 @@ public sealed class DocumentViewSurfaceCopyTests
         Assert.Equal(new[] { 0x10100000, 0x40000040, 0, pixels[24] }, ReadRows(overview, 2, 2));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void OverviewRequiresVisibleSourceAreaAndPhysicalMinification()
     {
         var image = new Rect(-600, -600, 2400, 2400);
@@ -267,7 +267,164 @@ public sealed class DocumentViewSurfaceCopyTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
+    public void ZoomingOutFromActualSizeKeepsTheLargeCanvasTransferBounded()
+    {
+        // Dimensions only: testing the production crop calculation needs no 12k bitmap.
+        using var document = new Document(12000, 12000);
+        var view = new DocumentView { Document = document };
+        view.Measure(new Size(1920, 1080));
+        view.Arrange(new Rect(0, 0, 1920, 1080));
+        var anchor = new Point(960, 540);
+        view.RestoreViewport((1, -5040, -5460));
+        view.ZoomAt(anchor, 1 / 1.2);
+        Assert.True(view.TryGetSurfaceBounds(view.ImageRect, out var window));
+        Assert.True(window.Contains(new SD.Rectangle(4848, 5352, 2304, 1296)));
+        Assert.Equal(new SD.Size(2566, 1558), window.Size);
+        Assert.Equal(new SD.PointF(6000, 6000), view.ToImageUnclamped(anchor));
+
+        // The full-resolution overview cache has its own unmodified source grid.
+        view.ZoomAt(anchor, .125 / view.Zoom);
+        Assert.True(view.TryGetSurfaceBounds(view.ImageRect, out var full));
+        Assert.Equal(new SD.Rectangle(0, 0, 12000, 12000), full);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(.5)]
+    [InlineData(.75)]
+    [InlineData(.3125)]
+    public void MinifiedCropMatchesFullSurfaceAcrossEdgesAndZoomReentry(double zoom)
+    {
+        // Same source pixels, once inside a 9k-wide cropped document and once
+        // on a smaller full surface. Exercise the real Skia filtering path.
+        using var wide = new Document(9000, 512, white: false);
+        using var small = new Document(1024, 512, white: false);
+        const int offset = 4096;
+        var strip = new int[1024 * 512];
+        for (int i = 0; i < strip.Length; i++)
+            strip[i] = unchecked((int)(0x70000000u | (uint)(i * 7919) & 0x00ffffffu));
+        Px.Set(small.Active.Bmp, strip);
+        var all = new int[9000 * 512];
+        for (int y = 0; y < 512; y++)
+            Array.Copy(strip, y * 1024, all, y * 9000 + offset, 1024);
+        Px.Set(wide.Active.Bmp, all);
+
+        var view = new DocumentView { Document = small };
+        // Keep the default interpolated renderer at 50%. At nonintegral inverse
+        // scales use nearest for an exact pixel oracle: Skia's filtered rounding
+        // depends on source origin even between two uncropped full images.
+        if (zoom != .5) RenderOptions.SetBitmapInterpolationMode(view, BitmapInterpolationMode.None);
+        var window = new Window { Width = 220, Height = 120, Content = view };
+        const double panX = -48.03125, panY = -16.03125; // Avoid nearest-neighbor boundary ties.
+        view.RestoreViewport((zoom, panX, panY));
+        window.Show();
+        try
+        {
+            using var expected = Capture(window);
+            view.Document = wide;
+            view.RestoreViewport((zoom, panX - offset * zoom, panY));
+            using var actual = Capture(window);
+            Assert.Equal(expected.Pixels, actual.Pixels);
+            var surface = typeof(DocumentView).GetField("surface",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var cropped = Assert.IsType<WriteableBitmap>(surface!.GetValue(view));
+            Assert.InRange(cropped.PixelSize.Width, 220, 1024);
+            var center = new Point(110, 60);
+            view.SetActualSize(center);
+            using (Capture(window)) { }
+            view.ZoomAt(center, zoom);
+            using var reentered = Capture(window);
+            Assert.Same(cropped, surface.GetValue(view));
+            Assert.Equal(expected.Pixels, reentered.Pixels);
+        }
+        finally
+        {
+            view.DisposeSurface();
+            window.Close();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SoloShowsCoverageInkWithoutChangingItsRoleOrTheComposite(bool stencil)
+    {
+        using var doc = new Document(128, 64, white: true);
+        doc.AddLayer(commit: false);
+        var role = stencil ? ClippedCoverage.Stencil : ClippedCoverage.Mask;
+        var layer = doc.Active;
+        layer.Settings = layer.Settings with { Clipped = true, ClippedCoverage = role };
+        layer.Ink = CompactInkRaster.FromProjection(layer.Bmp, 8, 0xFFFFFF);
+        layer.Bmp.SetPixel(65, 34, SD.Color.White);
+        doc.Touch();
+        doc.Commit("Coverage", pixels: false);
+        var before = Px.Get(doc.Composite());
+        int history = doc.HI;
+
+        using var solo = DocumentView.CreateSoloLayerPreview(doc);
+        Assert.Equal(SD.Color.White.ToArgb(), solo.GetPixel(65, 34).ToArgb());
+        Assert.Equal(0, solo.GetPixel(64, 34).A);
+        using var cropped = DocumentView.CreateSoloLayerPreview(doc, new SD.Rectangle(64, 32, 8, 8));
+        Assert.Equal(new SD.Size(8, 8), cropped.Size);
+        Assert.Equal(SD.Color.White.ToArgb(), cropped.GetPixel(1, 2).ToArgb());
+        Assert.Equal(role, layer.Settings.ClippedCoverage);
+        Assert.True(layer.IsClipped);
+        Assert.Equal(history, doc.HI);
+        doc.InvalidateComposite();
+        Assert.Equal(before, Px.Get(doc.Composite()));
+    }
+
+    [AvaloniaFact]
+    public void SoloCanvasUsesTheCorrectCroppedOriginAndPaintsAfterPanning()
+    {
+        using var doc = new Document(9000, 256, white: true);
+        doc.Active.Bmp.SetPixel(4080, 52, SD.Color.Red);
+        doc.Active.Bmp.SetPixel(7080, 52, SD.Color.Blue);
+        var view = new DocumentView { Document = doc, ShowOnlyActiveLayer = _ => true };
+        RenderOptions.SetBitmapInterpolationMode(view, BitmapInterpolationMode.None);
+        var window = new Window { Width = 220, Height = 200, Content = view };
+        view.RestoreViewport((1, -4000, -12));
+        window.Show();
+        try
+        {
+            using (var first = Capture(window)) Assert.Equal(SKColors.Red, first.GetPixel(80, 40));
+            view.RestoreViewport((1, -7000, -12));
+            using (var next = Capture(window)) Assert.Equal(SKColors.Blue, next.GetPixel(80, 40));
+            doc.Active.Bmp.SetPixel(7080, 52, SD.Color.Green);
+            doc.Touch(new SD.Rectangle(7080, 52, 1, 1));
+            view.RefreshFromDocument();
+            using var edited = Capture(window);
+            Assert.Equal(SKColors.Green, edited.GetPixel(80, 40));
+        }
+        finally
+        {
+            view.DisposeSurface();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void SoloCropAlignsRasterMaskAndFallsBackForLayerEffects()
+    {
+        using var doc = new Document(180, 140, white: true);
+        var active = doc.Active;
+        active.Opacity = .7f;
+        active.RasterMask = Enumerable.Range(0, doc.W * doc.H).Select(i => (byte)i).ToArray();
+        var area = new SD.Rectangle(73, 49, 39, 41);
+        using var full = DocumentView.CreateSoloLayerPreview(doc);
+        using var expected = Px.CloneRegion(full, area);
+        using var crop = DocumentView.CreateSoloLayerPreview(doc, area);
+        Assert.Equal(area.Size, crop.Size);
+        Assert.Equal(Px.Get(expected), Px.Get(crop));
+
+        active.Settings = active.Settings with { LayerEffect = new LiveAdjustment("Invert Colors", Array.Empty<double>()) };
+        using var effect = DocumentView.CreateSoloLayerPreview(doc, area);
+        Assert.Equal(active.Bmp.Size, effect.Size);
+        using var reference = DocumentView.CreateSoloLayerPreview(doc);
+        Assert.Equal(Px.Get(reference), Px.Get(effect));
+    }
+
+    [AvaloniaFact]
     public void SampledThumbnailKeepsOpaqueColorsAndDoesNotBlendHiddenRgbIntoAlpha()
     {
         using var source = Px.Make(8, 4);

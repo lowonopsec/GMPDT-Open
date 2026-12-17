@@ -171,6 +171,42 @@ public sealed class NativeProjectFileTests
         Assert.Equal(Color.Red.ToArgb(), converted.Active.Bmp.GetPixel(1, 1).ToArgb());
     }
 
+    [Theory]
+    [InlineData(".gmpdt")]
+    [InlineData(".ora")]
+    public void LayerNamesRoundTripWhitespaceAndLiteralXmlCharacters(string extension)
+    {
+        using var scratch = new Scratch();
+        using var doc = new Document(8, 8, true);
+        const string name = "Ink & highlights\t<1>\r\n翼 🌙";
+        doc.Active.Name = name;
+        doc.Commit("Rename", pixels: false);
+        string path = scratch.File("named" + extension);
+        DocumentIo.Save(doc, path);
+        using var saved = DocumentIo.Open(path);
+        Assert.Equal(name, saved.Active.Name);
+    }
+
+    [Theory]
+    [InlineData(".gmpdt")]
+    [InlineData(".ora")]
+    public void UnwritableLayerNameCannotReplaceLastReadableProject(string extension)
+    {
+        using var scratch = new Scratch();
+        using var doc = new Document(8, 8, true);
+        string path = scratch.File("work" + extension);
+        Paint(doc, Color.Red, "Red");
+        DocumentIo.Save(doc, path);
+        var previous = File.ReadAllBytes(path);
+        doc.Active.Name = "Pasted\u000btext";
+        doc.Commit("Rename", pixels: false);
+        Assert.Throws<InvalidDataException>(() => DocumentIo.Save(doc, path));
+        Assert.True(doc.Dirty);
+        Assert.Equal(previous, File.ReadAllBytes(path));
+        using var saved = DocumentIo.Open(path);
+        Assert.Equal(Color.Red.ToArgb(), saved.Active.Bmp.GetPixel(1, 1).ToArgb());
+    }
+
     static void Paint(Document doc, Color color, string label)
     {
         doc.Active.Bmp.SetPixel(1, 1, color);

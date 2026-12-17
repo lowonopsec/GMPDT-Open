@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -235,14 +237,39 @@ namespace PaintClone
         private void SyncHistory()
         {
             var history = this.FindControl<ListBox>("HistoryList");
-            var names = doc?.Hist.Select(snapshot => snapshot.Name).ToArray() ?? Array.Empty<string>();
+            bool previous = syncing;
             syncing = true;
-            if (history.ItemsSource is not string[] previous || !previous.SequenceEqual(names))
-                history.ItemsSource = names;
-            history.SelectedIndex = doc?.HI ?? -1;
-            this.FindControl<Button>("UndoAction").IsEnabled = doc?.HI > 0;
-            this.FindControl<Button>("RedoAction").IsEnabled = doc != null && doc.HI + 1 < names.Length;
-            syncing = false;
+            try
+            {
+                if (history.ItemsSource is not ObservableCollection<string> names || !RefreshHistoryNames(names, doc?.Hist))
+                    history.ItemsSource = new ObservableCollection<string>(doc?.Hist.Select(snapshot => snapshot.Name) ?? Array.Empty<string>());
+                history.SelectedIndex = doc?.HI ?? -1;
+                this.FindControl<Button>("UndoAction").IsEnabled = doc?.HI > 0;
+                this.FindControl<Button>("RedoAction").IsEnabled = doc != null && doc.HI + 1 < doc.Hist.Count;
+            }
+            finally { syncing = previous; }
+        }
+
+        // A stroke normally appends one label, dropping the oldest at the history
+        // limit. Keep the realized rows instead of rebinding the list on each edit.
+        // Switching documents or branching after undo can replace an arbitrary range.
+        private static bool RefreshHistoryNames(ObservableCollection<string> names, List<Snapshot> snapshots)
+        {
+            if (snapshots == null || snapshots.Count == 0) return names.Count == 0;
+            int count = snapshots.Count;
+            if (names.Count != count && names.Count != count - 1) return false;
+            int i = 0;
+            while (i < names.Count && names[i] == snapshots[i].Name) i++;
+            if (i == count) return true;
+            if (i != names.Count)
+            {
+                if (names.Count != count) return false;
+                for (int j = 1; j < count; j++)
+                    if (names[j] != snapshots[j - 1].Name) return false;
+                names.RemoveAt(0);
+            }
+            names.Add(snapshots[^1].Name);
+            return true;
         }
 
         private void OnHistorySelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -254,10 +281,78 @@ namespace PaintClone
             }
         }
 
-        private sealed record LayerRow(string Name, string Properties, IImage Eye, bool Visible, string EyeName, Bitmap Preview,
-            IBrush ColorLabel, bool HasColorLabel, string ColorLabelText, long Identity)
+        private sealed class LayerRow(long identity, IImage eye) : INotifyPropertyChanged
         {
+            private LayerSettings settings;
+            private string layerName;
+            private float opacity;
+            private BlendMode blend;
+            private bool? mask;
+            private int? inkDepth;
+            public long Identity { get; } = identity;
+            public IImage Eye { get; } = eye;
+            public string Name { get; private set; }
+            public string Properties { get; private set; }
+            public bool Visible { get; private set; }
+            public string EyeName { get; private set; }
+            public Bitmap Preview { get; private set; }
+            public IBrush ColorLabel { get; private set; }
+            public bool HasColorLabel => ColorLabel != null;
+            public string ColorLabelText { get; private set; }
             public double EyeOpacity => Visible ? 1 : 0.35;
+            public event PropertyChangedEventHandler PropertyChanged;
+
+            // Do not hold the Layer itself: undo recreates it with the same identity.
+            internal void Refresh(Layer layer, Bitmap preview)
+            {
+                if (!ReferenceEquals(Preview, preview))
+                {
+                    Preview = preview;
+                    Notify(nameof(Preview));
+                }
+                if (Visible != layer.Visible)
+                {
+                    Visible = layer.Visible;
+                    Notify(nameof(Visible));
+                    Notify(nameof(EyeOpacity));
+                }
+
+                // LayerSettings is immutable. Avoid rebuilding folder paths, labels
+                // and percentages for every other layer on each brush stroke.
+                bool settingsChanged = !ReferenceEquals(settings, layer.Settings);
+                if (settingsChanged || layerName != layer.Name)
+                {
+                    layerName = layer.Name;
+                    Name = LayerCaption(layer);
+                    EyeName = $"Visibility of {layerName}";
+                    Notify(nameof(Name));
+                    Notify(nameof(EyeName));
+                }
+                if (settingsChanged && settings?.ColorLabel != layer.Settings.ColorLabel)
+                {
+                    ColorLabel = LayerColorLabelBrush(layer.Settings.ColorLabel);
+                    ColorLabelText = HasColorLabel ? layer.Settings.ColorLabel + " layer label" : null;
+                    Notify(nameof(ColorLabel));
+                    Notify(nameof(HasColorLabel));
+                    Notify(nameof(ColorLabelText));
+                }
+                bool? nextMask = layer.RasterMask == null ? null : layer.RasterMaskEnabled;
+                if (!settingsChanged && opacity == layer.Opacity && blend == layer.Blend &&
+                    mask == nextMask && inkDepth == layer.Ink?.Depth) return;
+                settings = layer.Settings;
+                opacity = layer.Opacity;
+                blend = layer.Blend;
+                mask = nextMask;
+                inkDepth = layer.Ink?.Depth;
+                string mode = layer.HasClippedCoverage ? $"Clipped {settings.ClippedCoverage}" : blend.ToString();
+                Properties = $"{mode} · {opacity:P0}" +
+                    (mask == null ? "" : mask.Value ? " · Mask" : " · Mask off") +
+                    (settings.Draft ? " · Draft" : "") +
+                    (inkDepth != null ? $" · {inkDepth}-bit ink" : "");
+                Notify(nameof(Properties));
+            }
+
+            private void Notify(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
         }
 
         private static string LayerCaption(Layer layer)
@@ -270,18 +365,20 @@ namespace PaintClone
 
         private LayerRow CreateLayerRow(Layer layer)
         {
-            var label = LayerColorLabelBrush(layer.Settings.ColorLabel);
-            var thumbnail = layer.Ink is { } ink
-                ? inkThumbnails.GetValue(ink, _ => CreateLayerThumbnail(layer.Bmp))
-                : layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail);
-            string mode = layer.HasClippedCoverage ? $"Clipped {layer.Settings.ClippedCoverage}" : layer.Blend.ToString();
-            return new LayerRow(LayerCaption(layer), $"{mode} · {layer.Opacity:P0}" +
-                (layer.RasterMask == null ? "" : layer.RasterMaskEnabled ? " · Mask" : " · Mask off") +
-                (layer.Settings.Draft ? " · Draft" : "") +
-                (layer.Ink != null ? $" · {layer.Ink.Depth}-bit ink" : ""),
-                workspaceIcons["Visible"], layer.Visible, $"Visibility of {layer.Name}", thumbnail,
-                label, label != null, label != null ? layer.Settings.ColorLabel + " layer label" : null, layer.EditIdentity);
+            var row = new LayerRow(layer.EditIdentity, workspaceIcons["Visible"]);
+            row.Refresh(layer, LayerThumbnail(layer));
+            return row;
         }
+
+        private Bitmap LayerThumbnail(Layer layer)
+        {
+            if (layer.Ink is not { } ink)
+                return layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail);
+            return inkThumbnails.TryGetValue(ink, out var preview) ? preview : CreateInkThumbnail(ink, layer);
+        }
+
+        private Bitmap CreateInkThumbnail(CompactInkRaster ink, Layer layer) =>
+            inkThumbnails.GetValue(ink, _ => CreateLayerThumbnail(layer.Bmp));
 
         internal static Bitmap CreateLayerThumbnail(SD.Bitmap source) => CreateThumbnail(source, 47, 47, fitBoundsToImage: true);
 
@@ -394,7 +491,8 @@ namespace PaintClone
         {
             string input = ((TextBox)sender).Text?.Trim().TrimStart('#') ?? "";
             if (input.Length == 6 && int.TryParse(input, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int rgb))
-                primary = SColor.FromArgb(unchecked((int)0xFF000000) | rgb);
+                // The field edits RGB only; retain alpha from Color Studio.
+                primary = SColor.FromArgb((primary.A << 24) | rgb);
             UpdateSwatches();
         }
     }

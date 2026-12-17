@@ -358,6 +358,9 @@ public class StudioMotionParityTests : IDisposable
             color = "#3366FF",
         });
         var document = window.FindControl<DocumentView>("View")!.Document;
+        string wrong = TempFile("motion.gmpdt");
+        await Assert.ThrowsAsync<ArgumentException>(() => window.ExportPickedTimelapseAsync(document, 10, false, wrong));
+        Assert.False(File.Exists(wrong));
         string path = TempFile("motion.gif"), stem = Path.ChangeExtension(path, null);
         byte[] previous = "previous GIF"u8.ToArray();
         File.WriteAllBytes(path, previous);

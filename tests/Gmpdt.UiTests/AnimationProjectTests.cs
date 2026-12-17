@@ -170,6 +170,45 @@ public sealed class AnimationProjectTests : IDisposable
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData("Project", ".gif", "Save animation project", ".GMPANIM")]
+    [InlineData("Gif", ".gmpanim", "Export GIF", ".GIF")]
+    [InlineData("Apng", ".gmpdt", "Export APNG", ".APNG")]
+    public async System.Threading.Tasks.Task TimelineRejectsMismatchedExtensionBeforeOfferingReplacement(
+        string type, string wrongExtension, string errorTitle, string validExtension)
+    {
+        var destination = Enum.Parse<MainWindow.AnimationDestination>(type);
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            using var bitmap = Px.Make(8, 8);
+            var timeline = window.AnimationFrames;
+            timeline.Add(bitmap, 130);
+            timeline.Add(bitmap, 250);
+            string path = FilePath("art" + wrongExtension);
+            byte[] previous = "original contents"u8.ToArray();
+            File.WriteAllBytes(path, previous);
+            var writing = window.WritePickedAnimationAsync(window, timeline, timeline.ProjectGeneration, path, destination);
+            var prompt = Assert.Single(window.OwnedWindows);
+            Assert.Equal(errorTitle, prompt.Title);
+            Click(prompt, "OK");
+            Assert.False(await writing);
+            Assert.True(timeline.IsModified);
+            Assert.Equal(previous, File.ReadAllBytes(path));
+
+            string valid = FilePath("art" + validExtension);
+            Assert.True(await window.WritePickedAnimationAsync(window, timeline, timeline.ProjectGeneration, valid, destination));
+            Assert.True(File.Exists(valid));
+        }
+        finally
+        {
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            window.AnimationFrames.MarkSaved();
+            window.Close();
+        }
+    }
+
     [AvaloniaFact]
     public async System.Threading.Tasks.Task SavingAfterDeletingLastFrameDoesNotConfirmClose()
     {
