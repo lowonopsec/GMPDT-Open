@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.VisualTree;
 
 namespace PaintClone
 {
@@ -246,6 +248,7 @@ namespace PaintClone
             Effect renderedEffect = null;
             CancellationTokenSource activePreview = null, debounce = null;
             bool proxyEnabled = captureEffect == null && EffectDragPreviewPolicy.CanUse(effect);
+            var heldParameterThumbs = proxyEnabled ? new HashSet<Thumb>() : null;
             bool proxyRunning = false, proxyShowing = false, proxyFailed = false;
             int proxyVersion = -1;
             EffectDragPreviewBuffer proxySource = null;
@@ -254,6 +257,27 @@ namespace PaintClone
 
             bool StillValid() =>
                 EffectTargetIsCurrent(tab, document, layer, layerIndex, width, height, snapshot);
+
+            void UpdateApply() => apply.IsEnabled = !closed && rendered != null && renderedVersion == version &&
+                (heldParameterThumbs?.Count ?? 0) == 0 && StillValid();
+
+            if (heldParameterThumbs != null)
+            {
+                // Exact refinement and comparison still run during a quiet hold. A
+                // native parameter thumb gesture is only final once capture ends.
+                window.AddHandler(Thumb.DragStartedEvent, (_, args) =>
+                {
+                    if (args.Source is Thumb thumb && thumb.FindAncestorOfType<Slider>() is { } slider && slider != wipe &&
+                        heldParameterThumbs.Add(thumb))
+                        UpdateApply();
+                }, handledEventsToo: true);
+                // Avalonia raises DragCompleted both on release and on capture loss.
+                window.AddHandler(Thumb.DragCompletedEvent, (_, args) =>
+                {
+                    if (args.Source is Thumb thumb && heldParameterThumbs.Remove(thumb))
+                        UpdateApply();
+                }, handledEventsToo: true);
+            }
 
             void UpdateComparison()
             {
@@ -343,7 +367,7 @@ namespace PaintClone
                 proxyShowing = false;
                 ShowEffectPreviewFrame(document, layer, pixels, width, height);
                 UpdateComparison();
-                apply.IsEnabled = true;
+                UpdateApply();
             }
 
             async Task PreviewLatest()

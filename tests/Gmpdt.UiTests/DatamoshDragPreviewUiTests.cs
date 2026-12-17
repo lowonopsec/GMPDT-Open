@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -125,6 +126,102 @@ public sealed class DatamoshDragPreviewUiTests
             Assert.True(expected.SequenceEqual(Px.Get(document.Active.Bmp)), "Apply must not commit resized proxy pixels.");
             Assert.Equal(name, document.Hist[document.HI].Name);
             Assert.Equal(latest, editor.RepeatableEffectValues);
+        }
+        finally
+        {
+            foreach (var dialog in editor.OwnedWindows.ToArray()) dialog.Close();
+            Dispatcher.UIThread.RunJobs();
+            if (editor.IsVisible)
+            {
+                editor.ExecuteAutomation("close_tab", JsonSerializer.SerializeToElement(new { index = 0, discard = true }));
+                editor.Close();
+            }
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Settled_Exact_Preview_Waits_For_Thumb_Release_Or_Capture_Loss_Before_Apply(bool loseCapture)
+    {
+        var editor = new MainWindow();
+        editor.Show();
+        Dispatcher.UIThread.RunJobs();
+        using (editor.CaptureRenderedFrame()) { }
+
+        try
+        {
+            var view = editor.FindControl<DocumentView>("View")!;
+            view.Fit();
+            var document = view.Document;
+            int[] original = CreateColorField(document.W, document.H);
+            Px.Set(document.Active.Bmp, original);
+            document.Touch();
+            document.Commit("Test source", preserveLayerAlpha: false);
+            document.MarkSaved();
+            int history = document.HI;
+
+            const string name = "Gaussian Blur";
+            var effect = Assert.Single(Fx.Effects, fx => fx.Name == name);
+            var menu = editor.FindControl<MenuItem>("EffectsMenu")!;
+            Assert.Single(Leaves(menu), item => Equals(item.Header, name))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            WaitFor(() => editor.OwnedWindows.Any(w => w.Title == name), "opening the blur dialog");
+            var dialog = Assert.Single(editor.OwnedWindows, window => window.Title == name);
+            using (dialog.CaptureRenderedFrame()) { }
+            var apply = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), item => Equals(item.Content, "Apply"));
+            var status = Assert.Single(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                item => AutomationProperties.GetAutomationId(item) == "EffectPreviewStatus");
+            WaitFor(() => status.Text == "Preview ready" && apply.IsEnabled, "the initial exact preview");
+            var initial = CanvasPreviewFingerprint(view);
+
+            var slider = Assert.Single(dialog.GetVisualDescendants().OfType<Slider>(), item => item.Name != "EffectComparisonWipe");
+            var track = Assert.Single(slider.GetVisualDescendants().OfType<Track>());
+            var thumb = track.Thumb!;
+            var at = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), dialog)!.Value;
+            var end = new Point(at.X + (track.Bounds.Width - thumb.Bounds.Width) * .27, at.Y);
+            IPointer pointer = null;
+            thumb.AddHandler(InputElement.PointerPressedEvent, (_, args) => pointer = args.Pointer, handledEventsToo: true);
+            var oldValue = slider.Value;
+            dialog.MouseDown(at, MouseButton.Left);
+            dialog.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            Assert.True(slider.Value > oldValue);
+            WaitFor(() => status.Text == "Preview ready" && CanvasPreviewFingerprint(view) != initial,
+                "updated exact pixels while the parameter thumb is still held");
+            Assert.Contains(thumb, Assert.IsAssignableFrom<Visual>(pointer?.Captured).GetSelfAndVisualAncestors());
+            Assert.False(apply.IsEnabled);
+            Assert.Equal(history, document.HI);
+            Assert.Equal(original, Px.Get(document.Active.Bmp));
+            var exact = CanvasPreviewFingerprint(view);
+
+            if (loseCapture) pointer.Capture(null);
+            else dialog.MouseUp(end, MouseButton.Left);
+            // The settled render is already exact. Releasing capture should not start
+            // another debounce or preview; Apply is ready on the same dispatcher turn.
+            Assert.True(apply.IsEnabled);
+            Assert.Equal(exact, CanvasPreviewFingerprint(view));
+            if (loseCapture) dialog.MouseUp(end, MouseButton.Left);
+
+            var wipe = Assert.Single(dialog.GetVisualDescendants().OfType<Slider>(), item => item.Name == "EffectComparisonWipe");
+            var wipeThumb = Assert.Single(wipe.GetVisualDescendants().OfType<Track>()).Thumb!;
+            var wipeAt = wipeThumb.TranslatePoint(new Point(wipeThumb.Bounds.Width / 2, wipeThumb.Bounds.Height / 2), dialog)!.Value;
+            dialog.MouseDown(wipeAt, MouseButton.Left);
+            Assert.True(apply.IsEnabled); // Comparing before/after isn't parameter editing.
+            dialog.MouseUp(wipeAt, MouseButton.Left);
+
+            var dragged = slider.Value;
+            Assert.True(slider.Focus());
+            dialog.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+            dialog.KeyReleaseQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+            Assert.True(slider.Value > dragged);
+            WaitFor(() => status.Text == "Preview ready" && apply.IsEnabled, "the exact preview after a keyboard adjustment");
+
+            var latest = Math.Round(slider.Value);
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitFor(() => document.HI == history + 1, "committing the fully settled exact pixels");
+            Assert.Equal(effect.Run((int[])original.Clone(), document.W, document.H, [latest]), Px.Get(document.Active.Bmp));
+            document.Undo();
+            Assert.Equal(original, Px.Get(document.Active.Bmp));
         }
         finally
         {
