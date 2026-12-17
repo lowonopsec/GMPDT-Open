@@ -119,7 +119,7 @@ current angle, or pass 0 to reset it.
 | `list_plugins` | — | List discovered PaintClone plugins, load or render errors, supported SDK version, and registered effect IDs. |
 | `list_effects` | — | List stable effect IDs, descriptions, live-layer support, parameter names, choices, ranges, and defaults. |
 | `apply_effect` | effect | Apply an effect to the active layer. Use the ID from list_effects. Provide named parameters or a complete ordered values array. Returns changed=false for a pixel-identical result. A changed result makes one history entry and updates Repeat Last Effect. |
-| `history` | action | Undo or redo one change on the active tab. |
+| `history` | action | Undo or redo one change on the active tab. Returns `index`, `changed` (whether history stepped), `canUndo` and `canRedo`. Pending layer opacity/blend changes and brush strokes are handled like the keyboard shortcut. Finish or cancel a pending gradient, shape or other canvas draft first. |
 | `save_as` | path | Save a local .ora or supported layered 8-bit RGB .psd, or export PNG, JPEG, BMP, GIF, TIFF, WebP, ICO, AVIF, JPEG XL, QOI, TGA, JPEG 2000, or DDS. Raster exports flatten multilayer documents. Existing files require overwrite=true. |
 | `update_text` | — | Edit the contents or position of an active text draft. |
 | `select_rectangle` | x, y, width, height | Replace the current selection with a rectangular selection. |

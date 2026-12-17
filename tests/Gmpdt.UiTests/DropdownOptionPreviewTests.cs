@@ -155,14 +155,14 @@ public sealed class DropdownOptionPreviewTests
             Assert.True(solarized.IsChecked);
             Assert.False(items[0].IsChecked);
             Assert.Equal("Solarized", editor.PaletteName);
-            Assert.False(items.Single(item => Equals(item.Header, "Imported palettes")).IsEnabled);
+            Assert.False(items.Single(item => Equals(item.Header, "Saved and imported palettes")).IsEnabled);
 
             Directory.CreateDirectory(store);
             string external = Path.Combine(store, "Probe.hex");
             File.WriteAllText(external, "#112233\n#AABBCC\n");
             Assert.True(editor.TryImportPaletteFile(external, append: false, out var error), error);
             var imported = Assert.IsType<MenuFlyout>(button.Flyout).ItemsSource.OfType<MenuItem>()
-                .Single(item => Equals(item.Header, "Imported palettes"));
+                .Single(item => Equals(item.Header, "Saved and imported palettes"));
             var preset = Assert.Single(imported.Items.OfType<MenuItem>());
             Assert.Equal("Probe", AutomationProperties.GetName(preset));
             Assert.True(preset.IsChecked);

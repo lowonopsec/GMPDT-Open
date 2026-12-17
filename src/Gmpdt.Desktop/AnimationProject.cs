@@ -365,11 +365,4 @@ public sealed partial class AnimationTimeline
         try { return work(Path.Combine(directory.FullName, "frame.ora")); }
         finally { directory.Delete(recursive: true); }
     }
-
-    private static string SiblingTemp(string path)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        string destination = Path.GetFullPath(path);
-        return Path.Combine(Path.GetDirectoryName(destination)!, ".gmpdt-" + Guid.NewGuid().ToString("N") + ".tmp");
-    }
 }

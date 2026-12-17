@@ -133,6 +133,78 @@ public class PaletteTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task SaveToLibraryPersistsAppendedNamedSwatchesWithoutChangingActiveColors()
+    {
+        string library = Path.Combine(root, "library");
+        string source = Path.Combine(root, "Face.json");
+        File.WriteAllText(source, """
+            {"name":"Face","colors":[{"name":"Lip light","hex":"#FFC1A780"},{"name":"Deep ink","hex":"#291E38"}]}
+            """);
+        PaletteSwatchInfo[] expected;
+        string id;
+        using (var session = new Session(library))
+        {
+            Assert.True(session.Window.TryImportPaletteFile(source, append: true, out string error), error);
+            Click(session.Button("Next palette page"));
+            Click(session.Swatches[0]);
+            expected = session.Window.PaletteSwatches.ToArray();
+            uint primary = session.Window.PrimaryArgb;
+            uint secondary = session.Window.SecondaryArgb;
+
+            await Save("Cancel");
+            Assert.Null(session.Window.PaletteId);
+            Assert.Single(Directory.GetFiles(library, "*.json"));
+            await Save("OK");
+            id = session.Window.PaletteId;
+            Assert.StartsWith("imported:", id);
+            Assert.Equal("Mio / Night", session.Window.PaletteName);
+            Assert.Equal(1, session.Window.PalettePage);
+            Assert.Equal(expected, session.Window.PaletteSwatches);
+            Assert.Equal(primary, session.Window.PrimaryArgb);
+            Assert.Equal(secondary, session.Window.SecondaryArgb);
+            Assert.True(session.Preset("Mio / Night").IsChecked);
+            Assert.Equal(2, Directory.GetFiles(library, "*.json").Length);
+            await Save("OK");
+            Assert.Equal(id, session.Window.PaletteId);
+            Assert.Equal(2, Directory.GetFiles(library, "*.json").Length);
+
+            async Task Save(string button)
+            {
+                session.Preset("Save to palette library…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                var dialog = Assert.Single(session.Window.OwnedWindows);
+                Assert.Equal("Save to palette library", dialog.Title);
+                dialog.GetVisualDescendants().OfType<TextBox>().Single().Text = "Mio / Night";
+                Click(dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, button)));
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.Empty(session.Window.OwnedWindows);
+            }
+        }
+
+        using var reopened = new Session(library);
+        reopened.Preset("Mio / Night").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal(id, reopened.Window.PaletteId);
+        Assert.Equal(expected, reopened.Window.PaletteSwatches);
+        Assert.Equal(new PaletteSwatchInfo("Lip light", "#FFC1A780", 0x80FFC1A7), reopened.Window.PaletteSwatches[^2]);
+        Assert.Equal(new PaletteSwatchInfo("Deep ink", "#291E38", 0xFF291E38), reopened.Window.PaletteSwatches[^1]);
+    }
+
+    [Fact]
+    public void LocalLibraryDoesNotSilentlyReusePaletteWithDifferentSwatchNames()
+    {
+        var store = new PaletteStore(Path.Combine(root, "library"));
+        var color = System.Drawing.Color.FromArgb(128, 64, 32, 16);
+        var first = store.RememberImported("Face", new[] { new Swatch(color, "Base") });
+        var second = store.RememberImported("Face", new[] { new Swatch(color, "Shadow") });
+
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal("Face (2)", second.Name);
+        Assert.Equal("Base", Assert.Single(store.LoadImported()[0].Colors).Name);
+        Assert.Equal("Shadow", Assert.Single(store.LoadImported()[1].Colors).Name);
+        Assert.Equal(second.Id, store.RememberImported("Face (2)", new[] { new Swatch(color, "Shadow") }).Id);
+    }
+
+    [AvaloniaFact]
     public void ShadePickerAndPaletteShareThePrimaryColor()
     {
         using var session = new Session(root);
@@ -164,7 +236,7 @@ public class PaletteTests : IDisposable
         Assert.Equal("Default", AutomationProperties.GetName(top[0]));
         Assert.Equal("Professional palettes", (string)top[1].Header);
         Assert.Equal("Full-size palettes", (string)top[2].Header);
-        Assert.Equal("Imported palettes", (string)top[3].Header);
+        Assert.Equal("Saved and imported palettes", (string)top[3].Header);
 
         Assert.Equal(ProfessionalPresets,
             top[1].Items.OfType<MenuItem>().Select(item => AutomationProperties.GetName(item)).ToArray());
@@ -172,7 +244,7 @@ public class PaletteTests : IDisposable
         var imported = top[3];
         Assert.False(imported.IsEnabled);
         var placeholder = Assert.Single(imported.Items.OfType<MenuItem>());
-        Assert.Equal("No imported palettes yet", (string)placeholder.Header);
+        Assert.Equal("No saved or imported palettes yet", (string)placeholder.Header);
         Assert.False(placeholder.IsEnabled);
 
         s.Preset("Solarized").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -244,7 +316,7 @@ public class PaletteTests : IDisposable
         // The imported palette is persisted in the injected folder, never the user's library.
         Assert.Single(Directory.GetFiles(root, "*.json"));
 
-        var imported = s.Menu.ItemsSource.OfType<MenuItem>().Single(item => (string)item.Header == "Imported palettes");
+        var imported = s.Menu.ItemsSource.OfType<MenuItem>().Single(item => (string)item.Header == "Saved and imported palettes");
         Assert.True(imported.IsEnabled);
         Assert.Contains(imported.Items.OfType<MenuItem>(),
             item => AutomationProperties.GetName(item) == "Autumn");

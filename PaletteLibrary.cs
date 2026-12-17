@@ -153,11 +153,13 @@ namespace PaintClone
         internal static string ImportedDirectory => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PaintClone", "Palettes");
 
-        internal static List<PalettePreset> LoadImported()
+        internal static List<PalettePreset> LoadImported() => LoadImported(ImportedDirectory);
+
+        internal static List<PalettePreset> LoadImported(string directory)
         {
             var palettes = new List<PalettePreset>();
-            if (!Directory.Exists(ImportedDirectory)) return palettes;
-            foreach (string path in Directory.EnumerateFiles(ImportedDirectory, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            if (!Directory.Exists(directory)) return palettes;
+            foreach (string path in Directory.EnumerateFiles(directory, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
             {
                 try
                 {
@@ -174,14 +176,18 @@ namespace PaintClone
             return palettes.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
-        internal static PalettePreset RememberImported(string name, Swatch[] colors)
+        internal static PalettePreset RememberImported(string name, Swatch[] colors) =>
+            RememberImported(ImportedDirectory, name, colors);
+
+        internal static PalettePreset RememberImported(string directory, string name, Swatch[] colors)
         {
             if (colors.Length == 0) throw new InvalidOperationException("A palette must contain at least one color.");
-            var imported = LoadImported();
+            if (string.IsNullOrWhiteSpace(name)) name = "Palette";
+            var imported = LoadImported(directory);
             foreach (PalettePreset existing in imported)
             {
                 if (existing.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
-                    && existing.Colors.Select(c => c.Color.ToArgb()).SequenceEqual(colors.Select(c => c.Color.ToArgb())))
+                    && existing.Colors.Select(SwatchIdentity).SequenceEqual(colors.Select(SwatchIdentity)))
                     return existing;
             }
 
@@ -190,14 +196,17 @@ namespace PaintClone
             while (imported.Any(p => p.Name.Equals(uniqueName, StringComparison.OrdinalIgnoreCase)))
                 uniqueName = $"{name} ({suffix++})";
 
-            Directory.CreateDirectory(ImportedDirectory);
+            Directory.CreateDirectory(directory);
             string file = Guid.NewGuid().ToString("N") + ".json";
-            string path = Path.Combine(ImportedDirectory, file);
-            PaletteFiles.Save(path, uniqueName, colors, true);
+            string path = Path.Combine(directory, file);
+            PaletteFiles.Save(path, uniqueName, colors, overwrite: false);
             return new PalettePreset(
                 "imported:" + Path.GetFileNameWithoutExtension(file), uniqueName, colors,
                 "Imported palette", path, "Saved in the local GMPDT palette library.");
         }
+
+        private static (int Argb, string Label) SwatchIdentity(Swatch swatch) =>
+            (swatch.Color.ToArgb(), swatch.Name ?? "");
 
         private static Color[] MakeDefaultColors()
         {

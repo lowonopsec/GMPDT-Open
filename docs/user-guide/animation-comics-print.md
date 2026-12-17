@@ -50,6 +50,10 @@ The timeline is for frames you deliberately create and time. A *cel* is the artw
 2. Choose a built-in effect or an enabled effect plug-in. Under **Animate**, pick a numeric parameter or **Effect strength (%)** to fade between the original and fully effected frames. Set the start and end values, frame count, and duration. Choose straight **Linear** interpolation or **Ease in and out**. Scrub the preview to check exactly what intermediate frames look like.
 3. Click **Add frames** to append the clip. The source artwork remains unchanged. Play or export the timeline as GIF or APNG as usual.
 4. Save a **.gmpanim** project to keep the source snapshot and both keyframes. Select any frame in an intact effect clip and click **Animate effect…** again to change the endpoints or timing and **Update frames**. Updates replace only the generated clip; unrelated frames are left in place.
+   If you've set different holds on individual frames, those durations are kept
+   by default when the frame count stays the same. Clear **Keep individual frame
+   durations** to apply one duration, or change the frame count to use the
+   displayed duration for the new frames.
 
 Moving, removing, painting into, replacing, or inserting a duplicate between individual effect frames turns that clip into ordinary frames. To preserve the editable keyframes, change them in the effect dialog instead. One parameter is animated at a time; other settings stay at their defaults. Plug-in clips keep their rendered frames when the plug-in is unavailable, but require the enabled plug-in to regenerate. Animation projects with editable effect clips require a build that supports the newer project version. GIF and APNG files contain rendered frames only.
 
@@ -104,7 +108,7 @@ The screenshot uses a small mountain-cover study to show the guides. Apply your 
 ### Change a panel after creating it
 
 1. In **Layers**, select the **Panel Borders** template layer or **Comic Panel Borders** division layer.
-2. Choose **Comics → Edit Comic Panel Borders…**. Select a panel, then change its **X**, **Y**, **Width**, or **Height**. X and Y start at the page's upper-left corner. The blue preview outline identifies the selected panel.
+2. Choose **Comics → Edit Comic Panel Borders…**. Click a frame in the preview to select it, or drag it to move it. The full border stays inside the page. Use the dropdown if frames overlap, and use **X**, **Y**, **Width**, or **Height** for exact adjustment. X and Y start at the page's upper-left corner. The blue preview outline identifies the selected panel.
 3. Use **Add panel** or **Remove panel** to change that layer’s layout. **All borders** changes the shared thickness. Keep the full border inside the page, then click **Apply**. The whole edit is one undo step; it doesn't move the drawing underneath.
 
 The geometry survives save/reopen in GMPDT's `.gmpcomic` and `.ora` files, which also contain an ordinary visible raster fallback. Keep your artwork on separate layers: painting directly on a border layer or rasterizing it removes the editable geometry. Older raster-only borders cannot be reconstructed automatically. These are rectangular outlines, not panel clipping masks.

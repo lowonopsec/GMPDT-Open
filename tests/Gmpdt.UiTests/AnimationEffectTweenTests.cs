@@ -177,6 +177,107 @@ public sealed class AnimationEffectTweenTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task UpdatingKeyframesPreservesIndividualHoldsAndCanResetThemExplicitly()
+    {
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            using var artwork = Artwork();
+            var timeline = window.AnimationFrames;
+            timeline.Add(artwork, 300);
+            var settings = new EffectTweenSettings("Invert Colors", 0, 100, EffectTweenEasing.Linear, 3, 90,
+                EffectTweenSettings.Strength);
+            using var staged = AnimationTimeline.RenderTween(EffectTweenSource.Capture(artwork), settings, default);
+            int first = timeline.CommitTween(staged, null);
+            timeline.SetDelay(first, 50);
+            timeline.SetDelay(first + 1, 140);
+            timeline.SetDelay(first + 2, 210);
+            int[] timing = [300, 50, 140, 210];
+            window.ShowAnimationTimeline();
+            var timelineWindow = Assert.Single(window.OwnedWindows);
+            var rows = Assert.Single(timelineWindow.GetLogicalDescendants().OfType<ListBox>());
+            rows.SelectedIndex = first + 1;
+
+            Click(timelineWindow, "Animate effect…");
+            await WaitFor(() => timelineWindow.OwnedWindows.Count() == 1);
+            var dialog = Assert.Single(timelineWindow.OwnedWindows);
+            var keep = FindHoldOption(dialog);
+            var duration = FindDuration(dialog);
+            var count = Assert.Single(dialog.GetLogicalDescendants().OfType<NumericUpDown>(),
+                control => AutomationProperties.GetName(control) == "Frames");
+            Assert.True(keep.IsChecked);
+            Assert.False(duration.IsEnabled);
+            count.Value = 4;
+            Assert.False(keep.IsEnabled);
+            Assert.True(duration.IsEnabled);
+            count.Value = 3;
+            Assert.True(keep.IsEnabled);
+            Assert.False(duration.IsEnabled);
+            var last = Assert.Single(dialog.GetLogicalDescendants().OfType<NumericUpDown>(),
+                control => AutomationProperties.GetName(control) == "Last keyframe");
+            last.Value = 60;
+            Click(dialog, "Update frames");
+            await WaitFor(() => timeline.EditableTweenAt(first)?.Segment.Settings.End == 60);
+            Assert.Equal(timing, Enumerable.Range(0, timeline.Count).Select(i => timeline[i].Delay));
+
+            int original = artwork.GetPixel(0, 0).ToArgb();
+            int inverted = (original & unchecked((int)0xff000000)) | (~original & 0xffffff);
+            Assert.Equal(original, timeline[first].Image.GetPixel(0, 0).ToArgb());
+            Assert.Equal(Px.Lerp(original, inverted, 153), timeline[first + 2].Image.GetPixel(0, 0).ToArgb());
+            Assert.Equal(300, timeline[0].Delay);
+
+            string project = FilePath("custom-holds.gmpanim"), apng = FilePath("custom-holds.png");
+            AnimationTimeline.SaveProject(project, timeline);
+            using var loaded = AnimationTimeline.LoadProject(project);
+            Assert.Equal(timing, Enumerable.Range(0, loaded.Count).Select(i => loaded[i].Delay));
+            Assert.Equal(60, loaded.EditableTweenAt(first)!.Value.Segment.Settings.End);
+            AnimationTimeline.ExportApng(apng, loaded);
+            using var output = new AnimationTimeline();
+            Assert.Equal(4, AnimationTimeline.ImportApng(apng, output));
+            Assert.Equal(timing, Enumerable.Range(0, output.Count).Select(i => output[i].Delay));
+            Assert.Equal(Px.Get(timeline[first + 2].Image), Px.Get(output[first + 2].Image));
+
+            Click(timelineWindow, "Animate effect…");
+            await WaitFor(() => timelineWindow.OwnedWindows.Count() == 1);
+            dialog = Assert.Single(timelineWindow.OwnedWindows);
+            FindHoldOption(dialog).IsChecked = false;
+            duration = FindDuration(dialog);
+            Assert.True(duration.IsEnabled);
+            duration.Value = 120;
+            Click(dialog, "Update frames");
+            await WaitFor(() => timeline[first].Delay == 120);
+            Assert.Equal(new[] { 300, 120, 120, 120 }, Enumerable.Range(0, timeline.Count).Select(i => timeline[i].Delay));
+            Assert.Equal(Px.Get(output[first + 2].Image), Px.Get(timeline[first + 2].Image));
+
+            for (int i = first; i < timeline.Count; i++) timeline.SetDelay(i, 175);
+            Click(timelineWindow, "Animate effect…");
+            await WaitFor(() => timelineWindow.OwnedWindows.Count() == 1);
+            dialog = Assert.Single(timelineWindow.OwnedWindows);
+            Assert.False(FindHoldOption(dialog).IsVisible);
+            Assert.Equal(175m, FindDuration(dialog).Value);
+            Click(dialog, "Cancel");
+            Assert.Equal(new[] { 300, 175, 175, 175 }, Enumerable.Range(0, timeline.Count).Select(i => timeline[i].Delay));
+
+            timeline.MarkSaved();
+        }
+        finally
+        {
+            window.AnimationFrames.MarkSaved();
+            window.CloseAnimationTimeline();
+            window.Close();
+        }
+    }
+
+    private static CheckBox FindHoldOption(Window dialog) =>
+        Assert.Single(dialog.GetLogicalDescendants().OfType<CheckBox>(),
+            control => Equals(control.Content, "Keep individual frame durations"));
+
+    private static NumericUpDown FindDuration(Window dialog) =>
+        Assert.Single(dialog.GetLogicalDescendants().OfType<NumericUpDown>(),
+            control => AutomationProperties.GetName(control) == "Frame duration (ms)");
+
     private static void Click(Window window, string caption) =>
         window.GetLogicalDescendants().OfType<Button>().Single(button => Equals(button.Content, caption))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -8,6 +8,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -74,6 +75,81 @@ public sealed class EditableComicPanelTests
             Assert.Equal(original.Panels, page.Active.Settings.ComicPanels.Panels);
             page.Redo();
             Assert.Equal(70, page.Active.Settings.ComicPanels.Panels[0].Y);
+        }
+        finally
+        {
+            window.FindControl<DocumentView>("View")?.Document?.MarkSaved();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PreviewClickSelectsInsetAndDraggingMovesOnlyBordersInOneUndoStep()
+    {
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var page = window.FindControl<DocumentView>("View")!.Document;
+            var outer = new ComicPanelBounds(30, 30, 420, 310);
+            var inset = new ComicPanelBounds(180, 120, 130, 110);
+            MainWindow.CommitComicDivision(page, new[]
+            {
+                new Rect(outer.X, outer.Y, outer.Width, outer.Height),
+                new Rect(inset.X, inset.Y, inset.Width, inset.Height),
+            }, 4);
+            int before = page.HI;
+            var original = page.Active.Settings.ComicPanels;
+            var originalArt = page.Layers[0].Bmp;
+            await Edit(apply: false);
+            Assert.Same(original, page.Active.Settings.ComicPanels);
+            Assert.Equal(before, page.HI);
+
+            await Edit(apply: true);
+            Assert.Equal(before + 1, page.HI);
+            Assert.Same(originalArt, page.Layers[0].Bmp);
+            Assert.Equal(new[] { outer, inset with { X = 2, Y = 2 } }, page.Active.Settings.ComicPanels.Panels);
+            Assert.Equal(255, page.Active.Bmp.GetPixel(65, 2).A);
+            Assert.Equal(0, page.Active.Bmp.GetPixel(245, 120).A);
+            page.Undo();
+            Assert.Equal(original.Panels, page.Active.Settings.ComicPanels.Panels);
+            Assert.Equal(255, page.Active.Bmp.GetPixel(245, 120).A);
+            page.Redo();
+            Assert.Equal(255, page.Active.Bmp.GetPixel(65, 2).A);
+
+            async Task Edit(bool apply)
+            {
+                var edit = window.EditComicPanelBordersAsync();
+                Dispatcher.UIThread.RunJobs();
+                var dialog = Assert.Single(window.OwnedWindows);
+                Realize(dialog);
+                var preview = ByName<ComicPanelEditorPreview>(dialog, "Panel border preview");
+                double scale = Math.Min((preview.Bounds.Width - 12) / page.W, (preview.Bounds.Height - 12) / page.H);
+                Assert.True(scale > 0);
+                double originX = (preview.Bounds.Width - page.W * scale) / 2;
+                double originY = (preview.Bounds.Height - page.H * scale) / 2;
+                Point At(double x, double y) => preview.TranslatePoint(new Point(originX + x * scale, originY + y * scale), dialog)!.Value;
+
+                var combo = ByName<ComboBox>(dialog, "Panel");
+                Assert.Equal(0, combo.SelectedIndex);
+                var start = At(245, 175);
+                dialog.MouseDown(start, MouseButton.Left);
+                dialog.MouseUp(start, MouseButton.Left);
+                Assert.Equal(1, combo.SelectedIndex);
+                Assert.Equal(inset, preview.PreviewLayout.Panels[1]);
+
+                var finish = At(1, 1);
+                dialog.MouseDown(start, MouseButton.Left);
+                dialog.MouseMove(finish, RawInputModifiers.LeftMouseButton);
+                dialog.MouseUp(finish, MouseButton.Left);
+                Assert.Equal(new[] { outer, inset with { X = 2, Y = 2 } }, preview.PreviewLayout.Panels);
+                Assert.Equal(2m, ByName<NumericUpDown>(dialog, "Panel X (px)").Value);
+                Assert.Equal(2m, ByName<NumericUpDown>(dialog, "Panel Y (px)").Value);
+                Assert.Same(original, page.Active.Settings.ComicPanels);
+                Assert.Equal(before, page.HI);
+                Click(dialog, apply ? "Apply" : "Cancel");
+                await edit;
+            }
         }
         finally
         {

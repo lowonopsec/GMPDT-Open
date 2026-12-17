@@ -71,6 +71,13 @@ namespace PaintClone
         internal static Bitmap Load(string path)
         {
             using var file = File.OpenRead(path);
+#if GMPDT_UNIFIED
+            if (Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".jfif")
+            {
+                if (Bitmap.TryReadLocalJpeg(file, ValidateDimensions) is { } upright) return upright;
+                file.Position = 0; // Keep the previous generic path for a mislabeled file or unavailable codec.
+            }
+#endif
 #if MAGICK_CODECS
             if (!readFormats.TryGetValue(Path.GetExtension(path), out string format))
                 return LoadDrawing(file);

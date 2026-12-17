@@ -44,7 +44,7 @@ For hints in the starter, make a new hints layer above **Shadows** and below **L
 
 ## Shade, finish and compare
 
-From the palette dropdown choose **Append shading and harmony colors**. The twelve new swatches include shadows, the current primary color, lights, analogous colors, a triad and a complement. Export the palette to keep the result.
+From the palette dropdown choose **Append shading and harmony colors**. The twelve new swatches include shadows, the current primary color, lights, analogous colors, a triad and a complement. To reuse the result in another session, choose **Save to palette library…** and enter a name. Open **Saved and imported palettes** to load it again. Use **Export palette…** only when you want a separate file to share or move to another computer.
 
 In **Effects → Comic**, use **Line Weight** on transparent ink, with negative values to thin lines. **Sticker Outline** adds a colored border behind a cutout. **Cel Shadow** darkens the inside edge toward the chosen angle. **Chromatic Edge Light** lights opposite edges with two colors. Both rely on a transparent silhouette. **Hair Highlight** fits a broken arc across the painted bounds. Put hair on its own layer first. Use **Iris** on a clear layer and adjust the center, radius, width, pupil, color and catchlights. Try a selection or an editable layer effect to keep control over the result.
 

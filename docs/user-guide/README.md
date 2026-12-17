@@ -19,7 +19,9 @@ For a drawing from scratch, follow [From a sketch to a colored illustration](ill
    (.gmpdt)** to keep editable layers, undo history, and recorded timelapse.
    Choose **OpenRaster (.ora)** to exchange layers with another editor. To
    share just the finished picture, use **File → Export** and choose PNG or
-   JPEG instead of sending your project.
+   JPEG instead of sending your project. If the file picker shows a file type,
+   choose the one that matches your filename extension. If you leave the
+   extension off, GMPDT adds it for you.
 
 For print work, choose **File → New → Print**, pick a paper preset and set DPI.
 **Swap width / height** keeps the paper preset. Typing either dimension changes

@@ -843,7 +843,7 @@
   },
   {
     "name": "history",
-    "description": "Undo or redo one change on the active tab.",
+    "description": "Undo or redo one change on the active tab. Reports index, changed, canUndo and canRedo. Finish or cancel any pending canvas draft first.",
     "inputSchema": {
       "type": "object",
       "properties": {

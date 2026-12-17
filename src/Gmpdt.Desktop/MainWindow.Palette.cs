@@ -30,8 +30,6 @@ namespace PaintClone
     /// </summary>
     public sealed class PaletteStore
     {
-        private readonly bool shared;
-
         public PaletteStore(string folder)
         {
             if (string.IsNullOrWhiteSpace(folder))
@@ -39,66 +37,14 @@ namespace PaintClone
             Folder = Path.GetFullPath(folder);
         }
 
-        private PaletteStore(string folder, bool shared) : this(folder)
-        {
-            this.shared = shared;
-        }
-
         public string Folder { get; }
 
-        public static PaletteStore CreateDefault() =>
-            new(PaletteLibrary.ImportedDirectory, shared: true);
+        public static PaletteStore CreateDefault() => new(PaletteLibrary.ImportedDirectory);
 
-        internal IReadOnlyList<PalettePreset> LoadImported()
-        {
-            if (shared) return PaletteLibrary.LoadImported();
+        internal IReadOnlyList<PalettePreset> LoadImported() => PaletteLibrary.LoadImported(Folder);
 
-            var palettes = new List<PalettePreset>();
-            if (!Directory.Exists(Folder)) return palettes;
-            foreach (string path in Directory.EnumerateFiles(Folder, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
-            {
-                try
-                {
-                    var loaded = PaletteFiles.Load(path);
-                    palettes.Add(new PalettePreset(
-                        "imported:" + Path.GetFileNameWithoutExtension(path), loaded.Name, loaded.Colors,
-                        "Imported palette", path, "Saved in the local GMPDT palette library."));
-                }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
-                    or JsonException or FormatException)
-                {
-                    System.Diagnostics.Trace.WriteLine(ex);
-                }
-            }
-            return palettes.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        }
-
-        internal PalettePreset RememberImported(string name, Swatch[] colors)
-        {
-            if (shared) return PaletteLibrary.RememberImported(name, colors);
-            if (colors.Length == 0) throw new InvalidOperationException("A palette must contain at least one color.");
-
-            var imported = LoadImported();
-            foreach (PalettePreset existing in imported)
-            {
-                if (existing.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
-                    && existing.Colors.Select(c => c.Color.ToArgb()).SequenceEqual(colors.Select(c => c.Color.ToArgb())))
-                    return existing;
-            }
-
-            string uniqueName = name;
-            int suffix = 2;
-            while (imported.Any(p => p.Name.Equals(uniqueName, StringComparison.OrdinalIgnoreCase)))
-                uniqueName = $"{name} ({suffix++})";
-
-            Directory.CreateDirectory(Folder);
-            string file = Guid.NewGuid().ToString("N") + ".json";
-            string path = Path.Combine(Folder, file);
-            PaletteFiles.Save(path, uniqueName, colors, true);
-            return new PalettePreset(
-                "imported:" + Path.GetFileNameWithoutExtension(file), uniqueName, colors,
-                "Imported palette", path, "Saved in the local GMPDT palette library.");
-        }
+        internal PalettePreset RememberImported(string name, Swatch[] colors) =>
+            PaletteLibrary.RememberImported(Folder, name, colors);
     }
 
     public sealed partial class MainWindow
@@ -276,9 +222,9 @@ namespace PaintClone
             items.Add(fullSize);
 
             var importedPresets = EnsurePaletteStore().LoadImported();
-            var imported = new MenuItem { Header = "Imported palettes", IsEnabled = importedPresets.Count > 0 };
+            var imported = new MenuItem { Header = "Saved and imported palettes", IsEnabled = importedPresets.Count > 0 };
             if (importedPresets.Count == 0)
-                imported.Items.Add(new MenuItem { Header = "No imported palettes yet", IsEnabled = false });
+                imported.Items.Add(new MenuItem { Header = "No saved or imported palettes yet", IsEnabled = false });
             else
                 foreach (PalettePreset preset in importedPresets)
                     imported.Items.Add(CreatePresetItem(preset));
@@ -288,6 +234,7 @@ namespace PaintClone
             items.Add(CreateActionItem("Append shading and harmony colors", AppendShadingColors));
             items.Add(CreateActionItem("Import palette…", () => ImportPaletteAsync(append: false)));
             items.Add(CreateActionItem("Append swatches…", () => ImportPaletteAsync(append: true)));
+            items.Add(CreateActionItem("Save to palette library…", SavePaletteToLibraryAsync));
             items.Add(CreateActionItem("Export palette…", ExportPaletteAsync));
 
             paletteChooser = new MenuFlyout
@@ -537,6 +484,50 @@ namespace PaintClone
             {
                 error = ex.Message;
                 return false;
+            }
+        }
+
+        private async System.Threading.Tasks.Task SavePaletteToLibraryAsync()
+        {
+            if (windowClosed || paletteColors.Count == 0) return;
+            var store = EnsurePaletteStore();
+            var colors = paletteColors.ToArray();
+            string originalName = paletteName;
+            string suggestedName = string.IsNullOrWhiteSpace(paletteName) ? "Palette" : paletteName;
+            var input = new TextBox
+            {
+                Text = activePaletteId == null ? suggestedName : suggestedName + " copy",
+                Watermark = "e.g. Character colors",
+            };
+            if (!await ShowLayerFolderDialog("Save to palette library", ("Palette name", input)) || windowClosed)
+                return;
+            if (!ReferenceEquals(store, EnsurePaletteStore()) || paletteName != originalName ||
+                !paletteColors.SequenceEqual(colors))
+            {
+                await Dialogs.Info(this, "Palette changed", "Nothing was saved. Open Save to palette library again to save the current colors.");
+                return;
+            }
+            string name = input.Text?.Trim();
+            if (string.IsNullOrEmpty(name) || name.Any(char.IsControl))
+            {
+                await Dialogs.Info(this, "Could not save palette", "Enter a palette name on one line.");
+                return;
+            }
+
+            try
+            {
+                var saved = store.RememberImported(name, colors);
+                paletteName = saved.Name;
+                activePaletteId = saved.Id;
+                // Saving does not reset the page, selected swatch or drawing colors.
+                RefreshPalettePage();
+                RebuildPaletteChooser();
+                this.FindControl<TextBlock>("StatusLeft").Text = "Palette saved: " + saved.Name;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+                or JsonException or FormatException or ArgumentException)
+            {
+                await Dialogs.Info(this, "Could not save palette", error.Message);
             }
         }
 

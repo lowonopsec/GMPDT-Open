@@ -109,6 +109,36 @@ public sealed class AnimationProjectTests : IDisposable
         Assert.Equal(path, Assert.Single(Directory.EnumerateFileSystemEntries(temp.FullName)));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReplacingAnimatedImagePreservesUnixFileModeAndFrameCount(bool apng)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        string path = FilePath(apng ? "private.png" : "private.gif");
+        using var timeline = new AnimationTimeline();
+        using var bitmap = Px.Make(4, 4);
+        timeline.Add(bitmap, 110);
+        void Export()
+        {
+            if (apng) AnimationTimeline.ExportApng(path, timeline);
+            else AnimationTimeline.ExportGif(path, timeline);
+        }
+        Export();
+        const UnixFileMode privateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        File.SetUnixFileMode(path, privateMode);
+        timeline.Add(bitmap, 180);
+
+        Export();
+
+        Assert.Equal(privateMode, File.GetUnixFileMode(path));
+        Assert.True(timeline.IsModified);
+        Assert.Equal(path, Assert.Single(Directory.EnumerateFileSystemEntries(temp.FullName)));
+        using var decoded = new AnimationTimeline();
+        Assert.Equal(2, apng ? AnimationTimeline.ImportApng(path, decoded) : AnimationTimeline.ImportGif(path, decoded));
+        Assert.Equal(180, decoded[1].Delay);
+    }
+
     [AvaloniaTheory]
     [InlineData("Project", ".gmpanim", "animation project")]
     [InlineData("Gif", ".gif", "GIF")]

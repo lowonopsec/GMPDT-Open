@@ -42,6 +42,9 @@ internal sealed partial class AnimationTimelineWindow
             owner.SyncEditedAnimationCel();
             var selection = timeline.EditableTweenAt(list.SelectedIndex);
             var segment = selection?.Segment;
+            var existingFrames = selection is { } clip
+                ? Enumerable.Range(clip.Start, clip.Segment.Settings.Count).Select(i => timeline[i]).ToArray()
+                : null;
             EffectTweenSource source;
             string sourceLabel;
             if (segment != null)
@@ -64,15 +67,14 @@ internal sealed partial class AnimationTimelineWindow
             if (!IsVisible || owner.AnimationOwnerClosed) return;
             int maximum = timeline.MaximumTweenFrames(source.Width, source.Height, segment?.Settings.Count ?? 0);
             if (maximum < 2) throw new InvalidOperationException("There is not enough room for two more frames.");
-            var dialog = new EffectTweenDialog(source, sourceLabel, segment?.Settings, maximum, DelayValue);
+            var dialog = new EffectTweenDialog(source, sourceLabel, segment?.Settings, maximum, DelayValue,
+                existingFrames?.Select(frame => frame.Delay).ToArray());
             using var staged = await dialog.ShowDialog<AnimationTimeline>(this);
             if (staged != null && IsVisible && !owner.AnimationOwnerClosed)
             {
-                var former = selection is { } selected
-                    ? Enumerable.Range(selected.Start, selected.Segment.Settings.Count).Select(i => timeline[i].Id).ToArray()
-                    : Array.Empty<Guid>();
-                int first = timeline.CommitTween(staged, segment);
-                foreach (Guid id in former) owner.DetachDeletedAnimationCel(id);
+                int first = timeline.CommitTween(staged, segment, dialog.KeepFrameDurations);
+                if (existingFrames != null)
+                    foreach (var frame in existingFrames) owner.DetachDeletedAnimationCel(frame.Id);
                 RefreshList(first);
             }
         }
@@ -102,6 +104,10 @@ internal sealed partial class AnimationTimelineWindow
         private readonly NumericUpDown end;
         private readonly NumericUpDown count;
         private readonly NumericUpDown delay;
+        private readonly CheckBox keepDurations;
+        private readonly int originalCount;
+        internal bool KeepFrameDurations => keepDurations.IsChecked == true && CountValue == originalCount;
+        private int CountValue => (int)(count.Value ?? count.Minimum);
         private readonly TextBlock parameter;
         private readonly TextBlock position;
         private readonly TextBlock status;
@@ -116,9 +122,11 @@ internal sealed partial class AnimationTimelineWindow
         private Effect SelectedEffect => ((EffectChoice)effects.SelectedItem).Value;
         private bool changing, renderingPreview, previewPending, generating, closed;
 
-        internal EffectTweenDialog(EffectTweenSource source, string sourceLabel, EffectTweenSettings existing, int maxFrames, int defaultDelay)
+        internal EffectTweenDialog(EffectTweenSource source, string sourceLabel, EffectTweenSettings existing,
+            int maxFrames, int defaultDelay, int[] existingDelays)
         {
             this.source = source;
+            originalCount = existing?.Count ?? 0;
             Title = existing == null ? "Animate effect" : "Edit effect keyframes";
             Width = 660;
             Height = 625;
@@ -146,8 +154,23 @@ internal sealed partial class AnimationTimelineWindow
             delay = Number("Frame duration (ms)");
             delay.Minimum = AnimationTimeline.MinimumDelay;
             delay.Maximum = AnimationTimeline.MaximumDelay;
-            delay.Value = existing?.Delay ?? defaultDelay;
+            bool mixedDurations = existingDelays?.Any(value => value != existingDelays[0]) == true;
+            delay.Value = mixedDurations || existingDelays == null ? existing?.Delay ?? defaultDelay : existingDelays[0];
             delay.Increment = 10;
+            keepDurations = new CheckBox
+            {
+                Content = "Keep individual frame durations",
+                IsVisible = mixedDurations,
+                IsChecked = mixedDurations,
+            };
+            ToolTip.SetTip(keepDurations, "Keep each hold when the frame count stays the same. Clear this to set one duration for the clip.");
+            void UpdateTimingControls()
+            {
+                keepDurations.IsEnabled = mixedDurations && CountValue == originalCount;
+                delay.IsEnabled = !KeepFrameDurations;
+            }
+            keepDurations.IsCheckedChanged += (_, _) => UpdateTimingControls();
+            UpdateTimingControls();
 
             parameter = new TextBlock { TextWrapping = TextWrapping.Wrap };
             position = new TextBlock();
@@ -172,6 +195,7 @@ internal sealed partial class AnimationTimelineWindow
                         Children = { Field("Start", start), Field("End", end), Field("Frames", count),
                             Field("Duration (ms)", delay), Field("Easing", easing) }
                     },
+                    keepDurations,
                     new TextBlock { Text = "Scrub between the keyframes. The original artwork is not changed.", TextWrapping = TextWrapping.Wrap },
                     scrub, position,
                 },
@@ -193,8 +217,7 @@ internal sealed partial class AnimationTimelineWindow
             parameters.SelectionChanged += (_, _) => { if (!changing) SetParameter(null); };
             start.ValueChanged += (_, _) => QueuePreview();
             end.ValueChanged += (_, _) => QueuePreview();
-            count.ValueChanged += (_, _) => QueuePreview();
-            delay.ValueChanged += (_, _) => QueuePreview();
+            count.ValueChanged += (_, _) => { UpdateTimingControls(); QueuePreview(); };
             easing.SelectionChanged += (_, _) => QueuePreview();
             scrub.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) QueuePreview(); };
             Opened += (_, _) => QueuePreview();
@@ -268,7 +291,7 @@ internal sealed partial class AnimationTimelineWindow
 
         private EffectTweenSettings Read() => new(SelectedEffect.Key,
             (double)(start.Value ?? EndpointFallback(start)), (double)(end.Value ?? EndpointFallback(end)),
-            (EffectTweenEasing)easing.SelectedIndex, (int)(count.Value ?? count.Minimum), (int)(delay.Value ?? delay.Minimum),
+            (EffectTweenEasing)easing.SelectedIndex, CountValue, (int)(delay.Value ?? delay.Minimum),
             ((ParameterChoice)parameters.SelectedItem).Index, SelectedEffect.PluginEffectId != null);
 
         private static decimal EndpointFallback(NumericUpDown n) => Math.Max(n.Minimum, 0);

@@ -17,9 +17,8 @@ public sealed partial class AnimationTimeline
     {
         ArgumentNullException.ThrowIfNull(timeline);
         if (timeline.Count == 0) throw new InvalidOperationException("Create at least one frame.");
-        cancellationToken.ThrowIfCancellationRequested();
-        string temporary = SiblingTemp(path);
-        try
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        AtomicDocumentWrite.Write(path, temporary =>
         {
             using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -81,10 +80,7 @@ public sealed partial class AnimationTimeline
                 }
                 WriteChunk(output, "IEND"u8, ReadOnlySpan<byte>.Empty);
             }
-            cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporary, Path.GetFullPath(path), overwrite);
-        }
-        finally { File.Delete(temporary); }
+        }, overwrite, cancellationToken: cancellationToken);
     }
 
     private static void Put(Span<byte> bytes, int value) => BinaryPrimitives.WriteInt32BigEndian(bytes, value);

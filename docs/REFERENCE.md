@@ -641,7 +641,7 @@ Choose **Full-size palettes** for presets that fill all 48 slots (12 columns by 
 
 ### Imported palette library
 
-Imports are saved in the local GMPDT palette library and appear under **Imported palettes** on later launches. Identical name-and-color imports are deduplicated; different palettes with the same name receive a numeric suffix. The active imported palette ID is preserved by `get_palette`/`list_palettes` automation.
+Imported palettes and palettes you add with **Save to palette library…** appear under **Saved and imported palettes** on later launches. Exact matches of palette name, ordered ARGB values and swatch labels reuse an existing entry. Different palettes with the same name receive a numeric suffix. The active local palette keeps its existing ID format in `get_palette`/`list_palettes` automation.
 
 The imported library is stored at:
 

@@ -151,8 +151,7 @@ namespace PaintClone
 
         /// <summary>
         /// Writes the frames to a GIF through the shared <see cref="GifTimeline"/> codec.
-        /// Output is staged in a sibling temp file and only moved into place after a
-        /// complete encode, so cancellation never leaves a truncated destination.
+        /// Stages a complete encode and preserves existing file access on replacement.
         /// </summary>
         public static void ExportGif(string path, AnimationTimeline timeline, CancellationToken cancellationToken = default)
             => ExportGif(path, timeline, overwrite: true, cancellationToken);
@@ -162,22 +161,9 @@ namespace PaintClone
             if (timeline == null) throw new ArgumentNullException(nameof(timeline));
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Choose a GIF destination.", nameof(path));
             if (timeline.Count == 0) throw new InvalidOperationException("Capture at least one frame.");
-            cancellationToken.ThrowIfCancellationRequested();
-
-            string full = Path.GetFullPath(path);
-            string directory = Path.GetDirectoryName(full);
-            if (string.IsNullOrEmpty(directory)) directory = Directory.GetCurrentDirectory();
-            string temp = Path.Combine(directory, "." + Guid.NewGuid().ToString("N") + ".tmp");
-            try
-            {
-                GifTimeline.Save(temp, new CancellableFrames(timeline, cancellationToken));
-                cancellationToken.ThrowIfCancellationRequested();
-                File.Move(temp, full, overwrite);
-            }
-            finally
-            {
-                if (File.Exists(temp)) File.Delete(temp);
-            }
+            AtomicDocumentWrite.Write(path,
+                temp => GifTimeline.Save(temp, new CancellableFrames(timeline, cancellationToken)),
+                overwrite, cancellationToken: cancellationToken);
         }
 
         /// <summary>

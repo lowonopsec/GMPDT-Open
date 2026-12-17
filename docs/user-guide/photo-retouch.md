@@ -36,6 +36,10 @@ See [Layers, selections, and effects](layers-and-effects.md) for mask and non-de
 
 ## Keep the original JPEG and its metadata
 
+When you open or place a local JPEG or JFIF, GMPDT uses the photo's recorded
+orientation to turn or mirror its pixels upright. An exported copy is already
+upright and doesn't carry the old orientation tag.
+
 When a JPEG contains metadata such as camera tags, GPS, or an embedded color
 profile, **Save** asks for a new destination instead of overwriting the
 original. It does the same if the file is too large to inspect safely.
@@ -48,5 +52,6 @@ To include the camera details on a JPEG copy, use **File → Export** and choose
 Leave **Include camera make, model and lens model** unchecked to strip them, or
 check it for this export only. This does not copy the source EXIF block, GPS,
 serial numbers, timestamps, comments, thumbnails, ICC or orientation tags.
-It does not rotate the image or change its color space. Keep the camera original
-for all other metadata; OpenRaster keeps editable layers, not these tags.
+Including these fields does not change the orientation or color space of the
+exported copy. Keep the camera original for other metadata; OpenRaster keeps
+editable layers, not these tags.

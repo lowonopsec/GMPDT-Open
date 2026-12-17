@@ -182,7 +182,7 @@ public sealed partial class AnimationTimeline
         return Math.Max(0, (int)Math.Min(MaxFrames, MaximumPixels / ((long)width * height)) - Count + replacing);
     }
 
-    internal int CommitTween(AnimationTimeline staged, EffectTweenSegment replacing)
+    internal int CommitTween(AnimationTimeline staged, EffectTweenSegment replacing, bool keepFrameDurations = false)
     {
         ArgumentNullException.ThrowIfNull(staged);
         if (staged.Count < 2 || staged.EditableTweenAt(0) is null)
@@ -210,7 +210,14 @@ public sealed partial class AnimationTimeline
         if (sources > MaximumCelBytes)
             throw new InvalidOperationException("The project contains too much effect animation source data.");
 
+        if (keepFrameDurations && (replacing == null || removing != staged.Count))
+            throw new InvalidOperationException("Keeping individual durations requires the same number of frames.");
+
         frames.EnsureCapacity(Count - removing + staged.Count);
+        // Individual holds belong to the frames, not to the tween's nominal generation setting.
+        if (keepFrameDurations)
+            for (int i = 0; i < removing; i++)
+                staged.frames[i] = staged.frames[i] with { Delay = frames[start + i].Delay };
         for (int i = 0; i < removing; i++) frames[start + i].Image.Dispose();
         frames.RemoveRange(start, removing);
         frames.InsertRange(start, staged.frames);

@@ -114,17 +114,29 @@ namespace System.Drawing
             }
 #endif
             if (decoded == null) throw new InvalidOperationException("The image could not be decoded.");
-            if (decoded.Width == 0 || decoded.Height == 0) throw new InvalidOperationException("The image is empty.");
+            return NormalizeDecoded(decoded);
+        }
 
-            if (decoded.ColorType == SKColorType.Bgra8888 && decoded.AlphaType == SKAlphaType.Unpremul)
+        // Takes ownership of the decoded pixels, including if normalization fails.
+        private protected static SKBitmap NormalizeDecoded(SKBitmap decoded)
+        {
+            if (decoded.Width > 0 && decoded.Height > 0 &&
+                decoded.ColorType == SKColorType.Bgra8888 && decoded.AlphaType == SKAlphaType.Unpremul)
                 return decoded;
 
-            var target = CreateBitmap(decoded.Width, decoded.Height);
-            using (var canvas = new SKCanvas(target))
-            using (var paint = new SKPaint { BlendMode = SKBlendMode.Src })
-                canvas.DrawBitmap(decoded, 0, 0, paint);
-            decoded.Dispose();
-            return target;
+            using (decoded)
+            {
+                if (decoded.Width == 0 || decoded.Height == 0) throw new InvalidOperationException("The image is empty.");
+                var target = CreateBitmap(decoded.Width, decoded.Height);
+                try
+                {
+                    using var canvas = new SKCanvas(target);
+                    using var paint = new SKPaint { BlendMode = SKBlendMode.Src };
+                    canvas.DrawBitmap(decoded, 0, 0, paint);
+                    return target;
+                }
+                catch { target.Dispose(); throw; }
+            }
         }
 
         internal static SKBitmap DecodeStream(Stream stream)
@@ -155,6 +167,35 @@ namespace System.Drawing
         public Bitmap(Image source) : base(CopyBitmap(source.Pixels)) { }
 
         private Bitmap(SKBitmap pixels, bool owned) : base(pixels) { }
+
+        // Local photo import only. Use the same codec that decodes the pixels to
+        // obtain the origin; never retain or transfer the EXIF data itself.
+        internal static Bitmap TryReadLocalJpeg(Stream stream, Action<uint, uint> validateDimensions)
+        {
+            using var wrapper = new SKManagedStream(stream, disposeManagedStream: false);
+            using var codec = SKCodec.Create(wrapper);
+            if (codec?.EncodedFormat != SKEncodedImageFormat.Jpeg) return null;
+            validateDimensions((uint)codec.Info.Width, (uint)codec.Info.Height);
+            var decoded = SKBitmap.Decode(codec);
+            if (decoded == null) return null;
+            var bitmap = new Bitmap(NormalizeDecoded(decoded), true);
+            try
+            {
+                bitmap.RotateFlip(codec.EncodedOrigin switch
+                {
+                    SKEncodedOrigin.TopRight => RotateFlipType.RotateNoneFlipX,
+                    SKEncodedOrigin.BottomRight => RotateFlipType.Rotate180FlipNone,
+                    SKEncodedOrigin.BottomLeft => RotateFlipType.RotateNoneFlipY,
+                    SKEncodedOrigin.LeftTop => RotateFlipType.Rotate90FlipX,
+                    SKEncodedOrigin.RightTop => RotateFlipType.Rotate90FlipNone,
+                    SKEncodedOrigin.RightBottom => RotateFlipType.Rotate270FlipX,
+                    SKEncodedOrigin.LeftBottom => RotateFlipType.Rotate270FlipNone,
+                    _ => RotateFlipType.RotateNoneFlipNone,
+                });
+                return bitmap;
+            }
+            catch { bitmap.Dispose(); throw; }
+        }
 
         // Document history runs synchronously on the document owner thread. Prepare
         // all native accesses and destination wrappers before rewriting any rows.

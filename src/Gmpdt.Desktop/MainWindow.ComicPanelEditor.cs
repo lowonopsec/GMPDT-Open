@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -55,6 +56,7 @@ public sealed partial class MainWindow
         AddComicField(fields, 5, "All borders (px)", border);
         var preview = new ComicPanelEditorPreview(target.W, target.H) { MinHeight = 245, MinWidth = 130 };
         AutomationProperties.SetName(preview, "Panel border preview");
+        ToolTip.SetTip(preview, "Click a panel to select it. Drag to move it.");
         var add = new Button { Content = "Add panel" };
         var remove = new Button { Content = "Remove panel" };
         var apply = new Button { Content = "Apply", IsDefault = true, MinWidth = 75 };
@@ -102,7 +104,7 @@ public sealed partial class MainWindow
             add.IsEnabled = panels.Count < ComicPanelLayout.MaximumPanels && target.W > value.Border * 2 && target.H > value.Border * 2;
             remove.IsEnabled = panels.Count > 1 && list.SelectedIndex >= 0;
             status.Text = valid
-                ? "The blue outline is the selected panel. Changes affect only this border layer."
+                ? "Click a panel to select it, or drag to move it. Apply changes only to this border layer."
                 : "Keep every panel and its full border inside the page. A panel must be wider and taller than its border.";
             preview.SetLayout(value, list.SelectedIndex);
             comicDivisionPreview = valid ? (target, value.Panels.Select(p => new Rect(p.X, p.Y, p.Width, p.Height)).ToArray(), value.Border) : null;
@@ -137,6 +139,13 @@ public sealed partial class MainWindow
         }
 
         list.SelectionChanged += (_, _) => { if (!loading) SetFields(); };
+        preview.PanelPicked += index => list.SelectedIndex = index;
+        preview.PanelMoved += (index, position) =>
+        {
+            if (index != list.SelectedIndex || panels[index] == position) return;
+            panels[index] = position;
+            SetFields();
+        };
         foreach (var field in new[] { x, y, width, height })
             field.ValueChanged += (_, _) =>
             {
@@ -241,7 +250,14 @@ internal sealed class ComicPanelEditorPreview(int width, int height) : Control
     private static readonly IBrush SelectionBrush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0, 113, 180));
     private ComicPanelLayout layout;
     private int selected;
+    private IPointer dragPointer;
+    private int dragPanel;
+    private ComicPanelBounds dragOriginal;
+    private Point dragStart;
+    private bool dragged;
     internal ComicPanelLayout PreviewLayout => layout;
+    internal event Action<int> PanelPicked;
+    internal event Action<int, ComicPanelBounds> PanelMoved;
 
     internal void SetLayout(ComicPanelLayout value, int index)
     {
@@ -250,12 +266,92 @@ internal sealed class ComicPanelEditorPreview(int width, int height) : Control
         InvalidateVisual();
     }
 
+    private bool TryPage(out Rect page, out double scale)
+    {
+        scale = Math.Min((Bounds.Width - 12) / width, (Bounds.Height - 12) / height);
+        page = scale <= 0 ? default : new Rect(
+            (Bounds.Width - width * scale) * .5, (Bounds.Height - height * scale) * .5,
+            width * scale, height * scale);
+        return scale > 0 && layout != null;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (dragPointer != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed ||
+            !TryPage(out var page, out var scale)) return;
+        var position = e.GetPosition(this);
+        if (!page.Contains(position)) return;
+        double x = (position.X - page.X) / scale, y = (position.Y - page.Y) / scale;
+        int hit = -1;
+        double smallest = double.PositiveInfinity;
+        for (int i = 0; i < layout.Panels.Length; i++)
+        {
+            var panel = layout.Panels[i];
+            if (x < panel.X || x > panel.X + panel.Width || y < panel.Y || y > panel.Y + panel.Height)
+                continue;
+            // An inset panel is selectable even when it lies wholly inside a larger frame.
+            double area = panel.Width * panel.Height;
+            if (area > smallest) continue;
+            smallest = area;
+            hit = i;
+        }
+        if (hit < 0) return;
+        dragPanel = hit;
+        dragOriginal = layout.Panels[hit];
+        dragStart = position;
+        dragged = false;
+        dragPointer = e.Pointer;
+        PanelPicked?.Invoke(hit);
+        e.Pointer.Capture(this);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (e.Pointer != dragPointer) return;
+        UpdateDrag(e.GetPosition(this));
+        e.Handled = true;
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (e.Pointer != dragPointer) return;
+        UpdateDrag(e.GetPosition(this));
+        dragPointer = null;
+        e.Pointer.Capture(null);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        if (e.Pointer == dragPointer) dragPointer = null;
+        base.OnPointerCaptureLost(e);
+    }
+
+    private void UpdateDrag(Point position)
+    {
+        if (selected != dragPanel || !TryPage(out _, out var scale)) return;
+        var delta = position - dragStart;
+        if (!dragged && Math.Max(Math.Abs(delta.X), Math.Abs(delta.Y)) < 3) return;
+        dragged = true;
+        // Rectangles are centerlines. Allow the full outline, not only its centerline, to fit.
+        double borderInset = layout.Border * .5;
+        double maxX = width - dragOriginal.Width - borderInset;
+        double maxY = height - dragOriginal.Height - borderInset;
+        if (maxX < borderInset || maxY < borderInset) return;
+        PanelMoved?.Invoke(dragPanel, dragOriginal with
+        {
+            X = Math.Clamp(Math.Round(dragOriginal.X + delta.X / scale, 2), borderInset, maxX),
+            Y = Math.Clamp(Math.Round(dragOriginal.Y + delta.Y / scale, 2), borderInset, maxY),
+        });
+    }
+
     public override void Render(DrawingContext context)
     {
-        var scale = Math.Min((Bounds.Width - 12) / width, (Bounds.Height - 12) / height);
-        if (scale <= 0 || layout == null) return;
-        var page = new Rect((Bounds.Width - width * scale) * .5, (Bounds.Height - height * scale) * .5,
-            width * scale, height * scale);
+        if (!TryPage(out var page, out var scale)) return;
         context.FillRectangle(Brushes.White, page);
         using (context.PushClip(page))
         {

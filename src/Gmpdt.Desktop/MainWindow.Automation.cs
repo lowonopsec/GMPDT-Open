@@ -143,11 +143,14 @@ namespace PaintClone
                 }
                 case "history":
                 {
-                    string action = String(args, "action");
-                    if (action == "undo") doc.Undo();
-                    else if (action == "redo") doc.Redo();
-                    else throw new ArgumentException("Use undo or redo.");
-                    return new { index = doc.HI };
+                    bool undoing = String(args, "action") switch
+                    {
+                        "undo" => true,
+                        "redo" => false,
+                        _ => throw new ArgumentException("Use undo or redo."),
+                    };
+                    bool changed = StepRasterHistory(undoing);
+                    return new { index = doc.HI, changed, canUndo = doc.HI > 0, canRedo = doc.HI + 1 < doc.Hist.Count };
                 }
                 case "select_rectangle":
                 {

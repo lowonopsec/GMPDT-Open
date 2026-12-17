@@ -107,6 +107,7 @@ namespace PaintClone
             InitializeCanvasSurround(canvasSurroundPreferencePath);
             InitializeSmoothZoom(canvasSurroundPreferencePath);
             InitializeCompactEditorChrome(canvasSurroundPreferencePath);
+            InitializeCanvasStatusHint();
             InitializeSoloLayerView();
             InitializeDraftLayers();
             view.RenderRulerGuide = DrawRulerGuide;
@@ -373,6 +374,25 @@ namespace PaintClone
             if (ActivePrecisionPane != null) { RefreshPrecisionChrome(); return; }
             Title = doc == null ? "GMPDT" : $"{doc.Name}{(doc.Dirty ? "*" : "")} - GMPDT";
             RefreshDocumentTab(activeTab);
+        }
+
+        private void InitializeCanvasStatusHint()
+        {
+            var hint = this.FindControl<TextBlock>("StatusLeft");
+            hint.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == TextBlock.TextProperty)
+                    ToolTip.SetTip(hint, string.IsNullOrEmpty(hint.Text) ? null : hint.Text);
+            };
+        }
+
+        private void OnCanvasStatusWidthChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (e.PreviousSize.Width == e.NewSize.Width) return;
+            // Notice buttons sit in their own Auto columns. In the width left over,
+            // let the selection take only its natural size, capped so operational
+            // guidance remains visible even on small or high-scale displays.
+            ((Grid)sender).ColumnDefinitions[0].MaxWidth = Math.Min(420, e.NewSize.Width * .6);
         }
 
         private void UpdateStatus()
@@ -1603,34 +1623,34 @@ namespace PaintClone
         private bool EditSelectionPixels(string name, int color) =>
             doc != null && RasterRegion.Replace(doc, color, name);
 
-        private void Undo()
+        private void Undo() => StepEditorHistory(undoing: true);
+
+        private void Redo() => StepEditorHistory(undoing: false);
+
+        private void StepEditorHistory(bool undoing)
         {
             if (ActivePrecisionPane is { } precision)
             {
                 precision.FinishActiveStroke();
-                precision.StepHistory(undoing: true);
+                precision.StepHistory(undoing);
                 return;
             }
-            if (doc == null) return;
-            CommitLayerOpacity();
-            if (painting) FinishStroke();
-            doc.Undo();
-            view.Refresh();
+            StepRasterHistory(undoing);
         }
 
-        private void Redo()
+        private bool StepRasterHistory(bool undoing)
         {
-            if (ActivePrecisionPane is { } precision)
-            {
-                precision.FinishActiveStroke();
-                precision.StepHistory(undoing: false);
-                return;
-            }
-            if (doc == null) return;
+            if (doc == null) return false;
+            // Materialize the same pending interactions for both keyboard and MCP.
+            // Capture the cursor after finalizing: Undo of a live stroke or slider
+            // can return to the same index the caller observed before the gesture ended.
             CommitLayerOpacity();
             if (painting) FinishStroke();
-            doc.Redo();
+            int start = doc.HI;
+            if (undoing) doc.Undo();
+            else doc.Redo();
             view.Refresh();
+            return doc.HI != start;
         }
 
         private void OnSelectAll(object sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1734,7 +1754,13 @@ namespace PaintClone
             new FilePickerFileType("WebP image") { Patterns = new[] { "*.webp" } },
 #if MAGICK_CODECS
             new FilePickerFileType("TIFF image") { Patterns = new[] { "*.tif", "*.tiff" } },
-            new FilePickerFileType("Other formats") { Patterns = new[] { "*.avif", "*.jxl", "*.qoi", "*.tga", "*.jp2", "*.dds", "*.ico" } },
+            new FilePickerFileType("AVIF image") { Patterns = new[] { "*.avif" } },
+            new FilePickerFileType("JPEG XL image") { Patterns = new[] { "*.jxl" } },
+            new FilePickerFileType("QOI image") { Patterns = new[] { "*.qoi" } },
+            new FilePickerFileType("Targa image") { Patterns = new[] { "*.tga" } },
+            new FilePickerFileType("JPEG 2000 image") { Patterns = new[] { "*.jp2" } },
+            new FilePickerFileType("DDS texture") { Patterns = new[] { "*.dds" } },
+            new FilePickerFileType("Windows icon") { Patterns = new[] { "*.ico" } },
 #endif
         };
 
@@ -1748,12 +1774,15 @@ namespace PaintClone
             return SaveTypes().Skip(3).Concat(additions).ToArray();
         }
 
+        private static bool IsConcreteFilePattern(string pattern) =>
+            pattern != null && pattern.StartsWith("*.", StringComparison.Ordinal) &&
+            pattern.Length > 2 && pattern[2..].All(char.IsAsciiLetterOrDigit);
+
         internal static string CompleteExportPath(string path, FilePickerFileType selected)
         {
             if (!string.IsNullOrEmpty(Path.GetExtension(path))) return path;
             string pattern = selected?.Patterns?.FirstOrDefault();
-            return path + (pattern != null && pattern.StartsWith("*.", StringComparison.Ordinal) &&
-                pattern.Length > 2 && pattern[2..].All(char.IsAsciiLetterOrDigit) ? pattern[1..] : ".png");
+            return path + (IsConcreteFilePattern(pattern) ? pattern[1..] : ".png");
         }
 
         private async void OnNew(object sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1964,7 +1993,20 @@ namespace PaintClone
         {
             if (string.IsNullOrEmpty(pickedPath)) return;
             string path = CompleteExportPath(pickedPath, selectedType);
-            if (!documents.Any(tab => tab.Document == document)) return;
+            if (windowClosed || !documents.Any(tab => tab.Document == document)) return;
+            var patterns = selectedType?.Patterns;
+            string extension = Path.GetExtension(path);
+            // Native pickers can return a filename that disagrees with their filter.
+            // Do not silently encode a different format or rewrite the chosen path.
+            if (patterns is { Count: > 0 } && patterns.All(IsConcreteFilePattern) &&
+                !patterns.Any(pattern => extension.Equals(pattern[1..], StringComparison.OrdinalIgnoreCase)))
+            {
+                string expected = string.Join(" or ", patterns.Select(pattern => pattern[1..]));
+                await Dialogs.Info(this, "Export format and filename disagree",
+                    $"You chose {selectedType.Name}, but the filename ends in {extension}. " +
+                    $"Use {expected}, or choose a file type that matches the filename. No file was written.");
+                return;
+            }
             try
             {
                 LegacySourceProtection.RequireDifferentPath(document, path);
@@ -1973,12 +2015,7 @@ namespace PaintClone
                 // Freeze create-only vs. replace before any further dialogs or encoding. If a
                 // new file appears later, the atomic writer must leave it alone.
                 bool overwrite = File.Exists(path);
-                var selectedPattern = selectedType?.Patterns?.FirstOrDefault();
-                var selectedCodec = selectedPattern != null && selectedPattern.StartsWith("*.", StringComparison.Ordinal)
-                    ? CodecPluginRegistry.Default.ReaderFor("image" + selectedPattern[1..]) : null;
                 var codec = CodecPluginRegistry.Default.ReaderFor(path);
-                if (selectedCodec != null && codec == null)
-                    throw new InvalidDataException($"The selected format and filename disagree. Use a filename ending in {selectedPattern[1..]} for that format.");
                 if (codec != null)
                 {
                     var loaded = CodecPluginRegistry.Default.GetCodec(codec)

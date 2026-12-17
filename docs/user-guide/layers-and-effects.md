@@ -234,6 +234,8 @@ Release the handle to apply one undoable rotation. While dragging, the angle
 is a preview; **Esc** cancels it before release.
 The lower-left status bar shows the selection's top-left coordinates, bounding
 dimensions and bounding area. A floating edit also shows its rotation angle.
+On a narrow window, hover over shortened selection details or the action
+hint to read the full text.
 
 
 ## Exercise: align two objects as one undo
