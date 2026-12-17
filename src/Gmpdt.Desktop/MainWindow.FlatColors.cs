@@ -118,7 +118,7 @@ public sealed partial class MainWindow
                 status.Text = "No pixels changed. Check Unpainted only and alpha lock.";
                 return;
             }
-            view.Refresh();
+            view.RefreshFromDocument();
             view.Focus();
             UpdateStatus();
         }

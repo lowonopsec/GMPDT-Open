@@ -404,6 +404,32 @@ public class SelectionOptionsTests
     }
 
     [AvaloniaFact]
+    public void BrushOnClippedLayerAfterBucketKeepsRegionalRedraw()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        doc.AddLayer(false);
+        doc.Active.Settings = new LayerSettings(Clipped: true);
+        doc.Commit("Clip");
+        Execute(s.Window, "set_editor", new { tool = "Paint Bucket", primary = "#FFFF0000" });
+        ClickCanvas(s.Window, s.View, 100.5f, 100.5f);
+        var cache = doc.Composite();
+        Assert.Equal(System.Drawing.Color.Red.ToArgb(), cache.GetPixel(100, 100).ToArgb());
+
+        Execute(s.Window, "set_editor", new { tool = "Paintbrush", primary = "#FF0000FF" });
+        Dispatcher.UIThread.RunJobs();
+        using (s.Window.CaptureRenderedFrame()) { }
+        int history = doc.HI;
+        DragRectangle(s.Window, s.View, 95, 100, 115, 100);
+        Assert.Equal(history + 1, doc.HI);
+        Assert.Same(cache, doc.Composite());
+        int painted = Array.FindIndex(Px.Get(cache), pixel => (pixel & 255) > 0);
+        Assert.True(painted >= 0, "The blue stroke should show on top of the red fill.");
+        doc.Undo();
+        Assert.Equal(System.Drawing.Color.Red.ToArgb(), doc.Composite().GetPixel(painted % doc.W, painted / doc.W).ToArgb());
+    }
+
+    [AvaloniaFact]
     public void Right_Bucket_Paints_Secondary_Through_Soft_Selection_And_Undoes_Once()
     {
         using var s = new Session();

@@ -55,7 +55,7 @@ namespace PaintClone
             if (document == null || document.Active.Settings.Adjustment != null) return;
             if (document.Active.Settings.AlphaLock) return;
             var flood = CreateToolFloodMask(document, (int)Math.Floor(at.X), (int)Math.Floor(at.Y));
-            if (flood != null && RasterRegion.Bucket(document, null, flood)) view.Refresh();
+            if (flood != null && RasterRegion.Bucket(document, null, flood)) view.RefreshFromDocument();
         }
     }
 }

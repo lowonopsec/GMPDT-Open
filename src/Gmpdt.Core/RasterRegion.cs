@@ -65,7 +65,7 @@ internal static class RasterRegion
             throw new ArgumentException("The region must fit the active layer.");
         var mask = document.Mask;
         var row = new int[bounds.Width];
-        bool changed = false;
+        int left = bounds.Width, right = -1, top = bounds.Height, bottom = -1;
         var data = layer.Bmp.LockBits(bounds, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
         try
         {
@@ -75,7 +75,7 @@ internal static class RasterRegion
                 if (region != null && !region.AsSpan(index, bounds.Width).ContainsAnyExcept((byte)0)) continue;
                 IntPtr address = data.Scan0 + y * data.Stride;
                 Marshal.Copy(address, row, 0, row.Length);
-                bool write = false;
+                int first = -1, last = -1;
                 for (int x = 0; x < row.Length; x++)
                 {
                     int i = index + x;
@@ -96,16 +96,28 @@ internal static class RasterRegion
                     if (locked) after = Px.WithOriginalAlpha(before, after);
                     if (before == after) continue;
                     row[x] = after;
-                    write = true;
+                    if (first < 0) first = x;
+                    last = x;
                 }
-                if (!write) continue;
-                Marshal.Copy(row, 0, address, row.Length);
-                changed = true;
+                if (first < 0) continue;
+                Marshal.Copy(row, first, address + first * sizeof(int), last - first + 1);
+                left = Math.Min(left, first);
+                right = Math.Max(right, last);
+                top = Math.Min(top, y);
+                bottom = y;
             }
         }
         finally { layer.Bmp.UnlockBits(data); }
-        if (changed) document.Commit(name, preserveLayerAlpha: false);
-        return changed;
+        if (bottom < 0) return false;
+        // Alpha lock was applied inline. Compact ink and editable objects can
+        // still change outside the painted rectangle during commit.
+        var settings = layer.Settings;
+        bool tracked = layer.Ink == null && !layer.HasClippedCoverage && settings.Text == null && settings.Shape == null &&
+            settings.ComicPanels == null && settings.VectorInk == null;
+        if (tracked)
+            document.Touch(new Rectangle(bounds.X + left, bounds.Y + top, right - left + 1, bottom - top + 1));
+        document.Commit(name, preserveLayerAlpha: false, brushRegionsTracked: tracked);
+        return true;
     }
 
     // For ink on transparency the original pixel can be composited directly.

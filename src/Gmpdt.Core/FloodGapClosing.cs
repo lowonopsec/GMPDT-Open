@@ -133,9 +133,17 @@ internal static class FloodGapClosing
             byte previous = (byte)(Inside - step + 1);
             for (int row = 0; row < mask.Length; row += width)
             {
-                int left = mask.AsSpan(row, width).IndexOf(Wall);
-                if (left < 0) continue;
-                int right = mask.AsSpan(row, width).LastIndexOf(Wall);
+                // Only the previous expansion front can grow. Skip distant
+                // walls, including large solid areas outside the filled shape.
+                int left = width, right = -1;
+                for (int near = Math.Max(0, row - width); near <= Math.Min(mask.Length - width, row + width); near += width)
+                {
+                    var neighbor = mask.AsSpan(near, width);
+                    int first = neighbor.IndexOf(previous);
+                    if (first < 0) continue;
+                    left = Math.Min(left, Math.Max(0, first - 1));
+                    right = Math.Max(right, Math.Min(width - 1, neighbor.LastIndexOf(previous) + 1));
+                }
                 for (int column = left; column <= right; column++)
                 {
                     int i = row + column;
@@ -212,6 +220,10 @@ internal static class FloodGapClosing
             for (int x = left; x <= right; x++)
             {
                 if (mask[row + x] != Wall) continue;
+                // Both diagonal searches require open space below and
+                // on the corresponding side. Interior wall pixels cannot face a gap.
+                if (x > 0 && x + 1 < width && mask[row + x - 1] == Wall &&
+                    mask[row + x + 1] == Wall && y + 1 < height && mask[row + width + x] == Wall) continue;
                 Search(x, y, 1, 0);
                 Search(x, y, 0, 1);
                 Search(x, y, 1, 1);

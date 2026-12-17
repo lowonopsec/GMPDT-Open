@@ -1263,7 +1263,7 @@ namespace PaintClone
                     // Dabs and selection clipping report their bounds. Alpha lock, compact
                     // ink and editable metadata can still change pixels outside those bounds.
                     var settings = layer.Settings;
-                    trackedCommit = layer.Ink == null && !layer.IsClipped && !settings.AlphaLock &&
+                    trackedCommit = layer.Ink == null && !layer.HasClippedCoverage && !settings.AlphaLock &&
                         settings.Text == null && settings.Shape == null && settings.ComicPanels == null &&
                         settings.VectorInk == null;
                     if (!trackedCommit) doc.Touch();
@@ -1286,7 +1286,7 @@ namespace PaintClone
             var region = CreateToolFloodMask(doc, x, y, out int? layerBackground);
             if (region == null) return;
             int color = SColor.FromArgb((int)Math.Round(255 * opacity), swatch.R, swatch.G, swatch.B).ToArgb();
-            if (RasterRegion.Bucket(doc, color, region, layerBackground, unpaintedOnly.IsChecked == true)) view.Refresh();
+            if (RasterRegion.Bucket(doc, color, region, layerBackground, unpaintedOnly.IsChecked == true)) view.RefreshFromDocument();
         }
 
         private void SampleColor(SD.PointF at)

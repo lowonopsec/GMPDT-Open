@@ -617,15 +617,75 @@ namespace PaintClone
             using var g = Graphics.FromImage(dest);
             g.PixelOffsetMode = PixelOffsetMode.Half;
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
-            if (layer.Opacity >= .999f) g.DrawImage(layer.Bmp, rect, rect, GraphicsUnit.Pixel);
-            else
+            using var attrs = layer.Opacity < .999f ? new ImageAttributes() : null;
+            attrs?.SetColorMatrix(new ColorMatrix { Matrix33 = layer.Opacity });
+            void Draw(Rectangle r) =>
+                g.DrawImage(layer.Bmp, r, r.X, r.Y, r.Width, r.Height, GraphicsUnit.Pixel, attrs);
+
+#if GMPDT_UNIFIED
+            if ((long)rect.Width * rect.Height >= 4096 &&
+                new Rectangle(Point.Empty, layer.Bmp.Size).Contains(rect) &&
+                new Rectangle(Point.Empty, dest.Size).Contains(rect))
             {
-                using var attrs = new ImageAttributes();
-                var matrix = new ColorMatrix { Matrix33 = layer.Opacity };
-                attrs.SetColorMatrix(matrix);
-                g.DrawImage(layer.Bmp, rect, rect.X, rect.Y, rect.Width, rect.Height, GraphicsUnit.Pixel, attrs);
+                DrawNormalBlocks(dest, layer.Bmp, rect, attrs == null, Draw);
+                return;
+            }
+#endif
+            Draw(rect);
+        }
+
+#if GMPDT_UNIFIED
+        // The unified bitmap exposes straight BGRA rows. Empty blocks have
+        // no contribution and opaque flats replace the destination exactly.
+        // Keep Skia's rounding for soft edges and partial layer opacity.
+        private static unsafe void DrawNormalBlocks(Bitmap dest, Bitmap source, Rectangle rect,
+            bool fullOpacity, Action<Rectangle> draw)
+        {
+            const int block = 64;
+            var input = source.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                for (int y = 0; y < rect.Height; y += block)
+                {
+                    int height = Math.Min(block, rect.Height - y);
+                    // Batch adjacent blocks to bound draw calls on dense artwork.
+                    int start = 0, previous = 0;
+                    for (int x = 0; x < rect.Width; x += block)
+                    {
+                        int alpha = UniformAlpha(x, y, Math.Min(block, rect.Width - x), height);
+                        if (alpha == previous) continue;
+                        Flush(x);
+                        start = x;
+                        previous = alpha;
+                    }
+                    Flush(rect.Width);
+
+                    void Flush(int end)
+                    {
+                        if (previous == 0) return;
+                        var area = new Rectangle(rect.X + start, rect.Y + y, end - start, height);
+                        if (previous == 255) Px.CopyRegion(source, area, dest, area.Location);
+                        else draw(area);
+                    }
+                }
+            }
+            finally { source.UnlockBits(input); }
+
+            int UniformAlpha(int x, int y, int width, int height)
+            {
+                var start = (byte*)input.Scan0 + (long)y * input.Stride + x * 4;
+                int alpha = *(int*)start >>> 24;
+                if (alpha != 0 && (!fullOpacity || alpha != 255)) return -1;
+                for (int row = 0; row < height; row++)
+                {
+                    var pixels = (int*)(start + (long)row * input.Stride);
+                    for (int i = 0; i < width; i++)
+                        if ((pixels[i] >>> 24) != alpha) return -1;
+                }
+                return alpha;
             }
         }
+#endif
 
         private static void ApplyAdjustment(Bitmap dest, Layer layer, int w, int h, bool keepAlpha)
         {
