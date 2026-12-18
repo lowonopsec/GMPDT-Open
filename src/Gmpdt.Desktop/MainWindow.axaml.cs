@@ -106,6 +106,7 @@ namespace PaintClone
             InitializeColorStudio();
             InitializeCanvasSurround(canvasSurroundPreferencePath);
             InitializeSmoothZoom(canvasSurroundPreferencePath);
+            InitializeSounds();
             InitializeCompactEditorChrome(canvasSurroundPreferencePath);
             InitializeCanvasStatusHint();
             InitializeSoloLayerView();

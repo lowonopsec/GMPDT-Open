@@ -101,7 +101,7 @@ namespace PaintClone
             Grid.SetColumn(tab.Caption, 1);
             tab.SelectButton.Classes.Add("workspaceAction");
             tab.SelectButton.Classes.Add("tabAction");
-            tab.SelectButton.Click += (_, _) => ActivateWorkspaceTab(tab);
+            tab.SelectButton.Click += (_, _) => { PlayClick(); ActivateWorkspaceTab(tab); };
             tab.SelectButton.PointerReleased += async (_, e) =>
             {
                 if (e.InitialPressMouseButton != MouseButton.Middle) return;
@@ -211,7 +211,7 @@ namespace PaintClone
             item.Bind(AutomationProperties.NameProperty, new Binding(nameof(TextBlock.Text)) { Source = tab.Caption });
             item.Click += (_, _) =>
             {
-                if (workspaceTabs.Contains(tab)) ActivateWorkspaceTab(tab);
+                if (workspaceTabs.Contains(tab)) { PlayClick(); ActivateWorkspaceTab(tab); }
             };
             return item;
         }

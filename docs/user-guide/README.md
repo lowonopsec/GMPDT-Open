@@ -62,7 +62,7 @@ Open **Settings** from the top bar. Pick a category on the left, then adjust
 its options on the right:
 
 - **User Interface:** choose **Full Skins** or **Color Palette Themes**, customize colors, or edit keyboard shortcuts. Turn on **Compact menu and toolbar** for tighter spacing across the top two rows
-  without changing the rest of the workspace.
+  without changing the rest of the workspace. Enable **Play interface clicks** for tools, layers and document tabs. This option starts off and persists across restarts.
   See [Advanced themes](../ADVANCED-THEMES.md) for gradient skins, images, overlays, and toolbar navigation.
 - **Pen & Tablet:** control how pen pressure changes brush size and opacity.
 - **Graphics:** open graphics diagnostics for the interface and effects.

@@ -291,7 +291,8 @@ public sealed partial class MainWindow
             SettingsAction("Keyboard Shortcuts…", () => ShowEditorShortcutsAsync(owner)),
             BuildCompactEditorChromeSetting(owner),
             BuildTouchNavigationSetting(owner),
-            BuildSmoothZoomSetting(owner));
+            BuildSmoothZoomSetting(owner),
+            BuildSoundSetting(owner));
     }
 
     private Control BuildGraphicsSettingsPage(Window owner) => SettingsStack(
