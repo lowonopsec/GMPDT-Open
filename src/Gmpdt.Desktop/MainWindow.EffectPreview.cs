@@ -233,7 +233,7 @@ namespace PaintClone
             var mask = document.Mask;
             bool alphaLock = layer.Settings.AlphaLock;
 
-            dialog ??= Dialogs.CreateEffectParameters(effect, ResolveEffectDefaults(effect));
+            dialog ??= Dialogs.CreateEffectParameters(effect, ResolveEffectDefaults(effect), ThemeSurfaces.HasPackageChrome(this));
             var window = dialog.Window;
             var apply = dialog.Apply;
             var status = dialog.Status;

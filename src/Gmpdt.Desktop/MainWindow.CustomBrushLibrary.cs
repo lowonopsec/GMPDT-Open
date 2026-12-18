@@ -745,10 +745,16 @@ namespace PaintClone
             var sample = new BrushLabSurface(440, 118, interactive: false);
             var pad = new BrushLabSurface(440, 176, interactive: true);
             var feedback = new StackPanel { Spacing = 8, Margin = new Thickness(10, 0, 0, 0) };
-            feedback.Children.Add(new TextBlock { Text = "Live sample", FontWeight = FontWeight.SemiBold });
+            feedback.Children.Add(ThemeSurfaces.Mark(new TextBlock
+            {
+                Text = "Live sample", FontWeight = FontWeight.SemiBold,
+            }, ThemeSurfaces.Heading));
             feedback.Children.Add(sample);
             feedback.Children.Add(new TextBlock { Text = "The sample varies pressure and speed. Drawing here never edits your canvas.", TextWrapping = TextWrapping.Wrap });
-            feedback.Children.Add(new TextBlock { Text = "Test pad", FontWeight = FontWeight.SemiBold });
+            feedback.Children.Add(ThemeSurfaces.Mark(new TextBlock
+            {
+                Text = "Test pad", FontWeight = FontWeight.SemiBold,
+            }, ThemeSurfaces.Heading));
             feedback.Children.Add(pad);
             var mousePressure = Field(feedback, "Mouse test pressure %", 100, 0, 100);
             mousePressure.ValueChanged += (_, _) => pad.MousePressure = (float)(mousePressure.Value ?? 100) / 100;
@@ -776,7 +782,7 @@ namespace PaintClone
             var footer = new StackPanel { Children = { saveError, buttons } };
             var frame = new DockPanel { Margin = new Thickness(16), LastChildFill = true, Children = { footer, layout } };
             DockPanel.SetDock(footer, Dock.Bottom);
-            window.Content = frame;
+            window.Content = ThemeSurfaces.HasPackageChrome(this) ? ThemeSurfaces.Wrap(frame, ThemeSurfaces.BrushLab) : frame;
 
             BrushDynamicsValues Read() => new(
                 name.Text ?? string.Empty,

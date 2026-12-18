@@ -1086,7 +1086,7 @@ namespace PaintClone
             }
         }
 
-        internal static SD.Bitmap RenderPreview(BrushPreset preset)
+        internal static SD.Bitmap RenderPreview(BrushPreset preset, SD.Color? transparentInk = null)
         {
             const int w = 185, h = 24;
             var layer = new SD.Bitmap(w, h);
@@ -1103,7 +1103,16 @@ namespace PaintClone
                 raster.Finish();
 
                 var pixels = Px.Get(layer);
-                for (int i = 0; i < pixels.Length; i++) pixels[i] = Px.Over(unchecked((int)0xFFFFFFFF), pixels[i]);
+                if (transparentInk is { } color)
+                {
+                    int rgb = color.ToArgb() & 0x00FFFFFF;
+                    for (int i = 0; i < pixels.Length; i++)
+                        pixels[i] = (pixels[i] & unchecked((int)0xFF000000)) | rgb;
+                }
+                else
+                {
+                    for (int i = 0; i < pixels.Length; i++) pixels[i] = Px.Over(unchecked((int)0xFFFFFFFF), pixels[i]);
+                }
                 var result = new SD.Bitmap(w, h);
                 Px.Set(result, pixels);
                 return result;

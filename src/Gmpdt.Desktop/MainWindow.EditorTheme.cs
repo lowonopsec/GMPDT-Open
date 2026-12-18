@@ -39,29 +39,66 @@ namespace PaintClone
         internal EditorThemePalette CurrentEditorTheme { get; private set; } = EditorThemePalette.Black;
         private bool editingEditorTheme;
 
-        private void InitializeEditorTheme() => ApplyEditorTheme(EditorThemePreferences.LoadStartup());
+        private void InitializeEditorTheme()
+        {
+            if (!RestoreStandaloneTheme(StandaloneThemeRoot))
+                ApplyEditorAppearance(EditorThemePreferences.LoadStartup());
+            Closed += (_, _) => ClearStandaloneTheme();
+        }
 
         internal void ApplyEditorTheme(EditorThemePalette palette, Window dialog = null)
         {
+            ClearStandaloneTheme();
+            ApplyEditorAppearance(palette, dialog);
+        }
+
+        private void ApplyEditorAppearance(EditorThemePalette palette, Window dialog = null)
+        {
+            var previous = CurrentEditorTheme;
+            bool packageTransition = ThemeSurfaces.HasPackageChrome(this) || StandaloneChromeByPalette.TryGetValue(palette, out _);
+            var inherited = packageTransition
+                ? Descendants(this).Where(x => x.IsVisible && AppliedSkins.TryGetValue(x, out var applied) &&
+                    ReferenceEquals(applied.Palette, previous)).ToArray()
+                : Array.Empty<Window>();
+            DismissPeriodEffects();
             CurrentEditorTheme = palette;
             SetThemeResources(this, palette);
+            ApplyPeriodWorkspaceLayout();
             ApplySkinOverlays(palette.Skin);
             StyleBrushCollection(brushCollectionBox, palette);
             ThemeFloatingStudioPanels(palette);
             RefreshSettingsTheme(palette);
+            foreach (var owned in inherited) SetThemeResources(owned, palette);
             if (dialog != null) SetThemeResources(dialog, palette);
+        }
+
+        private static IEnumerable<Window> Descendants(Window owner)
+        {
+            foreach (var child in owner.OwnedWindows)
+            {
+                yield return child;
+                foreach (var deeper in Descendants(child)) yield return deeper;
+            }
         }
 
         internal static void SetThemeResources(Window target, EditorThemePalette palette)
         {
             foreach (var role in EditorThemePalette.Roles)
                 target.Resources["GmpdtTheme" + role] = new SolidColorBrush(palette[role]);
-            // Assign explicitly for a window whose root still has its original literal style.
-            target.SetCurrentValue(BackgroundProperty, new SolidColorBrush(palette[EditorThemeRole.Window]));
-            target.SetCurrentValue(ForegroundProperty, new SolidColorBrush(palette[EditorThemeRole.Text]));
+            bool packageTransition = ThemeSurfaces.HasPackageChrome(target) || StandaloneChromeByPalette.TryGetValue(palette, out _);
+            if (!packageTransition) SetWindowInk();
             target.RequestedThemeVariant = palette.Skin == null ? ThemeVariant.Default :
                 IsLight(palette[EditorThemeRole.Surface]) ? ThemeVariant.Light : ThemeVariant.Dark;
             SetSkinStyles(target, palette);
+            // ThemeVariant first: changing Fluent's variant can invalidate a window's
+            // previous theme-local current value in already-open package dialogs.
+            if (packageTransition) SetWindowInk();
+
+            void SetWindowInk()
+            {
+                target.SetCurrentValue(BackgroundProperty, new SolidColorBrush(palette[EditorThemeRole.Window]));
+                target.SetCurrentValue(ForegroundProperty, new SolidColorBrush(palette[EditorThemeRole.Text]));
+            }
         }
 
         internal async Task EditEditorThemeAsync(string startupPath, Window owner = null)
@@ -76,7 +113,7 @@ namespace PaintClone
             }
             finally
             {
-                if (!saved) ApplyEditorTheme(original);
+                if (!saved && _standaloneTheme == null) ApplyEditorTheme(original);
                 editingEditorTheme = false;
             }
         }
@@ -226,7 +263,8 @@ namespace PaintClone
                 }
                 status.Text = "";
                 apply.IsEnabled = export.IsEnabled = true;
-                ApplyEditorTheme(validPalette, dialog);
+                if (_standaloneTheme == null) ApplyEditorTheme(validPalette, dialog);
+                else SetThemeResources(dialog, validPalette);
             }
 
             void Populate(EditorThemePalette palette)
@@ -322,6 +360,11 @@ namespace PaintClone
                     if (string.IsNullOrWhiteSpace(startupPath)) throw new IOException("No configuration folder is available.");
                     Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(startupPath))!);
                     validPalette.Write(startupPath);
+                    if (_standaloneTheme != null)
+                    {
+                        if (standaloneThemeStorage is { } root) File.Delete(Path.Combine(root, PackageSelectionFile));
+                        ApplyEditorTheme(validPalette);
+                    }
                     markSaved();
                     dialog.Close();
                 }

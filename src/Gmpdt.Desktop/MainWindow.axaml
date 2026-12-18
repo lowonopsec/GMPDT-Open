@@ -142,19 +142,222 @@
                             HorizontalAlignment="Stretch" Padding="0" CornerRadius="0" Background="{DynamicResource GmpdtThemeBorder}" />
             </Track.IncreaseButton>
             <Track.Thumb>
-              <Thumb Width="8" Height="10" VerticalAlignment="Center">
-                <Thumb.Template>
-                  <ControlTemplate><Ellipse Fill="{DynamicResource GmpdtThemeAccent}" /></ControlTemplate>
-                </Thumb.Template>
-              </Thumb>
+              <Thumb Width="8" Height="10" VerticalAlignment="Center" />
             </Track.Thumb>
           </Track>
         </ControlTemplate>
       </Setter>
     </Style>
+    <!-- Keep this at style priority: a full skin can replace the thumb's visual
+         without replacing the Track, Thumb, or other native Slider parts. -->
+    <Style Selector="Slider.workspaceSlider /template/ Thumb">
+      <Setter Property="Template">
+        <ControlTemplate><Ellipse Fill="{DynamicResource GmpdtThemeAccent}" /></ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Border#EditorStatusBar">
+      <Setter Property="Height" Value="27" />
+    </Style>
+    <Style Selector="Border#DocumentStripFrame">
+      <Setter Property="Height" Value="54" />
+    </Style>
+    <Style Selector="Border.documentTab">
+      <Setter Property="Height" Value="42" />
+    </Style>
+    <Style Selector="Border.documentTab Button.tabAction">
+      <Setter Property="Height" Value="40" />
+    </Style>
+    <Style Selector="Border.documentTab Button.tabClose">
+      <Setter Property="FontSize" Value="17" />
+    </Style>
+    <Style Selector="Button#DocumentOverflow">
+      <Setter Property="Height" Value="42" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Border#EditorActionBar">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Menu#EditorMenu">
+      <Setter Property="Height" Value="23" />
+      <Setter Property="Padding" Value="4,0" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Menu#EditorMenu > MenuItem">
+      <Setter Property="Height" Value="23" />
+      <Setter Property="MinHeight" Value="23" />
+      <Setter Property="Padding" Value="8,0" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Border#DocumentStripFrame">
+      <Setter Property="Height" Value="22" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Border.documentTab">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Border.documentTab Button.tabAction">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="MinHeight" Value="20" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Border.documentTab Button.tabClose">
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace :is(Control).documentTabSymbol">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Button#DocumentOverflow">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="MinHeight" Value="20" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Border#RasterToolOptions">
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Padding" Value="7,1" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace :is(Control).periodToolCaption">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ToggleButton#BrushDrawerToggle">
+      <Setter Property="Height" Value="32" />
+    </Style>
+    <Style Selector="ToggleButton#BrushDrawerToggle.periodBrushToggle">
+      <Setter Property="Height" Value="24" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Border#EditorStatusBar">
+      <Setter Property="Height" Value="23" />
+    </Style>
+    <Style Selector="StackPanel#PeriodStatusActions">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace StackPanel#PeriodStatusActions">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Button.periodStatusAction">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="MinHeight" Value="21" />
+      <Setter Property="Height" Value="21" />
+      <Setter Property="MinWidth" Value="0" />
+    </Style>
+    <Style Selector="Border.periodSectionRule">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Border.periodSectionRule">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="TextBlock.periodWorkspaceHeading">
+      <Setter Property="Height" Value="23" />
+      <Setter Property="Padding" Value="7,4,0,0" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="LetterSpacing" Value="0.25" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace ListBox.workspaceList ListBoxItem">
+      <Setter Property="MinHeight" Value="19" />
+    </Style>
+    <Style Selector="Grid.periodLayerRow">
+      <Setter Property="Height" Value="49" />
+    </Style>
+    <Style Selector="StackPanel.periodLayerLabels">
+      <Setter Property="Spacing" Value="3" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Grid.periodLayerRow">
+      <Setter Property="Height" Value="28" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace Grid.periodLayerThumbnail">
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace StackPanel.periodLayerLabels">
+      <Setter Property="Spacing" Value="0" />
+    </Style>
+    <Style Selector="TextBlock#BrushPaneDetails">
+      <Setter Property="Height" Value="44" />
+    </Style>
+    <Style Selector=":is(Window).periodWorkspace TextBlock#BrushPaneDetails">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace DockPanel#WorkspaceChrome">
+      <Setter Property="Background" Value="{DynamicResource AuthoredWorkspacePlate}" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace Grid#WorkspaceLayoutGrid GridSplitter">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace TextBlock.periodWorkspaceHeading">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Padding" Value="4,1,0,0" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace Path.periodTextMarker">
+      <Setter Property="Fill" Value="{DynamicResource GmpdtThemeAccent}" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace TextBlock.periodTextShortcut">
+      <Setter Property="Foreground" Value="{DynamicResource GmpdtThemeMuted}" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace Button.periodTextAction">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="MinHeight" Value="20" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace ListBoxItem.periodTextToolRow /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace ListBoxItem.periodTextToolRow:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeRaised}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace ListBoxItem.periodTextToolRow:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeSelection}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace ListBoxItem.periodTextToolRow:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeRaised}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace ListBoxItem.periodTextBrushRow /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace ListBoxItem.periodTextBrushRow:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeRaised}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace ListBoxItem.periodTextBrushRow:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeSelection}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspace ListBoxItem.periodTextBrushRow:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeRaised}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspaceNavigation Border#EditorStatusBar">
+      <Setter Property="Height" Value="44" />
+    </Style>
+    <Style Selector=":is(Window).authoredWorkspaceNavigation Button.authoredNavAction">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Padding" Value="5,0" />
+    </Style>
   </Window.Styles>
-  <DockPanel>
-    <Menu x:Name="EditorMenu" DockPanel.Dock="Top" Background="{DynamicResource GmpdtSkinMenu}" Foreground="{DynamicResource GmpdtSkinMenuText}">
+  <DockPanel x:Name="WorkspaceChrome">
+    <Grid DockPanel.Dock="Top">
+      <Grid IsHitTestVisible="False" IsVisible="{DynamicResource GmpdtMenuRailVisible}">
+        <Border Background="{DynamicResource GmpdtMenuRailFace}" />
+        <Border Width="180" HorizontalAlignment="Right" Background="{DynamicResource GmpdtMenuRailCrest}" />
+        <Path Width="15" Height="16" Margin="4,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+              Stretch="Uniform" StrokeThickness="1.15" Data="{DynamicResource GmpdtMenuRailSigil}"
+              Stroke="{DynamicResource GmpdtMenuRailInk}" />
+        <Border Height="2" VerticalAlignment="Bottom" Background="{DynamicResource GmpdtMenuRailSeam}" />
+      </Grid>
+      <Menu x:Name="EditorMenu" Background="{DynamicResource GmpdtMainMenuInputBackground}" Foreground="{DynamicResource GmpdtSkinMenuText}">
       <MenuItem Header="_File">
         <MenuItem Header="_New…" InputGesture="Ctrl+N" Click="OnNew" />
         <MenuItem Header="_Open…" InputGesture="Ctrl+O" Click="OnOpen" />
@@ -303,10 +506,12 @@
         <Separator />
         <MenuItem Header="_About GMPDT" Click="OnAbout" />
       </MenuItem>
-    </Menu>
+      </Menu>
+    </Grid>
 
     <Border x:Name="EditorActionBar" DockPanel.Dock="Top" Background="{DynamicResource GmpdtSkinToolbar}" Padding="5,0"
             BorderBrush="{DynamicResource GmpdtSkinToolbarEdge}" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="Auto,*">
       <StackPanel x:Name="ActionStrip" Orientation="Horizontal" VerticalAlignment="Center">
         <Button Classes="workspaceAction" Tag="New" Click="OnNew" />
         <Button Classes="workspaceAction" Tag="Open" Click="OnOpen" />
@@ -322,13 +527,17 @@
         <Button x:Name="UndoAction" Classes="workspaceAction" Tag="Undo" Click="OnUndo" />
         <Button x:Name="RedoAction" Classes="workspaceAction" Tag="Redo" Click="OnRedo" />
       </StackPanel>
+      <Border Grid.Column="1" HorizontalAlignment="Right" Width="320" IsHitTestVisible="False"
+              IsVisible="{DynamicResource GmpdtPackageToolbarDecorationVisible}"
+              Background="{DynamicResource GmpdtPackageToolbarDecoration}" />
+      </Grid>
     </Border>
 
     <Border x:Name="RasterToolOptions" DockPanel.Dock="Top" Background="{DynamicResource GmpdtSkinToolOptions}" MinHeight="33" Padding="8,2"
             BorderBrush="{DynamicResource GmpdtSkinToolbarEdge}" BorderThickness="0,0,0,1">
-      <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="3" VerticalAlignment="Center">
-        <local:SkinGlyph x:Name="CurrentToolIcon" Width="20" Height="20" />
-        <TextBlock x:Name="CurrentTool" FontWeight="Bold" VerticalAlignment="Center" />
+      <WrapPanel x:Name="RasterToolStrip" Orientation="Horizontal" ItemSpacing="4" LineSpacing="3" VerticalAlignment="Center">
+        <local:SkinGlyph x:Name="CurrentToolIcon" Classes="periodToolCaption" Width="20" Height="20" />
+        <TextBlock x:Name="CurrentTool" Classes="periodToolCaption" FontWeight="Bold" VerticalAlignment="Center" />
         <StackPanel x:Name="GradientOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
           <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
           <ComboBox x:Name="GradientMode" Width="108" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
@@ -520,14 +729,23 @@
       </WrapPanel>
     </Border>
 
-    <Border DockPanel.Dock="Bottom" Background="{DynamicResource GmpdtSkinStatus}" Height="27" Padding="8,0,5,0"
+    <Border x:Name="PeriodWorkspaceUnderlay" DockPanel.Dock="Bottom" Height="16"
+            IsHitTestVisible="False" IsVisible="False" />
+    <Border x:Name="EditorStatusBar" DockPanel.Dock="Bottom" Background="{DynamicResource GmpdtSkinStatus}" Padding="8,0,5,0"
             BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="0,1,0,0">
       <Grid ColumnDefinitions="*,Auto,88,54,30,30,94,30">
         <Grid ColumnDefinitions="*,Auto,Auto">
-          <Grid ColumnDefinitions="Auto,*" SizeChanged="OnCanvasStatusWidthChanged">
+          <DockPanel>
+            <StackPanel x:Name="PeriodStatusActions" DockPanel.Dock="Left" Orientation="Horizontal"
+                        Margin="0,0,5,0">
+              <Button Classes="periodStatusAction" Content="Undo" IsEnabled="{Binding #UndoAction.IsEnabled}" Click="OnUndo" />
+              <Button Classes="periodStatusAction" Content="Redo" IsEnabled="{Binding #RedoAction.IsEnabled}" Click="OnRedo" />
+            </StackPanel>
+            <Grid ColumnDefinitions="Auto,*" SizeChanged="OnCanvasStatusWidthChanged">
             <TextBlock x:Name="StatusSelection" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-            <TextBlock x:Name="StatusLeft" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-          </Grid>
+              <TextBlock x:Name="StatusLeft" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </Grid>
+          </DockPanel>
           <Button x:Name="ProjectNoticeBadge" Grid.Column="2" Content="New project notice"
                   Height="24" Padding="5,0" Margin="4,0,8,0" VerticalContentAlignment="Center"
                   IsVisible="False" Click="OnShowProjectNotices" />
@@ -546,7 +764,7 @@
       </Grid>
     </Border>
 
-    <Grid>
+    <Grid x:Name="WorkspaceLayoutGrid">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="100" MinWidth="55" MaxWidth="225" />
         <ColumnDefinition Width="5" />
@@ -555,7 +773,7 @@
         <ColumnDefinition Width="276" MinWidth="260" MaxWidth="520" />
       </Grid.ColumnDefinitions>
       <DockPanel Background="{DynamicResource GmpdtSkinToolRail}" x:Name="ToolsPanel">
-        <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Tools"
+        <TextBlock x:Name="WorkspaceToolsHeading" DockPanel.Dock="Top" Classes="workspaceHeader" Text="Tools"
                    IsVisible="{DynamicResource GmpdtSkinStandardToolHeader}" />
         <Border x:Name="InkHandsetDisplay" DockPanel.Dock="Top" IsVisible="{DynamicResource GmpdtSkinInkHandset}"
                 Margin="4,5,4,3" Padding="3" Background="{DynamicResource GmpdtSkinToolbar}"
@@ -587,8 +805,8 @@
 
       <GridSplitter Grid.Column="1" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="{DynamicResource GmpdtThemeBorder}" />
 
-      <DockPanel Grid.Column="2">
-        <Border DockPanel.Dock="Top" Height="54" Background="{DynamicResource GmpdtSkinStatus}"
+      <DockPanel x:Name="WorkspaceCanvasDock" Grid.Column="2">
+        <Border x:Name="DocumentStripFrame" DockPanel.Dock="Top" Background="{DynamicResource GmpdtSkinStatus}"
                 BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="0,0,0,1">
           <Grid x:Name="DocumentTabStrip" ColumnDefinitions="*,Auto" SizeChanged="OnDocumentTabStripSizeChanged">
             <Panel ClipToBounds="True">
@@ -596,7 +814,7 @@
                          Margin="8,0" VerticalAlignment="Center" />
               <StackPanel x:Name="DocumentTabs" Orientation="Horizontal" Margin="8,0" Spacing="6" />
             </Panel>
-            <Button x:Name="DocumentOverflow" Grid.Column="1" Classes="workspaceAction" Width="24" Height="42"
+            <Button x:Name="DocumentOverflow" Grid.Column="1" Classes="workspaceAction" Width="24"
                     IsVisible="False" VerticalAlignment="Center" ToolTip.Tip="More documents"
                     AutomationProperties.Name="More documents">
               <Path Width="14" Height="14" Data="M2,4 L12,4 M3,7 L7,11 L11,7" Stroke="{DynamicResource GmpdtThemeText}" StrokeThickness="1.2" />
@@ -610,15 +828,17 @@
             <local:ArchivePanelCutout Paper="acid" IsVisible="{DynamicResource GmpdtSkinArchiveRail}"
                                       IsHitTestVisible="False" />
             <TextBlock Classes="workspaceHeader" Text="Brushes" />
+            <Border Classes="periodSectionRule" Height="1" Margin="7,0,7,0" VerticalAlignment="Bottom"
+                    IsHitTestVisible="False" Background="{DynamicResource GmpdtThemeBorder}" />
           </Grid>
           </DockPanel>
           <Border DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeWindow}" BorderBrush="#9A9A9A"
                   BorderThickness="1" Margin="2,0,6,0" Padding="8,3">
             <TextBlock Text="Digital illustration" FontSize="11" />
           </Border>
-          <TextBlock DockPanel.Dock="Bottom" x:Name="BrushPaneDetails" Height="44"
+          <TextBlock DockPanel.Dock="Bottom" x:Name="BrushPaneDetails"
                      Margin="10,4" FontSize="11" />
-          <ListBox x:Name="BrushPaneList" Classes="workspaceList" Margin="2,2,6,0"
+          <ListBox x:Name="BrushPaneList" Classes="workspaceList gmpdtThemeBrushDrawer" Margin="2,2,6,0"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                    ScrollViewer.VerticalScrollBarVisibility="Auto"
                    AutomationProperties.Name="Brush presets" SelectionChanged="OnBrushPresetSelectionChanged" />
@@ -629,7 +849,7 @@
           </LayoutTransformControl>
           <ContentControl x:Name="PrecisionTabHost" IsVisible="False" />
           <!-- Float the grip over the workspace; its pressed scale must stay anchored at the drawer edge. -->
-          <ToggleButton x:Name="BrushDrawerToggle" Classes="brushOption" Width="23" Height="32" MinWidth="0" Padding="0"
+          <ToggleButton x:Name="BrushDrawerToggle" Classes="brushOption" Width="23" MinWidth="0" Padding="0"
                         VerticalAlignment="Center" HorizontalAlignment="Left" RenderTransformOrigin="0%, 50%"
                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                         Background="{DynamicResource GmpdtThemeRaised}" IsChecked="True" Click="OnBrushDrawerToggle"
@@ -654,6 +874,8 @@
             <local:ArchivePanelCutout Paper="bone" IsVisible="{DynamicResource GmpdtSkinArchiveRail}"
                                       IsHitTestVisible="False" />
             <TextBlock Classes="workspaceHeader" Text="History" />
+            <Border Classes="periodSectionRule" Height="1" Margin="7,0,7,0" VerticalAlignment="Bottom"
+                    IsHitTestVisible="False" Background="{DynamicResource GmpdtThemeBorder}" />
           </Grid>
           <ListBox x:Name="HistoryList" Classes="workspaceList" AutomationProperties.Name="History"
                    SelectionChanged="OnHistorySelectionChanged" />
@@ -663,6 +885,8 @@
             <local:ArchivePanelCutout Paper="silver" IsVisible="{DynamicResource GmpdtSkinArchiveRail}"
                                       IsHitTestVisible="False" />
             <TextBlock Classes="workspaceHeader" Text="Layers" />
+            <Border Classes="periodSectionRule" Height="1" Margin="7,0,7,0" VerticalAlignment="Bottom"
+                    IsHitTestVisible="False" Background="{DynamicResource GmpdtThemeBorder}" />
           </Grid>
           <StackPanel x:Name="LayerControls" DockPanel.Dock="Bottom" Background="{DynamicResource GmpdtThemeSurface}" Margin="5,0">
             <StackPanel Orientation="Horizontal" Height="33">
@@ -691,18 +915,18 @@
                         SelectionChanged="OnBlendChanged" AutomationProperties.Name="Blend mode" ToolTip.Tip="Blend mode" />
             </Grid>
           </StackPanel>
-          <ListBox x:Name="LayerList" Classes="workspaceList" AutomationProperties.Name="Layers"
+          <ListBox x:Name="LayerList" Classes="workspaceList gmpdtThemeLayers" AutomationProperties.Name="Layers"
                    SelectionMode="Multiple,AlwaysSelected" SelectionChanged="OnLayerSelectionChanged">
             <ListBox.ItemTemplate>
               <DataTemplate>
-                <Grid Height="49" ColumnDefinitions="18,49,*" ColumnSpacing="7" VerticalAlignment="Center">
+                <Grid Classes="periodLayerRow" ColumnDefinitions="18,49,*" ColumnSpacing="7" VerticalAlignment="Center">
                   <ToggleButton Classes="layerVisibility" Theme="{StaticResource LayerVisibilityTheme}"
                                 IsChecked="{Binding Visible, Mode=OneWay}"
                                 AutomationProperties.Name="{Binding EyeName}" ToolTip.Tip="{Binding EyeName}"
                                 Click="OnLayerEyeClicked">
                     <local:SkinGlyph Classes="layerEyeGlyph" Width="18" Height="18" Source="{Binding Eye}" Opacity="{Binding EyeOpacity}" IsHitTestVisible="False" />
                   </ToggleButton>
-                  <Grid Grid.Column="1">
+                  <Grid Grid.Column="1" Classes="periodLayerThumbnail">
                     <Border HorizontalAlignment="Center" VerticalAlignment="Center"
                             BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="1" Background="#3C3C3C">
                       <Image Source="{Binding Preview}" Stretch="None" />
@@ -712,7 +936,7 @@
                             Background="{Binding ColorLabel}" IsVisible="{Binding HasColorLabel}"
                             ToolTip.Tip="{Binding ColorLabelText}" AutomationProperties.Name="{Binding ColorLabelText}" />
                   </Grid>
-                  <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="3">
+                  <StackPanel Grid.Column="2" Classes="periodLayerLabels" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Name}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding Properties}" Foreground="{DynamicResource GmpdtThemeMuted}" FontSize="11"
                                TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Properties}" />
@@ -727,6 +951,8 @@
             <local:ArchivePanelCutout Paper="moss" IsVisible="{DynamicResource GmpdtSkinArchiveRail}"
                                       IsHitTestVisible="False" />
             <TextBlock Classes="workspaceHeader" Text="Colors" />
+            <Border Classes="periodSectionRule" Height="1" Margin="7,0,7,0" VerticalAlignment="Bottom"
+                    IsHitTestVisible="False" Background="{DynamicResource GmpdtThemeBorder}" />
           </Grid>
           <ScrollViewer HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="8,7,6,6" Spacing="4">

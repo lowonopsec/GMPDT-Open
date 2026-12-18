@@ -126,6 +126,27 @@ public class BrushLibraryTests
         Assert.False(grain.SequenceEqual(dab));
     }
 
+    [Fact]
+    public void ThemedStroke_Swatch_Keeps_Real_Preset_Coverage_Without_Opaque_Paper()
+    {
+        var ink = System.Drawing.Color.FromArgb(215, 194, 174);
+        var round = BrushPreset.Builtins.Single(candidate => candidate.Name == "Round");
+        var taper = BrushPreset.Builtins.Single(candidate => candidate.Name == "Fine Inker");
+        using var conventional = BrushPresetRaster.RenderPreview(round);
+        using var styledRound = BrushPresetRaster.RenderPreview(round, ink);
+        using var styledTaper = BrushPresetRaster.RenderPreview(taper, ink);
+
+        int[] stroke = Px.Get(styledRound);
+        int[] taperedStroke = Px.Get(styledTaper);
+        Assert.All(Px.Get(conventional), pixel => Assert.Equal(255, (int)((uint)pixel >> 24)));
+        Assert.Contains(stroke, pixel => (uint)pixel >> 24 == 0);
+        Assert.Contains(stroke, pixel => (uint)pixel >> 24 != 0);
+        Assert.All(stroke.Where(pixel => (uint)pixel >> 24 != 0),
+            pixel => Assert.Equal(ink.ToArgb() & 0x00FFFFFF, pixel & 0x00FFFFFF));
+        Assert.False(stroke.Select(pixel => (uint)pixel >> 24)
+            .SequenceEqual(taperedStroke.Select(pixel => (uint)pixel >> 24)));
+    }
+
     [AvaloniaFact]
     public void Switching_Collections_Preserves_The_Active_Preset_And_Brush_Size()
     {

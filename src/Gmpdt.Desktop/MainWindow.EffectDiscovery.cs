@@ -103,10 +103,11 @@ public sealed partial class MainWindow
     {
         var window = new Window
         {
-            Title = "Find Effects", Width = 490, Height = 560,
+            Title = ThemeSurfaces.HasPeriodChrome(this) ? "Effects Library" : "Find Effects", Width = 490, Height = 560,
             MinWidth = 365, MinHeight = 390, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
+        bool period = ThemeSurfaces.HasPeriodChrome(this);
         var ownerTab = activeTab;
         var search = new TextBox { PlaceholderText = "Search effects, adjustments, and plugins", MaxLength = 96 };
         AutomationProperties.SetName(search, "Search effects");
@@ -121,6 +122,7 @@ public sealed partial class MainWindow
             {
                 // A recycled container temporarily has a null Content during list replacement.
                 if (entry == null) return null;
+                if (period) return PeriodChoice(new PeriodEffectRow(entry.Name, entry, Hint: entry.Category));
                 var icon = OriginalMenuIcon(EditorIcons.ForEffect(entry.Name));
                 var text = new StackPanel
                 {
@@ -193,7 +195,7 @@ public sealed partial class MainWindow
         {
             var row = Selected();
             preview.IsEnabled = row != null && CanPreview();
-            preview.Content = row != null && !row.HasPreview ? "Open Tool…" : "Preview…";
+            preview.Content = period ? "OPEN" : row != null && !row.HasPreview ? "Open Tool…" : "Preview…";
             AutomationProperties.SetName(preview, row != null && !row.HasPreview ? "Open selected tool" : "Preview selected effect");
             favorite.IsEnabled = row != null && favoritesWritable;
             favorite.Content = row != null && favorites.Contains(row.Id) ? "Remove Favorite" : "Add Favorite";
@@ -247,6 +249,95 @@ public sealed partial class MainWindow
             if (Selected() is not { } row || !CanPreview()) return;
             accepted = row.Id;
             window.Close();
+        }
+
+        if (period)
+        {
+            periodEffectLibraryWindow = window;
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(periodEffectLibraryWindow, window)) periodEffectLibraryWindow = null;
+            };
+            window.Width = 800;
+            window.Height = 600;
+            window.MinWidth = 640;
+            window.MinHeight = 475;
+            window.Background = new SolidColorBrush(Color.Parse("#090505"));
+            MarkPeriodList(results, "Effect results", "PeriodEffectLibraryResults");
+            foreach (var text in new[] { count, detail, status }) text.Foreground = PeriodEffectQuiet;
+            foreach (var check in new[] { onlyFavorites, onlyRecent }) check.Foreground = PeriodEffectInk;
+            cancel.Content = "BACK";
+            cancel.Margin = new Thickness(10, 0);
+            preview.Content = "OPEN";
+            foreach (var action in new[] { cancel, preview })
+            {
+                action.FontSize = 18;
+                action.Foreground = PeriodEffectInk;
+                if (ThemeSurfaces.PeriodHeadingFont(this) is { } heading) action.FontFamily = heading;
+                action.Background = Brushes.Transparent;
+                action.BorderThickness = new Thickness(0);
+            }
+            var title = PeriodEffectTitle("EFFECTS LIBRARY", 30);
+            title.HorizontalAlignment = HorizontalAlignment.Center;
+            if (ThemeSurfaces.PeriodHeadingFont(this) is { } family) title.FontFamily = family;
+
+            bool SelectExample(string id)
+            {
+                if (search.Text?.Length > 0) search.Text = "";
+                category.SelectedItem = EffectDiscovery.AllCategories;
+                onlyFavorites.IsChecked = false;
+                onlyRecent.IsChecked = false;
+                FilterRows(id);
+                if (!EffectDiscovery.Ids.Equals(Selected()?.Id, id)) return false;
+                FocusPeriodList(results);
+                return true;
+            }
+
+            var samples = BuildPeriodEffectSamples(window, SelectExample);
+            var film = new Border
+            {
+                Child = samples, Width = 484, Height = ownerTab == null ? 0 : 142,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            panel.Children.Clear();
+            filters.Children.Clear();
+            actions.Children.Clear();
+            var sections = new StackPanel
+            {
+                Spacing = 9, Children = { category, onlyFavorites, onlyRecent, count, favorite },
+            };
+            var browser = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("164,*"), ColumnSpacing = 15,
+                Children = { sections, results },
+            };
+            Grid.SetColumn(results, 1);
+
+            // Reuse the real discovery controls, listeners and state. The themed
+            // scene changes geometry only; the default palette keeps its picker.
+            PeriodSceneVisuals.Word(cancel, "BACK", "#F2E3DB", "#AA2416", 22, window);
+            PeriodSceneVisuals.Word(preview, "OPEN", "#F2E3DB", "#AA2416", 22, window);
+            var lower = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
+                Children = { cancel, preview },
+            };
+            var scene = new Grid
+            {
+                Margin = new Thickness(42, 22, 42, 19), MaxWidth = 655, RowSpacing = 8,
+                RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto,Auto,Auto"),
+                Children = { title, film, search, browser, detail, status, lower },
+            };
+            for (int i = 1; i < scene.Children.Count; i++) Grid.SetRow(scene.Children[i], i);
+            var art = new Border
+            {
+                Background = ThemeSurfaces.PeriodArt(this, "effects"), IsHitTestVisible = false,
+            };
+            var legibility = new Border { Background = new SolidColorBrush(Color.FromArgb(73, 0, 0, 0)), IsHitTestVisible = false };
+            var root = new Grid { ClipToBounds = true, Children = { art, legibility, scene } };
+            AutomationProperties.SetAutomationId(root, "PeriodEffectsLibrary");
+            AddPeriodEffectStyles(root.Styles);
+            window.Content = root;
         }
 
         // TextChanged is deferred. Keep the result and its action in sync

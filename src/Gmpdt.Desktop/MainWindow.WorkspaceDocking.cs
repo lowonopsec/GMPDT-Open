@@ -89,11 +89,14 @@ public sealed partial class MainWindow
         return menu;
     }
 
-    private void SetStudioSidesSwapped(bool swapped)
+    private void SetStudioSidesSwapped(bool swapped, bool preserveWidths = false)
     {
         if (studioLayoutGrid == null || swapped == studioSidesSwapped) return;
-        studioToolsWidth = ReadColumnWidth(studioToolsColumn, studioToolsWidth);
-        studioInspectorWidth = ReadColumnWidth(studioInspectorColumn, studioInspectorWidth);
+        if (!preserveWidths)
+        {
+            studioToolsWidth = ReadColumnWidth(studioToolsColumn, studioToolsWidth);
+            studioInspectorWidth = ReadColumnWidth(studioInspectorColumn, studioInspectorWidth);
+        }
         studioSidesSwapped = swapped;
 
         int tool = swapped ? 4 : 0, inspect = swapped ? 0 : 4;
@@ -119,6 +122,8 @@ public sealed partial class MainWindow
             workspacePanels.Any(panel => IsWorkspacePanelEnabled(panel) && !floatingStudioPanels.ContainsKey(panel.Key));
         ApplySide(studioInspectorColumn, studioInspectorSplitterColumn, studioInspectorSplitter, studioInspectorPanel,
             studioInspectorVisible && docked, studioInspectorWidth, DefaultInspectorMinWidth, DefaultInspectorMaxWidth);
+        if (periodWorkspaceActive)
+            PlacePeriodBrushPane(studioInspectorVisible && docked);
     }
 
     private bool IsWorkspacePanelEnabled(WorkspacePanel panel) => (hiddenWorkspacePanels & panel.Flag) == 0;
@@ -161,23 +166,31 @@ public sealed partial class MainWindow
     private int FloatingWorkspacePanelMask() =>
         workspacePanels.Where(panel => floatingStudioPanels.ContainsKey(panel.Key)).Sum(panel => panel.Flag);
 
+    private string VisibleInspectorOrder => authoredInspectorOrder ?? workspacePanelOrder;
+
     private int WorkspaceMoveTarget(char key, int delta)
     {
-        int index = workspacePanelOrder.IndexOf(key);
+        string order = VisibleInspectorOrder;
+        int index = order.IndexOf(key);
         if (index < 0 || delta is not (-1 or 1)) return -1;
-        for (int i = index + delta; i >= 0 && i < workspacePanelOrder.Length; i += delta)
-            if (workspacePanels.Any(panel => panel.Key == workspacePanelOrder[i] && IsWorkspacePanelEnabled(panel)))
+        for (int i = index + delta; i >= 0 && i < order.Length; i += delta)
+            if (workspacePanels.Any(panel => panel.Key == order[i] && IsWorkspacePanelEnabled(panel)))
                 return i;
         return -1;
     }
 
     private void MoveWorkspacePanel(char key, int delta)
     {
-        var order = workspacePanelOrder.ToCharArray();
+        var order = VisibleInspectorOrder.ToCharArray();
         int index = Array.IndexOf(order, key), target = WorkspaceMoveTarget(key, delta);
         if (index < 0 || target < 0 || target >= order.Length) return;
         (order[index], order[target]) = (order[target], order[index]);
-        SetWorkspacePanelOrder(new string(order));
+        if (authoredInspectorOrder != null)
+        {
+            authoredInspectorOrder = new string(order);
+            SetWorkspacePanelOrder(workspacePanelOrder);
+        }
+        else SetWorkspacePanelOrder(new string(order));
     }
 
     private void SetWorkspacePanelOrder(string requestedOrder)
@@ -185,7 +198,8 @@ public sealed partial class MainWindow
         workspacePanelOrder = StudioProfile.NormalizeInspectorOrder(requestedOrder);
         if (workspacePanels.Length == 0 || studioInspectorPanel is not Grid inspector) return;
         inspector.RowDefinitions.Clear();
-        foreach (char key in workspacePanelOrder)
+        AddPeriodWorkspaceBrushRow(inspector);
+        foreach (char key in VisibleInspectorOrder)
         {
             if (floatingStudioPanels.ContainsKey(key)) continue;
             var item = workspacePanels.Single(panel => panel.Key == key);

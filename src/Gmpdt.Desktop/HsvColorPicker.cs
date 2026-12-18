@@ -22,6 +22,14 @@ public sealed class HsvColorPicker : Control
     private static readonly ConditionalWeakTable<Dispatcher, Bitmap> Rings = new();
     private static readonly ImmutablePen OuterMarker = new(0xFF000000u, 3);
     private static readonly ImmutablePen InnerMarker = new(0xFFFFFFFFu, 1.5);
+    internal static readonly StyledProperty<bool> UseHueStripProperty =
+        AvaloniaProperty.Register<HsvColorPicker, bool>(nameof(UseHueStrip));
+
+    static HsvColorPicker() => AffectsRender<HsvColorPicker>(UseHueStripProperty);
+
+    internal bool UseHueStrip => GetValue(UseHueStripProperty);
+    private LinearGradientBrush? hueStripRamp;
+
     private readonly LinearGradientBrush saturationRamp = Ramp(Colors.White, Colors.Red, false);
     private readonly LinearGradientBrush valueRamp = Ramp(Rgb.FromArgb(0, 0, 0, 0), Colors.Black, true);
 
@@ -34,9 +42,27 @@ public sealed class HsvColorPicker : Control
     {
         Focusable = true;
         AutomationProperties.SetName(this, "Primary color picker");
-        const string hint = "Ring: hue. Square: saturation and brightness. Arrow keys adjust the square; Page Up and Page Down adjust hue. Shift for larger steps.";
+        SetModeHelp();
+    }
+
+    private void SetModeHelp()
+    {
+        string hint = (UseHueStrip ? "Strip: hue." : "Ring: hue.") +
+            " Square: saturation and brightness. Arrow keys adjust the square; Page Up and Page Down adjust hue. Shift for larger steps.";
         AutomationProperties.SetHelpText(this, hint);
         ToolTip.SetTip(this, hint);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != UseHueStripProperty) return;
+        if (pointer is { } captured)
+        {
+            pointer = null;
+            captured.Capture(null);
+        }
+        SetModeHelp();
     }
 
     public event EventHandler? ColorChanged;
@@ -109,6 +135,33 @@ public sealed class HsvColorPicker : Control
 
     public override void Render(DrawingContext context)
     {
+        if (UseHueStrip)
+        {
+            var (value, strip) = RectangularAreas();
+            if (value.Width <= 0 || value.Height <= 0) return;
+            hueStripRamp ??= new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops = new GradientStops
+                {
+                    new GradientStop(Colors.Red, 0),
+                    new GradientStop(Colors.Yellow, 1d / 6),
+                    new GradientStop(Colors.Lime, 2d / 6),
+                    new GradientStop(Colors.Cyan, 3d / 6),
+                    new GradientStop(Colors.Blue, 4d / 6),
+                    new GradientStop(Colors.Magenta, 5d / 6),
+                    new GradientStop(Colors.Red, 1),
+                },
+            };
+            context.DrawRectangle(saturationRamp, null, value);
+            context.DrawRectangle(valueRamp, null, value);
+            context.DrawRectangle(hueStripRamp, null, strip);
+            Marker(context, new Point(strip.Center.X, strip.Y + hue * strip.Height / 360d));
+            Marker(context, new Point(value.X + saturation * value.Width, value.Y + (1 - brightness) * value.Height));
+            return;
+        }
+
         double r = Radius;
         if (r <= 0) return;
         Point c = Center;
@@ -119,6 +172,14 @@ public sealed class HsvColorPicker : Control
         double a = hue * Math.PI / 180, mid = r * (1 + Inner) / 2;
         Marker(context, new Point(c.X + mid * Math.Cos(a), c.Y + mid * Math.Sin(a)));
         Marker(context, new Point(square.X + saturation * r, square.Y + (1 - brightness) * r));
+    }
+
+    private (Rect Value, Rect Strip) RectangularAreas()
+    {
+        double stripWidth = Math.Min(8, Bounds.Width / 4);
+        double height = Math.Max(0, Bounds.Height - 7);
+        double valueWidth = Math.Max(0, Bounds.Width - stripWidth - 11);
+        return (new Rect(3, 3, valueWidth, height), new Rect(valueWidth + 8, 3, stripWidth, height));
     }
 
     private static void Marker(DrawingContext context, Point p)
@@ -132,10 +193,19 @@ public sealed class HsvColorPicker : Control
         base.OnPointerPressed(e);
         if (pointer != null || Radius <= 0 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         Point p = e.GetPosition(this);
-        double x = (p.X - Center.X) / Radius, y = (p.Y - Center.Y) / Radius;
-        double d2 = x * x + y * y;
-        draggingHue = d2 >= Inner * Inner && d2 <= 1;
-        if (!draggingHue && (Math.Abs(x) > 0.5 || Math.Abs(y) > 0.5)) return;
+        if (UseHueStrip)
+        {
+            var (value, strip) = RectangularAreas();
+            draggingHue = strip.Contains(p);
+            if (!draggingHue && !value.Contains(p)) return;
+        }
+        else
+        {
+            double x = (p.X - Center.X) / Radius, y = (p.Y - Center.Y) / Radius;
+            double d2 = x * x + y * y;
+            draggingHue = d2 >= Inner * Inner && d2 <= 1;
+            if (!draggingHue && (Math.Abs(x) > 0.5 || Math.Abs(y) > 0.5)) return;
+        }
         Focus();
         e.Pointer.Capture(this);
         if (e.Pointer.Captured != this) return;
@@ -146,6 +216,19 @@ public sealed class HsvColorPicker : Control
 
     private void Pick(Point p)
     {
+        if (UseHueStrip)
+        {
+            var (value, strip) = RectangularAreas();
+            if (value.Width <= 0 || value.Height <= 0) return;
+            if (draggingHue) SetHue(Math.Clamp((p.Y - strip.Y) / strip.Height * 360, 0, 359.999));
+            else
+            {
+                saturation = Math.Clamp((p.X - value.X) / value.Width, 0, 1);
+                brightness = Math.Clamp(1 - (p.Y - value.Y) / value.Height, 0, 1);
+            }
+            Publish();
+            return;
+        }
         if (Radius <= 0) return;
         double x = p.X - Center.X, y = p.Y - Center.Y;
         if (draggingHue)

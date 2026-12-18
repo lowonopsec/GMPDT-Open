@@ -95,6 +95,7 @@ namespace PaintClone
             InitializeWorkspaceDocking();
             BuildStudioMenu();
             studioInitialized = true;
+            ApplyPeriodWorkspaceLayout();
             SyncStudioMenuState();
         }
 
@@ -255,18 +256,34 @@ namespace PaintClone
             return studioToolsPanel != null && studioInspectorPanel != null;
         }
 
-        private static double ReadColumnWidth(ColumnDefinition column, double fallback)
+        private double ReadColumnWidth(ColumnDefinition column, double fallback)
         {
-            if (column == null) return fallback;
+            if (column == null || (authoredWorkspaceLayout != null &&
+                (ReferenceEquals(column, studioToolsColumn) || ReferenceEquals(column, studioInspectorColumn)))) return fallback;
             // The XAML defaults and the GridSplitter both keep these columns on absolute
             // pixel widths, so Width.Value is the width the user currently sees.
             if (column.Width.IsAbsolute && column.Width.Value > 0) return column.Width.Value;
             return fallback;
         }
 
-        private static void ApplySide(ColumnDefinition panelColumn, ColumnDefinition splitterColumn,
+        private void ApplySide(ColumnDefinition panelColumn, ColumnDefinition splitterColumn,
             GridSplitter splitter, Control panel, bool visible, double width, double minWidth, double maxWidth)
         {
+            if (periodWorkspaceActive && ReferenceEquals(panel, studioToolsPanel))
+            {
+                // Tools remain real editor tools, but the period layout exposes them in
+                // its inline selector rather than paying for another vertical rail.
+                visible = false;
+                SyncPeriodToolPicker();
+            }
+            int gap = (int)SideSplitterWidth;
+            if (authoredWorkspaceLayout is { } layout && panel != null)
+            {
+                width = AuthoredRailWidth(layout, ReferenceEquals(panel, studioToolsPanel));
+                minWidth = 80;
+                maxWidth = 520;
+                gap = layout.Gap;
+            }
             if (visible)
             {
                 // Restore constraints and the saved width before revealing the panel so the
@@ -274,7 +291,7 @@ namespace PaintClone
                 panelColumn.MinWidth = minWidth;
                 panelColumn.MaxWidth = maxWidth;
                 panelColumn.Width = new GridLength(Math.Clamp(width, minWidth, maxWidth));
-                splitterColumn.Width = new GridLength(SideSplitterWidth);
+                splitterColumn.Width = new GridLength(gap);
             }
             else
             {

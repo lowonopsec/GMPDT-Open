@@ -80,6 +80,7 @@ public sealed partial class MainWindow
                 ToolTip.SetTip(item, chord is EditorChord key ? $"{name} ({key})" : name);
             }
         }
+        if (periodTextControlsActive) RefreshPeriodToolShortcuts();
     }
 
     private void OnRemappedEditorKeyDown(object sender, KeyEventArgs e)

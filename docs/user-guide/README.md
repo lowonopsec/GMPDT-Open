@@ -63,7 +63,7 @@ its options on the right:
 
 - **User Interface:** choose **Full Skins** or **Color Palette Themes**, customize colors, or edit keyboard shortcuts. Turn on **Compact menu and toolbar** for tighter spacing across the top two rows
   without changing the rest of the workspace. Enable **Play interface clicks** for tools, layers and document tabs. This option starts off and persists across restarts.
-  See [Advanced themes](../ADVANCED-THEMES.md) for gradient skins, images, overlays, and toolbar navigation.
+  See [Advanced themes](../ADVANCED-THEMES.md) for gradient skins, images, overlays, and toolbar navigation. Use **Install Standalone Theme…** to open a supported standalone package and **Theme Options…** to switch variants or restore the previous skin. See [standalone packages](../STANDALONE-THEMES.md).
 - **Pen & Tablet:** control how pen pressure changes brush size and opacity.
 - **Graphics:** open graphics diagnostics for the interface and effects.
 - **Updates:** check for an update, view the last result, or turn startup checks off.

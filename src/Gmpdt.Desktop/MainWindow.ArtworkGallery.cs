@@ -56,7 +56,7 @@ namespace PaintClone
             finally { artworkFolderPickerOpen = false; }
         }
 
-        internal static string[] ScanArtworkGallery(string directory, CancellationToken cancellation)
+        internal static string[] ScanArtworkGallery(string directory, CancellationToken cancellation, bool includeNativeProjects = false)
         {
             cancellation.ThrowIfCancellationRequested();
             var options = new EnumerationOptions
@@ -75,7 +75,8 @@ namespace PaintClone
             foreach (var path in Directory.EnumerateFiles(directory, "*", options))
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (!ArtworkGalleryExtensions.Contains(Path.GetExtension(path)) || !DocumentIo.CanOpen(path)) continue;
+                if ((!ArtworkGalleryExtensions.Contains(Path.GetExtension(path)) &&
+                    !(includeNativeProjects && NativeProjectFile.IsProject(path))) || !DocumentIo.CanOpen(path)) continue;
                 sorted.Add(Path.GetFileName(path));
                 if (sorted.Count > ArtworkGalleryLimit) sorted.Remove(sorted.Max);
             }
@@ -99,8 +100,11 @@ namespace PaintClone
                 Background = new SolidColorBrush(Color.Parse("#252525")),
             };
             var search = new TextBox { Watermark = "Search this folder" };
-            var list = new ListBox();
-            var status = new TextBlock { Text = "Scanning this folder…", TextWrapping = TextWrapping.Wrap };
+            var list = ThemeSurfaces.Mark(new ListBox(), ThemeSurfaces.GalleryFiles);
+            var status = ThemeSurfaces.Mark(new TextBlock
+            {
+                Text = "Scanning this folder…", TextWrapping = TextWrapping.Wrap,
+            }, ThemeSurfaces.Prose);
             var open = new Button
             {
                 Content = "Open selected",
@@ -128,7 +132,18 @@ namespace PaintClone
             Grid.SetRow(list, 1);
             Grid.SetRow(status, 2);
             Grid.SetRow(buttons, 3);
-            dialog.Content = layout;
+            bool usePeriod = ThemeSurfaces.HasPeriodChrome(this);
+            PeriodArtworkGallery period = null;
+            if (usePeriod)
+            {
+                // The stock controls are attached by the period scene instead.
+                layout.Children.Clear();
+                buttons.Children.Clear();
+                MainWindow.InheritDialogSkin(this, dialog);
+                period = new PeriodArtworkGallery(this, dialog, directory, list, search, status, open, cancel);
+            }
+            else
+                dialog.Content = ThemeSurfaces.HasPackageChrome(this) ? ThemeSurfaces.Wrap(layout, ThemeSurfaces.Gallery) : layout;
 
             string[] files = null;
             void Filter()
@@ -136,8 +151,12 @@ namespace PaintClone
                 if (files == null) return;
                 string query = search.Text ?? string.Empty;
                 var matches = files.Where(file => file.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-                list.ItemsSource = matches;
-                list.SelectedIndex = matches.Length == 0 ? -1 : 0;
+                if (period != null) period.ShowFiles(matches);
+                else
+                {
+                    list.ItemsSource = matches;
+                    list.SelectedIndex = matches.Length == 0 ? -1 : 0;
+                }
                 open.IsEnabled = matches.Length > 0;
                 status.Text = files.Length == 0 ? "No supported artwork in this folder."
                     : matches.Length == 0 ? "No matching files." : null;
@@ -146,7 +165,7 @@ namespace PaintClone
 
             void Pick()
             {
-                if (list.SelectedItem is string name) dialog.Close(name);
+                if (PeriodArtworkGallery.SelectedFile(list) is { } name) dialog.Close(name);
             }
 
             search.TextChanged += (_, _) => Filter();
@@ -179,7 +198,7 @@ namespace PaintClone
                 search.Focus();
                 try
                 {
-                    files = await Task.Run(() => ScanArtworkGallery(directory, token), token);
+                    files = await Task.Run(() => ScanArtworkGallery(directory, token, includeNativeProjects: usePeriod), token);
                     if (!token.IsCancellationRequested) Filter();
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }

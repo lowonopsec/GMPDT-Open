@@ -87,7 +87,7 @@ namespace PaintClone
                 .ToArray();
             var dialogEffect = new Effect { Name = effect.Name, Cat = effect.Cat, Ps = parameters, Run = effect.Run };
 
-            var dialog = Dialogs.CreateEffectParameters(dialogEffect);
+            var dialog = Dialogs.CreateEffectParameters(dialogEffect, standaloneChrome: ThemeSurfaces.HasPackageChrome(this));
             // This flow never uses the live preview pane, so present the shared parameter
             // controls as a plain OK/Cancel form.
             dialog.Apply.Content = "OK";

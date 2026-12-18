@@ -24,7 +24,17 @@ namespace PaintClone
                 new ImmutableSolidColorBrush(Color.Parse("#080808")));
         internal static readonly StyledProperty<IBrush> SurroundOverrideProperty =
             AvaloniaProperty.Register<DocumentView, IBrush>(nameof(SurroundOverride));
-        static DocumentView() => AffectsRender<DocumentView>(CanvasBackgroundProperty, SurroundOverrideProperty);
+        internal static readonly StyledProperty<bool> ShowWorkspacePlateProperty =
+            AvaloniaProperty.Register<DocumentView, bool>(nameof(ShowWorkspacePlate));
+        static DocumentView() => AffectsRender<DocumentView>(CanvasBackgroundProperty, SurroundOverrideProperty, ShowWorkspacePlateProperty);
+
+        // The authored workspace can place an art plate behind this control.
+        // An explicitly selected canvas surround remains the user's choice.
+        internal bool ShowWorkspacePlate
+        {
+            get => GetValue(ShowWorkspacePlateProperty);
+            set => SetValue(ShowWorkspacePlateProperty, value);
+        }
 
         internal IBrush SurroundOverride
         {
@@ -365,8 +375,10 @@ namespace PaintClone
 
         public override void Render(DrawingContext context)
         {
-            context.FillRectangle(SurroundOverride ?? CanvasBackground, new Rect(Bounds.Size));
-            if (SurroundOverride == null && skinSurround != null)
+            // A transparent fill keeps the existing hit-test surface for panning
+            // even when the plate behind the viewport supplies its appearance.
+            context.FillRectangle(SurroundOverride ?? (ShowWorkspacePlate ? Brushes.Transparent : CanvasBackground), new Rect(Bounds.Size));
+            if (SurroundOverride == null && !ShowWorkspacePlate && skinSurround != null)
                 context.FillRectangle(skinSurround, new Rect(Bounds.Size));
             if (Document == null) return;
 

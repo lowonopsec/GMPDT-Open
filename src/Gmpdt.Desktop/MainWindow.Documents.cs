@@ -90,14 +90,16 @@ namespace PaintClone
         {
             tab.SelectButton = new Button
             {
-                Width = DocumentSelectWidth, Height = 40, Padding = new Thickness(5, 0, 3, 0),
+                Width = DocumentSelectWidth, Padding = new Thickness(5, 0, 3, 0),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Content = new Grid
                 {
-                    ColumnDefinitions = new ColumnDefinitions("38,*"), ColumnSpacing = 6,
+                    ColumnDefinitions = new ColumnDefinitions(periodWorkspaceActive ? "0,*" : "38,*"),
+                    ColumnSpacing = periodWorkspaceActive ? 0 : 6,
                     Children = { tab.PrimarySymbol, tab.Caption },
                 },
             };
+            tab.PrimarySymbol.Classes.Add("documentTabSymbol");
             Grid.SetColumn(tab.Caption, 1);
             tab.SelectButton.Classes.Add("workspaceAction");
             tab.SelectButton.Classes.Add("tabAction");
@@ -108,13 +110,14 @@ namespace PaintClone
                 e.Handled = true;
                 await RequestWorkspaceTabCloseAsync(tab);
             };
-            tab.CloseButton = new Button { Width = DocumentCloseWidth, Height = 40, Content = "×", FontSize = 17 };
+            tab.CloseButton = new Button { Width = DocumentCloseWidth, Content = "×" };
             tab.CloseButton.Classes.Add("workspaceAction");
             tab.CloseButton.Classes.Add("tabAction");
+            tab.CloseButton.Classes.Add("tabClose");
             tab.CloseButton.Click += async (_, _) => await RequestWorkspaceTabCloseAsync(tab);
             tab.Container = new Border
             {
-                Height = 42, VerticalAlignment = VerticalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
                 BorderThickness = new Thickness(0, 0, 0, 2),
                 Child = new StackPanel
                 {

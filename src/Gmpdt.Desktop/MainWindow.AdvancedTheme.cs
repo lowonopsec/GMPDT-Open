@@ -35,9 +35,16 @@ public sealed partial class MainWindow
 
     internal static void InheritDialogSkin(Window owner, Window dialog)
     {
-        // Keep legacy dialogs unchanged for all legacy palettes.
-        if (AppliedSkins.TryGetValue(owner, out var applied) && applied.Palette?.Skin != null)
-            SetThemeResources(dialog, applied.Palette);
+        ConnectDialogSound(owner, dialog);
+        // A default-themed dialog is visually unchanged, but still follows its
+        // owner if an install or reset switches layouts while it is open.
+        if (!AppliedSkins.TryGetValue(owner, out var applied) || applied.Palette == null) return;
+        if (applied.Palette.Skin != null) SetThemeResources(dialog, applied.Palette);
+        else
+        {
+            var inherited = AppliedSkins.GetOrCreateValue(dialog);
+            inherited.Palette ??= applied.Palette;
+        }
     }
 
     internal static void ApplyOwnedWindowSkin(Window window)
@@ -56,6 +63,40 @@ public sealed partial class MainWindow
         var bitmap = applied.Texture == texture ? applied.Image : texture == null ? null : EditorThemeSkin.DecodeTexture(texture);
         var nextScope = palette.Skin == null ? null : "gmpdtSkin_" + Guid.NewGuid().ToString("N");
         var next = nextScope == null ? null : BuildSkinStyles(palette, nextScope, bitmap);
+        StandaloneChromeByPalette.TryGetValue(palette, out var chrome);
+        var menuTreatment = chrome == null ? null : palette.Skin?.Geometry?.Menus;
+        if (chrome?.PeriodVariant != null || menuTreatment is not ("engraved" or "specimen" or "vascular"))
+            menuTreatment = null;
+        if (next != null && chrome != null)
+        {
+            if (chrome.Body != null)
+                next.Add(new Style(s => s.Is<Window>().Class(nextScope))
+                {
+                    Setters = { new Setter(TemplatedControl.FontFamilyProperty, chrome.Body) },
+                });
+            ThemeSurfaces.AddPackageStyles(next, nextScope, palette, chrome.Surface, chrome.Ornament, chrome.Heading, chrome.Prose);
+            if (menuTreatment != null)
+            {
+                AddMenuPopupRowStyles(next, nextScope, palette, menuTreatment);
+                AddStandaloneMenuHeaderStyles(next, nextScope, palette, menuTreatment, chrome.MenuCrest, window);
+            }
+        }
+        ThemeSurfaces.SetResources(window, palette, chrome != null, chrome?.Surface, chrome?.Ornament);
+        ThemeSurfaces.SetPeriodResources(window, chrome?.PeriodVariant, chrome?.SceneArt, chrome?.Heading, chrome?.Prose,
+            chrome?.GalleryLayout, chrome?.Body, chrome?.WorkspaceLayout);
+        if (menuTreatment != null) window.Resources["GmpdtStandaloneMenuTreatment"] = menuTreatment;
+        else
+        {
+            window.Resources.Remove("GmpdtStandaloneMenuTreatment");
+            window.Resources["GmpdtMenuRailVisible"] = false;
+            foreach (var name in new[] { "Face", "Crest", "Sigil", "Ink", "Seam" })
+                window.Resources.Remove("GmpdtMenuRail" + name);
+        }
+        if (window is MainWindow)
+        {
+            window.Resources["GmpdtPackageToolbarDecoration"] = chrome?.ToolbarDecoration ?? Brushes.Transparent;
+            window.Resources["GmpdtPackageToolbarDecorationVisible"] = chrome?.ToolbarDecoration != null;
+        }
         // Avalonia detaches removed style setters via the logical tree. Presenters in
         // existing templates can outlive that pass. Disable the old selectors first,
         // which clears their values even inside templates or an open popup.
@@ -106,7 +147,9 @@ public sealed partial class MainWindow
             : new SolidColorBrush(palette[EditorThemeRole.Surface]);
         window.Resources["GmpdtSkinToolbarEdge"] =
             new SolidColorBrush(Parse(BasePaint("toolbar")?.Edge, palette[EditorThemeRole.Border]));
-        window.Resources["GmpdtSkinMenu"] = ChromeFill("menu", EditorThemeRole.Window);
+        var menuFill = ChromeFill("menu", EditorThemeRole.Window);
+        window.Resources["GmpdtSkinMenu"] = menuFill;
+        window.Resources["GmpdtMainMenuInputBackground"] = menuTreatment != null ? Brushes.Transparent : menuFill;
         window.Resources["GmpdtSkinMenuText"] =
             new SolidColorBrush(Parse(BasePaint("menu")?.Text, palette[EditorThemeRole.Text]));
         // The rail now follows skin panel materials instead of forcing every light skin onto a navy strip.
@@ -116,7 +159,11 @@ public sealed partial class MainWindow
             window.Resources.MergedDictionaries.Remove(applied.ControlResources);
         applied.ControlResources = palette.Skin == null ? null : BuildSkinControlResources(palette);
         if (applied.ControlResources != null)
+        {
+            if (menuTreatment != null)
+                ApplyMenuPopupShellResources(applied.ControlResources, palette, chrome.MenuFrame, menuTreatment);
             window.Resources.MergedDictionaries.Add(applied.ControlResources);
+        }
         applied.Palette = palette;
         applied.Styles = next;
         applied.StyleScope = nextScope;
@@ -152,7 +199,11 @@ public sealed partial class MainWindow
                 Setters = { new Setter(TemplatedControl.FontFamilyProperty, font) },
             });
         }
-        if (skin?.Controls == null) return styles;
+        if (skin?.Controls == null)
+        {
+            if (skin != null) ApplySkinControlGeometry(styles, scope, palette);
+            return styles;
+        }
         var radius = new CornerRadius(skin.Radius);
         var border = new Thickness(skin.Border);
         Color Role(EditorThemeRole role) => palette[role];
@@ -284,7 +335,8 @@ public sealed partial class MainWindow
 
         void ToolTile(EditorSkinPaint paint, string state, Color fallback, bool? preferLight = null)
         {
-            Selector SelectorFor(Selector s) => State(s.OfType<ListBox>().Name("ToolBox").Descendant().OfType<ListBoxItem>(), state);
+            Selector SelectorFor(Selector s) => State(s.OfType<ListBox>().Name("ToolBox").Descendant().OfType<ListBoxItem>()
+                .Not(t => t.OfType<ListBoxItem>().Class("periodTextToolRow")), state);
             var face = IconFace(paint, fallback, preferLight);
             if (state == null)
                 Add(SelectorFor, face, null, TemplatedControl.BackgroundProperty, TemplatedControl.BorderBrushProperty,
@@ -456,6 +508,7 @@ public sealed partial class MainWindow
         }
         if (skin.Controls.GetValueOrDefault("toolbar")?.Normal?.Finish == "photocopy")
             ApplyArchivePanelStyles(styles, scope, bitmap);
+        ApplySkinControlGeometry(styles, scope, palette);
         return styles;
     }
 

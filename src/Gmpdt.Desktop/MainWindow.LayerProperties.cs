@@ -89,7 +89,15 @@ namespace PaintClone
                 VerticalAlignment = VerticalAlignment.Center,
             };
             AutomationProperties.SetName(opacitySlider, "Layer opacity slider");
-            var opacityControls = new Grid { ColumnDefinitions = new ColumnDefinitions("*,100"), ColumnSpacing = 8 };
+            bool packageChrome = ThemeSurfaces.HasPackageChrome(this);
+            if (packageChrome) opacitySlider.Classes.Add("skinRuler");
+            // Some package fonts need room for fractional percentages and both spinner buttons.
+            // Preserve the built-in dialog's width and slider appearance outside a package.
+            var opacityControls = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions(packageChrome ? "*,132" : "*,100"),
+                ColumnSpacing = 8,
+            };
             Grid.SetColumn(opacity, 1);
             opacityControls.Children.Add(opacitySlider);
             opacityControls.Children.Add(opacity);

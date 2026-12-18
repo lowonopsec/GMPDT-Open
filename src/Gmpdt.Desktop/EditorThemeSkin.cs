@@ -22,6 +22,9 @@ internal sealed record EditorThemeSkin(double Radius = 4, double Border = 1, int
     string TabNavigation = "default", Dictionary<string, EditorSkinStates> Controls = null, EditorSkinOverlay Overlay = null,
     string UiFont = null)
 {
+    // Resolved from standalone-v3 chrome. Legacy v2 JSON remains unchanged.
+    internal EditorSkinControlGeometry Geometry { get; init; }
+
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -78,7 +81,7 @@ internal sealed record EditorThemeSkin(double Radius = 4, double Border = 1, int
         return skin;
     }
 
-    internal static void CheckUniqueProperties(JsonElement value)
+    internal static void CheckUniqueProperties(JsonElement value, bool allowArrays = false)
     {
         if (value.ValueKind == JsonValueKind.Object)
         {
@@ -86,11 +89,15 @@ internal sealed record EditorThemeSkin(double Radius = 4, double Border = 1, int
             foreach (var property in value.EnumerateObject())
             {
                 if (!names.Add(property.Name)) throw new InvalidDataException("Duplicate theme field: " + property.Name);
-                CheckUniqueProperties(property.Value);
+                CheckUniqueProperties(property.Value, allowArrays);
             }
         }
         else if (value.ValueKind == JsonValueKind.Array)
-            throw new InvalidDataException("Unexpected array in theme.");
+        {
+            if (!allowArrays) throw new InvalidDataException("Unexpected array in theme.");
+            foreach (var item in value.EnumerateArray())
+                CheckUniqueProperties(item, allowArrays);
+        }
     }
 
     private static void CheckColors(params string[] values)

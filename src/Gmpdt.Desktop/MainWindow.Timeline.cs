@@ -345,6 +345,7 @@ namespace PaintClone
             ShowInTaskbar = false;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = new SolidColorBrush(Color.Parse("#1E1E1E"));
+            ThemeSurfaces.AddTimelineFallbackStyles(Styles);
 
             delay = new NumericUpDown
             {
@@ -373,29 +374,29 @@ namespace PaintClone
             frameTools.Children.Add(ToolbarGroup("Duration (ms)", delay));
 
             play = TransportButton("Play", "M 2,0 L 13,7 L 2,14 Z", StartPlayback);
-            play.Background = new SolidColorBrush(Color.Parse("#225F54"));
-            play.Foreground = Brushes.White;
+            ThemeSurfaces.Mark(play, ThemeSurfaces.TimelinePlay);
             pause = TransportButton("Pause", "M 2,0 H 6 V 14 H 2 Z M 9,0 H 13 V 14 H 9 Z", PausePlayback);
-            framePosition = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0) };
+            framePosition = ThemeSurfaces.Mark(new TextBlock
+            {
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0),
+            }, ThemeSurfaces.TimelinePosition);
             var transport = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(12, 8) };
             transport.Children.Add(play);
             transport.Children.Add(pause);
             transport.Children.Add(framePosition);
-            var playbackBar = new Border
+            var playbackBar = ThemeSurfaces.Mark(new Border
             {
-                Background = new SolidColorBrush(Color.Parse("#2A2A2A")),
-                BorderBrush = new SolidColorBrush(Color.Parse("#383838")),
                 BorderThickness = new Thickness(0, 1, 0, 0),
                 Child = transport,
-            };
+            }, ThemeSurfaces.TimelineTransport);
 
             list = new ListBox
             {
                 Width = 178,
                 DisplayMemberBinding = new Avalonia.Data.ReflectionBinding(nameof(FrameCaption.Text)),
-                Background = new SolidColorBrush(Color.Parse("#101010")),
                 BorderThickness = new Thickness(0),
             };
+            ThemeSurfaces.Mark(list, ThemeSurfaces.TimelineFrames);
             AutomationProperties.SetName(list, "Timeline frames");
             list.SelectionChanged += (_, _) => ShowSelected();
 
@@ -458,7 +459,10 @@ namespace PaintClone
             var row = new WrapPanel { Orientation = Orientation.Horizontal };
             foreach (var control in controls) row.Children.Add(control);
             var group = new StackPanel { Spacing = 3, Margin = new Thickness(0, 0, 14, 3) };
-            group.Children.Add(new TextBlock { Text = caption, FontSize = 11, Opacity = 0.8 });
+            group.Children.Add(ThemeSurfaces.Mark(new TextBlock
+            {
+                Text = caption, FontSize = 11, Opacity = 0.8,
+            }, ThemeSurfaces.Heading));
             group.Children.Add(row);
             return group;
         }

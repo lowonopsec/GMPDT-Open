@@ -100,6 +100,7 @@ public sealed partial class MainWindow
                 resources["CheckBoxCheckGlyphForeground" + state + suffix] = Ink(activeFace);
             }
         }
+        ApplySkinControlChrome(resources, palette);
         return resources;
     }
 }

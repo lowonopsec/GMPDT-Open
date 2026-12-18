@@ -60,7 +60,10 @@ namespace PaintClone
                 Focusable = true,
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-                Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
+                Content = ThemeSurfaces.Mark(new TextBlock
+                {
+                    Text = message, TextWrapping = TextWrapping.Wrap,
+                }, ThemeSurfaces.Prose),
             };
             panel.Children.Add(messageView);
             if (!string.IsNullOrEmpty(warning))
@@ -129,6 +132,12 @@ namespace PaintClone
             discard.Click += (_, _) => { result = SaveDecision.Discard; window.Close(); };
             cancel.Click += (_, _) => window.Close();
             MainWindow.InheritDialogSkin(owner, window);
+            if (ThemeSurfaces.HasPeriodChrome(owner))
+            {
+                // The same native buttons move to the scene, leaving the legacy layout untouched.
+                buttons.Children.Clear();
+                ConfigurePeriodSaveScene(owner, window, name, save, discard, cancel);
+            }
             await window.ShowDialog(owner);
             return result;
         }
@@ -389,7 +398,8 @@ namespace PaintClone
         /// <paramref name="defaults"/> supplies palette-resolved initial values (for example
         /// ColorSlot primary/secondary ARGB) without mutating the canonical Effect.
         /// </summary>
-        public static EffectParameterDialog CreateEffectParameters(Effect effect, double[] defaults = null)
+        public static EffectParameterDialog CreateEffectParameters(Effect effect, double[] defaults = null,
+            bool standaloneChrome = false)
         {
             var window = Shell(effect.Name, 470, Math.Min(620, 240 + effect.Ps.Length * 58));
             var stack = new StackPanel { Spacing = 10, Margin = new Thickness(18) };
@@ -397,10 +407,10 @@ namespace PaintClone
             Action notifyChanged = null;
 
             if (effect.Description != null)
-                stack.Children.Add(new TextBlock
+                stack.Children.Add(ThemeSurfaces.Mark(new TextBlock
                 {
                     Text = effect.Description, FontSize = 12, Width = 285, TextWrapping = TextWrapping.Wrap,
-                });
+                }, ThemeSurfaces.Prose));
 
             for (int i = 0; i < effect.Ps.Length; i++)
             {
@@ -470,7 +480,8 @@ namespace PaintClone
             cancel.IsCancel = true;
             stack.Children.Add(status);
             stack.Children.Add(Buttons(apply, cancel));
-            window.Content = new ScrollViewer { Content = stack };
+            var scroll = new ScrollViewer { Content = stack };
+            window.Content = standaloneChrome ? ThemeSurfaces.Wrap(scroll, ThemeSurfaces.Effects) : scroll;
 
             var dialog = new EffectParameterDialog(window, apply, status,
                 () => readers.ConvertAll(reader => reader()).ToArray());

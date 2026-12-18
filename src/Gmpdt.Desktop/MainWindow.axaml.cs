@@ -126,6 +126,7 @@ namespace PaintClone
 
             PopulateEffectMenus();
             InitializeEffectDiscovery();
+            InitializePeriodEffects();
             InitializeCustomPixelFilterMenu();
             SyncPluginEffectMenu();
             PluginsRefreshed += () =>
@@ -2082,6 +2083,7 @@ namespace PaintClone
         // ------------------------------------------------------------ keyboard
         private async void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
+            if (periodEffectOverlay != null) return;
             if (e.Key == Key.F1 && e.KeyModifiers == KeyModifiers.None)
             {
                 e.Handled = true;
@@ -2230,7 +2232,11 @@ namespace PaintClone
             var tools = this.FindControl<ListBox>("ToolBox");
             bool previous = syncing;
             syncing = true;
-            try { tools.SelectedIndex = slot; }
+            try
+            {
+                tools.SelectedIndex = periodTextControlsActive
+                    ? FindPeriodTextToolSlot(tools, WorkspaceToolOrder[slot]) : slot;
+            }
             finally { syncing = previous; }
             ActivateWorkspaceTool(index);
         }

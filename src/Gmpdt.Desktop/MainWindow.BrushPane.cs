@@ -59,6 +59,8 @@ namespace PaintClone
                     chevron.Data = brushDrawerCollapsed ? showBrushDrawerChevron : hideBrushDrawerChevron;
                 ToolTip.SetTip(toggle, brushDrawerCollapsed ? "Show Brushes drawer" : "Hide Brushes drawer");
             }
+            SyncPeriodToolPicker();
+            SyncPeriodBrushRow();
         }
 
         private void InitializeBrushPane()
@@ -74,6 +76,7 @@ namespace PaintClone
             {
                 foreach (var preview in brushPreviews.Values) preview?.Dispose();
                 brushPreviews.Clear();
+                DisposePeriodBrushSwatches();
             };
 
             RefreshBrushCatalog();
@@ -232,6 +235,7 @@ namespace PaintClone
             var pane = this.FindControl<DockPanel>("BrushPane");
             if (pane == null || brushCollectionBox == null) return;
             var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(4) };
+            brushCommandStrip = commands;
             DockPanel.SetDock(commands, Dock.Top);
             pane.Children.Insert(pane.Children.IndexOf(brushCollectionBox) + 1, commands);
             Add("Import", ImportBrushPresetAsync, true);
@@ -329,6 +333,7 @@ namespace PaintClone
 
         private ListBoxItem CreateBrushRow(BrushPreset preset, bool deferPreview)
         {
+            if (periodTextControlsActive) return CreatePeriodBrushRow(preset, deferPreview);
             var row = new DockPanel { Height = illustrationBrushControls ? 27 : 48, Margin = new Thickness(5, 0, 2, 0) };
             var label = new TextBlock { Text = preset.Name, FontSize = 11, Margin = new Thickness(0, 1, 0, 1) };
             var preview = new Image

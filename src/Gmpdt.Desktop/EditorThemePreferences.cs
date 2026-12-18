@@ -82,6 +82,15 @@ namespace PaintClone
             }
         }
 
+        internal static EditorThemePalette ReadPackageVariant(JsonElement theme)
+        {
+            if (theme.ValueKind != JsonValueKind.Object ||
+                !theme.TryGetProperty("version", out var version) ||
+                version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int number) || number != 2)
+                throw new InvalidDataException("Each package variant needs an embedded version 2 theme.");
+            return ReadDocument(theme, 0);
+        }
+
         private static EditorThemePalette ReadDocument(JsonElement root, int length)
         {
             if (root.ValueKind != JsonValueKind.Object ||

@@ -21,9 +21,17 @@ public sealed partial class MainWindow
     private Border settingsShell;
     private Border settingsFooter;
     private Border settingsVnBanner;
+    private Border settingsPackageBanner;
     private Control settingsVnHints;
     private Action syncInterfaceThemePickers;
     private ListBox settingsCategories;
+    private bool settingsUsePeriod;
+    private bool settingsUsePackageChrome;
+    private Size settingsStandardSize;
+    private string settingsPageId;
+    private Action<string> settingsPeriodNav;
+    private Action refreshPeriodSettings;
+    private Control settingsStartFocus;
     private Window SettingsDialogOwner => settingsWindow is { IsVisible: true } ? settingsWindow : this;
 
     private async void OnOpenSettings(object sender, RoutedEventArgs e) =>
@@ -47,6 +55,61 @@ public sealed partial class MainWindow
             Title = "Settings", Width = 668, Height = 515, MinWidth = 490, MinHeight = 385,
             ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
+        settingsWindow = window;
+        settingsPageId = page;
+        settingsStandardSize = new Size(window.Width, window.Height);
+        var period = ThemeSurfaces.HasPeriodChrome(this);
+        if (period) SetSettingsWindowSize(window, period: true);
+        try
+        {
+            BuildSettingsLayout(window, period);
+            RefreshSettingsTheme(CurrentEditorTheme);
+            window.Opened += (_, _) => settingsStartFocus?.Focus();
+            await window.ShowDialog(this);
+        }
+        finally
+        {
+            settingsWindow = null;
+            ClearSettingsLayoutReferences();
+        }
+    }
+
+    private void ClearSettingsLayoutReferences()
+    {
+        settingsSidebar = null;
+        settingsShell = null;
+        settingsFooter = null;
+        settingsVnBanner = null;
+        settingsPackageBanner = null;
+        settingsVnHints = null;
+        syncInterfaceThemePickers = null;
+        settingsCategories = null;
+        recoverySettingsToggle = null;
+        localMcpSettingsToggle = null;
+        settingsPeriodNav = null;
+        refreshPeriodSettings = null;
+        settingsStartFocus = null;
+    }
+
+    private void BuildSettingsLayout(Window window, bool period)
+    {
+        ClearSettingsLayoutReferences();
+        settingsUsePeriod = period;
+        settingsUsePackageChrome = ThemeSurfaces.HasPackageChrome(this);
+        window.WindowDecorations = period ? WindowDecorations.BorderOnly : WindowDecorations.Full;
+        if (period) BuildPeriodSettingsLayout(window);
+        else BuildStandardSettingsLayout(window);
+        SelectPage(settingsPageId);
+    }
+
+    private void SetSettingsWindowSize(Window window, bool period)
+    {
+        window.Width = period ? 800 : settingsStandardSize.Width;
+        window.Height = period ? 600 : settingsStandardSize.Height;
+    }
+
+    private void BuildStandardSettingsLayout(Window window)
+    {
         var categories = new ListBox { Name = "SettingsCategories" };
         AutomationProperties.SetName(categories, "Settings categories");
         var content = new ContentControl { Name = "SettingsPageContent", HorizontalContentAlignment = HorizontalAlignment.Stretch };
@@ -94,9 +157,21 @@ public sealed partial class MainWindow
             BorderBrush = new SolidColorBrush(Color.Parse("#789BDA")), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6) };
         DockPanel.SetDock(vnBanner, Dock.Top);
+        var packageTitle = ThemeSurfaces.Mark(new TextBlock
+        {
+            Text = "SETTINGS", FontSize = 24, HorizontalAlignment = HorizontalAlignment.Center,
+        }, ThemeSurfaces.Heading);
+        // Independent theme packages may frame the Settings hub without changing
+        // where preferences live or borrowing another theme's dedicated layout.
+        var packageBanner = ThemeSurfaces.Wrap(packageTitle, ThemeSurfaces.HeadingRule);
+        packageBanner.Name = "PackageSettingsBanner";
+        packageBanner.IsVisible = false;
+        packageBanner.Padding = new Thickness(12, 9);
+        DockPanel.SetDock(packageBanner, Dock.Top);
         var root = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
         root.Children.Add(vnBanner);
+        root.Children.Add(packageBanner);
         root.Children.Add(footer);
         root.Children.Add(split);
         // Some native window templates paint their own backdrop. Put the opaque theme
@@ -135,38 +210,25 @@ public sealed partial class MainWindow
             int index = categories.SelectedIndex;
             if ((uint)index >= sections.Length) return;
             var section = sections[index];
+            settingsPageId = section.Id;
             content.Content = pages[index] ??= SettingsSection(section.Name, section.Build());
             scroll.Offset = default;
         };
 
-        settingsWindow = window;
         settingsSidebar = sidebar;
         settingsShell = shell;
         settingsFooter = footer;
         settingsVnBanner = vnBanner;
+        settingsPackageBanner = packageBanner;
         settingsVnHints = hints;
         settingsCategories = categories;
-        RefreshSettingsTheme(CurrentEditorTheme);
-        SelectPage(page);
-        window.Opened += (_, _) => categories.Focus();
-        try { await window.ShowDialog(this); }
-        finally
-        {
-            settingsWindow = null;
-            settingsSidebar = null;
-            settingsShell = null;
-            settingsFooter = null;
-            settingsVnBanner = null;
-            settingsVnHints = null;
-            syncInterfaceThemePickers = null;
-            settingsCategories = null;
-            recoverySettingsToggle = null;
-            localMcpSettingsToggle = null;
-        }
+        settingsStartFocus = categories;
     }
 
     private void SelectPage(string id)
     {
+        settingsPageId = id;
+        if (settingsPeriodNav != null) { settingsPeriodNav(id); return; }
         if (settingsCategories == null) return;
         var target = settingsCategories.Items.OfType<ListBoxItem>().FirstOrDefault(item => Equals(item.Tag, id));
         settingsCategories.SelectedItem = target ?? settingsCategories.Items[0];
@@ -176,31 +238,53 @@ public sealed partial class MainWindow
     {
         if (settingsWindow == null) return;
         SetThemeResources(settingsWindow, palette);
+        bool period = ThemeSurfaces.HasPeriodChrome(settingsWindow);
+        var packageChrome = ThemeSurfaces.HasPackageChrome(settingsWindow);
+        if (period != settingsUsePeriod)
+        {
+            if (period) settingsStandardSize = new Size(settingsWindow.Width, settingsWindow.Height);
+            SetSettingsWindowSize(settingsWindow, period);
+            BuildSettingsLayout(settingsWindow, period);
+        }
+        else if (packageChrome != settingsUsePackageChrome)
+            BuildSettingsLayout(settingsWindow, period);
+        if (period)
+        {
+            refreshPeriodSettings?.Invoke();
+            syncInterfaceThemePickers?.Invoke();
+            return;
+        }
         var finish = palette.Skin?.Controls?.GetValueOrDefault("menu")?.Normal?.Finish;
-        var useSky = finish == "vn-lacquer";
-        var archive = finish == "photocopy";
-        settingsShell.Background = useSky && AppliedSkins.TryGetValue(settingsWindow, out var applied) && applied.Image != null
-            ? new ImageBrush(applied.Image) { Stretch = Stretch.UniformToFill, Opacity = .56 }
-            : archive ? ArchiveRuledPlate(false) : new SolidColorBrush(palette[EditorThemeRole.Window]);
-        settingsSidebar.Background = archive ? ArchiveRuledPlate(true)
+        var useSky = !packageChrome && finish == "vn-lacquer";
+        var archive = !packageChrome && finish == "photocopy";
+        settingsPackageBanner.IsVisible = packageChrome;
+        settingsShell.Background = packageChrome ? ThemeSurfaces.PackageSettingsShell(settingsWindow)
+            : useSky && AppliedSkins.TryGetValue(settingsWindow, out var applied) && applied.Image != null
+                ? new ImageBrush(applied.Image) { Stretch = Stretch.UniformToFill, Opacity = .56 }
+                : archive ? ArchiveRuledPlate(false) : new SolidColorBrush(palette[EditorThemeRole.Window]);
+        settingsSidebar.Background = packageChrome ? ThemeSurfaces.PackageSettingsRail(settingsWindow)
+            : archive ? ArchiveRuledPlate(true)
             : new SolidColorBrush(palette[EditorThemeRole.Surface]);
         settingsSidebar.BorderBrush = new SolidColorBrush(palette[EditorThemeRole.Border]);
         settingsCategories.Background = palette.Skin == null ? null : Brushes.Transparent;
         settingsWindow.Resources.TryGetResource("GmpdtSkinToolbar", settingsWindow.ActualThemeVariant, out var toolbar);
         settingsVnBanner.IsVisible = settingsVnHints.IsVisible = useSky;
         settingsVnBanner.Background = useSky ? toolbar as IBrush : null;
-        settingsFooter.Background = useSky || archive ? toolbar as IBrush :
+        settingsFooter.Background = packageChrome ? ThemeSurfaces.PackageSettingsRail(settingsWindow) :
+            useSky || archive ? toolbar as IBrush :
             palette.Skin == null ? null : new SolidColorBrush(palette[EditorThemeRole.Surface]);
         settingsFooter.BorderBrush = palette.Skin == null ? null : new SolidColorBrush(palette[EditorThemeRole.Border]);
         syncInterfaceThemePickers?.Invoke();
     }
 
-    private static Control SettingsSection(string title, Control body) =>
-        new StackPanel
-        {
-            Spacing = 14,
-            Children = { new TextBlock { Text = title, FontSize = 22, FontWeight = FontWeight.SemiBold }, body },
-        };
+    private Control SettingsSection(string title, Control body)
+    {
+        var heading = new TextBlock { Text = title, FontSize = 22, FontWeight = FontWeight.SemiBold };
+        Control titleContent = ThemeSurfaces.HasPackageChrome(this)
+            ? ThemeSurfaces.Wrap(ThemeSurfaces.Mark(heading, ThemeSurfaces.Heading), ThemeSurfaces.HeadingRule)
+            : heading;
+        return new StackPanel { Spacing = 14, Children = { titleContent, body } };
+    }
 
     private static StackPanel SettingsStack(params Control[] children)
     {
@@ -209,7 +293,8 @@ public sealed partial class MainWindow
         return stack;
     }
 
-    private static TextBlock SettingsDescription(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
+    private static TextBlock SettingsDescription(string text) =>
+        ThemeSurfaces.Mark(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, ThemeSurfaces.Prose);
 
     private static Button SettingsAction(string label, Func<Task> action)
     {
@@ -223,7 +308,7 @@ public sealed partial class MainWindow
         return button;
     }
 
-    private Control BuildInterfaceSettingsPage(Window owner)
+    private Control BuildInterfaceSettingsPage(Window owner, bool showOverviewControls = true)
     {
         var palettePresets = new[] { ("Default · Black", EditorThemePalette.Black) }
             .Concat(EditorThemePalette.Presets).ToArray();
@@ -252,6 +337,7 @@ public sealed partial class MainWindow
                     var selected = presets[picker.SelectedIndex - 1].Palette;
                     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                     selected.Write(path);
+                    if (standaloneThemeStorage is { } root) File.Delete(Path.Combine(root, PackageSelectionFile));
                     ApplyEditorTheme(selected);
                     Sync();
                 }
@@ -278,7 +364,7 @@ public sealed partial class MainWindow
         syncInterfaceThemePickers = Sync;
         Sync();
         static TextBlock Section(string title) => new() { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 15 };
-        return SettingsStack(
+        var settings = SettingsStack(
             Section("Full Skins"),
             new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { skinPicker, applySkin } },
             Section("Color Palette Themes"),
@@ -287,12 +373,23 @@ public sealed partial class MainWindow
             {
                 await EditEditorThemeAsync(EditorThemePreferences.StartupPath, owner);
                 Sync();
-            }),
-            SettingsAction("Keyboard Shortcuts…", () => ShowEditorShortcutsAsync(owner)),
-            BuildCompactEditorChromeSetting(owner),
-            BuildTouchNavigationSetting(owner),
-            BuildSmoothZoomSetting(owner),
-            BuildSoundSetting(owner));
+            }));
+        if (showOverviewControls)
+        {
+            settings.Children.Add(SettingsAction("Keyboard Shortcuts…", () => ShowEditorShortcutsAsync(owner)));
+            settings.Children.Add(BuildCompactEditorChromeSetting(owner));
+            settings.Children.Add(BuildTouchNavigationSetting(owner));
+            settings.Children.Add(BuildSmoothZoomSetting(owner));
+            settings.Children.Add(BuildSoundSetting(owner));
+        }
+        // Add package intake after existing options, without reordering legacy controls.
+        settings.Children.Add(SettingsAction("Install Standalone Theme…", async () =>
+        {
+            await PickStandaloneThemeAsync(owner);
+            Sync();
+        }));
+        settings.Children.Add(BuildStandaloneThemeSettings(owner));
+        return settings;
     }
 
     private Control BuildGraphicsSettingsPage(Window owner) => SettingsStack(
