@@ -21,6 +21,47 @@ namespace Gmpdt.UiTests;
 
 public class SettingsHubTests
 {
+    [Fact]
+    public void SimultaneousClicksHaveHeadroomWithoutLimiting()
+    {
+        using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("Gmpdt.Sound.Tool.wav")!;
+        using var reader = new BinaryReader(stream);
+        stream.Position = 44;
+        int peak = 0;
+        while (stream.Position < stream.Length)
+            peak = Math.Max(peak, Math.Abs((int)reader.ReadInt16()));
+        Assert.True(MainWindow.MaxClicks > 1);
+        Assert.InRange(peak * MainWindow.MaxClicks, 1, short.MaxValue);
+    }
+
+    [AvaloniaFact]
+    public async Task InterfaceClickOptInPersistsAndOnlyOneSoundIsEmbedded()
+    {
+        var assembly = typeof(MainWindow).Assembly;
+        Assert.Equal("Gmpdt.Sound.Tool.wav", Assert.Single(assembly.GetManifestResourceNames(),
+            name => name.StartsWith("Gmpdt.Sound.", StringComparison.Ordinal)));
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            foreach (bool expected in new[] { false, true, false })
+            {
+                var editor = new MainWindow(Path.Combine(folder.FullName, "canvas.json")) { ResolveInstalledUpdateBuild = () => null };
+                editor.Show();
+                var settings = editor.ShowEditorSettingsAsync();
+                Dispatcher.UIThread.RunJobs();
+                var dialog = Assert.Single(editor.OwnedWindows);
+                var check = Assert.Single(dialog.GetLogicalDescendants().OfType<CheckBox>(), x => x.Name == "InterfaceSounds");
+                Assert.Equal(expected, check.IsChecked);
+                check.IsChecked = !expected;
+                check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                dialog.Close();
+                await settings;
+                editor.Close();
+            }
+        }
+        finally { folder.Delete(true); }
+    }
+
     [AvaloniaFact]
     public async Task SettingsMenuOpensOneOwnedDialogWithCategorizedPreferences()
     {

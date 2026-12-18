@@ -207,7 +207,7 @@ public sealed partial class MainWindow
                 },
             };
             AutomationProperties.SetName(button, name);
-            button.Click += (_, _) => wheel.Close(choice);
+            button.Click += (_, _) => { PlayClick(); wheel.Close(choice); };
             double angle = i * Math.PI / 4;
             Place(button, 134 * Math.Sin(angle), -120 * Math.Cos(angle));
         }
