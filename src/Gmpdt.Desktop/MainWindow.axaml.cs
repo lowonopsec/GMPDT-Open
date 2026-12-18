@@ -1649,7 +1649,7 @@ namespace PaintClone
             int start = doc.HI;
             if (undoing) doc.Undo();
             else doc.Redo();
-            view.Refresh();
+            view.RefreshFromDocument();
             return doc.HI != start;
         }
 
