@@ -8,6 +8,53 @@ namespace Gmpdt.UiTests;
 public sealed class DocumentRestoreTests
 {
     [Fact]
+    public void StrokeRecyclesOnlyRetiredStorageAndPreservesFrozenPixelsAndRedo()
+    {
+        using var doc = new Document(64, 32, false) { HistoryBitmapBudget = 64 * 32 * 4 };
+        var retired = doc.Active.Frozen;
+        var storage = retired.GetHbitmap();
+        void Paint(int x, Color color)
+        {
+            doc.Active.Bmp.SetPixel(x, 5, color);
+            doc.Touch(new Rectangle(x, 5, 1, 1));
+            doc.Commit("Brush", brushRegionsTracked: true);
+        }
+        Paint(3, Color.Red);
+        var previous = doc.Active.Frozen;
+        Paint(60, Color.Blue);
+        Assert.Equal(2, doc.Hist.Count);
+        Assert.Equal(0, retired.Width);
+        Assert.NotSame(retired, doc.Active.Frozen);
+        Assert.Equal(storage, doc.Active.Frozen.GetHbitmap());
+        Assert.Equal(Px.Get(doc.Active.Bmp), Px.Get(doc.Active.Frozen));
+        Assert.Equal(0, previous.GetPixel(60, 5).A);
+        doc.Undo();
+        Assert.Equal(Color.Red.ToArgb(), doc.Active.Bmp.GetPixel(3, 5).ToArgb());
+        Assert.Equal(0, doc.Active.Bmp.GetPixel(60, 5).A);
+        doc.Redo();
+        Assert.Equal(Color.Blue.ToArgb(), doc.Active.Bmp.GetPixel(60, 5).ToArgb());
+        doc.Undo();
+        Paint(12, Color.Green);
+        Assert.Equal(0, doc.Active.Frozen.GetPixel(60, 5).A);
+        Assert.Equal(Color.Green.ToArgb(), doc.Active.Frozen.GetPixel(12, 5).ToArgb());
+    }
+
+    [Fact]
+    public void SharedSnapshotStorageRemainsImmutableAtTheBudgetLimit()
+    {
+        using var doc = new Document(64, 32, true) { HistoryBitmapBudget = 64 * 32 * 4 };
+        var shared = doc.Active.Frozen;
+        doc.Commit("Rename", pixels: false);
+        doc.Active.Bmp.SetPixel(2, 3, Color.Red);
+        doc.Touch(new Rectangle(2, 3, 1, 1));
+        doc.Commit("Brush", brushRegionsTracked: true);
+        Assert.Same(shared, doc.Hist[0].Ls[0].Img);
+        Assert.Equal(Color.White.ToArgb(), shared.GetPixel(2, 3).ToArgb());
+        doc.Undo();
+        Assert.Equal(Color.White.ToArgb(), doc.Active.Bmp.GetPixel(2, 3).ToArgb());
+    }
+
+    [Fact]
     public void HistoryRepairsChangedPixelsAcrossLayersIncludingUncommittedPreviews()
     {
         using var doc = new Document(256, 192, true);
