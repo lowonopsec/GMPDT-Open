@@ -225,22 +225,34 @@ namespace System.Drawing
                 Destination = new Bitmap(null, true);
             }
 
-            internal void Apply()
+            internal Rectangle Apply()
             {
-                if (Destination == null) return;
-                bool changed = false;
+                if (Destination == null) return Rectangle.Empty;
+                int left = rowBytes, right = -1, top = rows, bottom = -1;
                 for (int y = 0; y < rows; y++)
                 {
                     var from = new ReadOnlySpan<byte>(read + (long)y * readStride, rowBytes);
                     var to = new Span<byte>(write + (long)y * writeStride, rowBytes);
                     // Even a supposedly clean layer can contain an uncommitted preview.
                     if (from.SequenceEqual(to)) continue;
+                    // Only search outside the horizontal bounds already found.
+                    // These are byte offsets until the final pixel rounding.
+                    left = from[..left].CommonPrefixLength(to[..left]);
+                    for (int i = rowBytes - 1; i > right; --i)
+                    {
+                        if (from[i] == to[i]) continue;
+                        right = i;
+                        break;
+                    }
+                    top = Math.Min(top, y);
+                    bottom = y;
                     from.CopyTo(to);
-                    changed = true;
                 }
                 Destination.Pixels = live.Pixels;
                 live.Pixels = null;
-                if (changed) Destination.Pixels.NotifyPixelsChanged();
+                if (bottom < 0) return Rectangle.Empty;
+                Destination.Pixels.NotifyPixelsChanged();
+                return Rectangle.FromLTRB(left / 4, top, right / 4 + 1, bottom + 1);
             }
         }
 

@@ -814,7 +814,31 @@ namespace PaintClone
         }
 
         // ---- history
-        Snapshot Take(string name)
+        internal long HistoryBitmapBudget { get; init; } = 1024L * 1024 * 1024;
+
+#if GMPDT_UNIFIED
+        // Two distinct active-layer images alone can exceed the history budget.
+        // In that case adding a third state always evicts the oldest. Only borrow
+        // storage that no surviving snapshot or live layer references.
+        private Bitmap.RestorePixels PrepareHistoryTransfer()
+        {
+            if (Hist.Count != 2 || HI != 1 || Cur >= Hist[0].Ls.Count || Cur >= Hist[1].Ls.Count ||
+                (long)W * H * 8 <= HistoryBitmapBudget || Active.Ink != null) return default;
+            var oldest = Hist[0].Ls[Cur];
+            var current = Hist[1].Ls[Cur];
+            var donor = oldest.Img;
+            if (donor == null || current.Img == null || oldest.EditIdentity != Active.EditIdentity ||
+                current.EditIdentity != Active.EditIdentity || current.Img.Size != Active.Bmp.Size ||
+                Active.Bmp.Width != W || Active.Bmp.Height != H) return default;
+            foreach (var state in Hist[1].Ls)
+                if (state.Img == donor) return default;
+            foreach (var layer in Layers)
+                if (layer.Bmp == donor || layer.Frozen == donor) return default;
+            return new Bitmap.RestorePixels(donor, Active.Bmp);
+        }
+#endif
+
+        Snapshot Take(string name, Layer deferred = null)
         {
             var s = new Snapshot { Name = name, W = W, H = H, Cur = Cur, Mask = Mask, PrintProfile = PrintProfile, Ls = new List<LState>(Layers.Count) };
             foreach (var l in Layers)
@@ -844,7 +868,7 @@ namespace PaintClone
                     else if (!l.Settings.Clipped)
                         l.Settings = l.Settings with { Clipped = true };
                 }
-                s.Ls.Add(new LState { Img = l.Ink == null ? l.Freeze() : null, Ink = l.Ink, Name = l.Name, Vis = l.Visible, Op = l.Opacity, Bl = l.Blend, Settings = l.Settings, EditIdentity = l.EditIdentity, RasterMask = l.RasterMask, RasterMaskEnabled = l.RasterMaskEnabled });
+                s.Ls.Add(new LState { Img = l.Ink == null && l != deferred ? l.Freeze() : null, Ink = l.Ink, Name = l.Name, Vis = l.Visible, Op = l.Opacity, Bl = l.Blend, Settings = l.Settings, EditIdentity = l.EditIdentity, RasterMask = l.RasterMask, RasterMaskEnabled = l.RasterMaskEnabled });
             }
             return s;
         }
@@ -902,7 +926,23 @@ namespace PaintClone
                 layer.Dirty = true;
             }
             var discarded = new List<Snapshot>();
+#if GMPDT_UNIFIED
+            var transfer = pixels && brushRegionsTracked && Cur < Layers.Count ? PrepareHistoryTransfer() : default;
+            var snapshot = Take(name, transfer.Destination != null ? Active : null);
+            if (transfer.Destination != null)
+            {
+                // Finish all fallible layer preparation before retiring the donor.
+                // Use a fresh Bitmap identity for thumbnail and recovery caches.
+                discarded.Add(Hist[0]);
+                Hist.RemoveAt(0);
+                HI--;
+                transfer.Apply();
+                snapshot.Ls[Cur].Img = Active.Frozen = transfer.Destination;
+                Active.Dirty = false;
+            }
+#else
             var snapshot = Take(name);
+#endif
             snapshot.Revision = selectionOnly && HI >= 0 ? Hist[HI].Revision : nextRevision++;
             if (HI < Hist.Count - 1)
             {
@@ -931,7 +971,7 @@ namespace PaintClone
             // The budget walk already knows which immutable bitmaps are still
             // referenced. Do not scan 60 snapshots again on every eviction.
             var retained = new HashSet<Bitmap>(Layers.Count);
-            int removeCount = OldestRetainedHistoryIndex(1024L * 1024 * 1024, retained);
+            int removeCount = OldestRetainedHistoryIndex(HistoryBitmapBudget, retained);
             for (int i = 0; i < removeCount; i++) discarded.Add(Hist[i]);
             if (removeCount > 0) Hist.RemoveRange(0, removeCount);
             return retained;
@@ -1035,12 +1075,37 @@ namespace PaintClone
             // A failed clone/projection must not advance the cursor, dispose the
             // active document, or expose a partially restored stack to observers.
 #if GMPDT_UNIFIED
-            foreach (var transfer in transfers) transfer.Apply();
+            // A pixel-only history step can use the same damage path as a stroke.
+            // Require matching layer identities (validated by transfer preparation)
+            // and identical rendering metadata. Never infer damage from the tool name.
+            bool regional = W == s.W && H == s.H && Layers.Count == restored.Count &&
+                Cur == s.Cur && CanCompositeRegion();
+            Rectangle damage = Rectangle.Empty;
+            for (int i = 0; i < transfers.Length; ++i)
+            {
+                if (regional)
+                {
+                    var old = Layers[i];
+                    var next = restored[i];
+                    regional = transfers[i].Destination != null && old.Ink == null &&
+                        old.Visible == next.Visible && old.Opacity == next.Opacity && old.Blend == next.Blend &&
+                        ReferenceEquals(old.Settings, next.Settings) && ReferenceEquals(old.RasterMask, next.RasterMask) &&
+                        old.RasterMaskEnabled == next.RasterMaskEnabled;
+                }
+                var area = transfers[i].Apply();
+                if (!area.IsEmpty) damage = damage.IsEmpty ? area : Rectangle.Union(damage, area);
+            }
 #endif
             var previous = Layers;
             W = s.W; H = s.H; Mask = s.Mask; PrintProfile = s.PrintProfile; Layers = restored;
             HI = index;
-            Cur = Math.Max(0, Math.Min(s.Cur, Layers.Count - 1)); InvalidateComposite();
+            Cur = Math.Max(0, Math.Min(s.Cur, Layers.Count - 1));
+#if GMPDT_UNIFIED
+            if (regional && !damage.IsEmpty && (long)damage.Width * damage.Height <= (long)W * H / 2)
+                InvalidateComposite(damage);
+            else
+#endif
+                InvalidateComposite();
             foreach (var layer in previous) layer.Bmp.Dispose();
             Changed?.Invoke();
         }
