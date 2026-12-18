@@ -12,15 +12,20 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
           global-json-file: global.json
       - shell: pwsh
-        run: ./scripts/canvas-trace/run.ps1
+        run: |
+          ./scripts/canvas-trace/run.ps1 1ccf9e14f2beb0d03a306561bc01b3b0f80d028b
+          Move-Item frames.jsonl baseline.jsonl
+          ./scripts/canvas-trace/run.ps1 d5f80a4c944db8462c561f49c10ce87cf15b2e7b
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: canvas-frames
           path: |
+            baseline.jsonl
             frames.jsonl
             trace-error.txt

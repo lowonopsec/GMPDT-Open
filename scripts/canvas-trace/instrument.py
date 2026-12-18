@@ -20,9 +20,12 @@ def instrument(file, methods):
         assert code.count(signature) == 1, signature
         pos = code.index('{', code.index(signature)) + 1
         code = code[:pos] + f'\n            using var traceTimer = TraceClock.Start("{label}");' + code[pos:]
+    if file.name == 'Core.cs':
+        code = code.replace('transfer.Apply();\n                snapshot.Ls',
+            'using (TraceClock.Start("recycle")) transfer.Apply();\n                snapshot.Ls')
     if file.name == 'DocumentView.cs':
         pos = code.index('        }\n\n        private Point ToScreen')
-        code = code[:pos] + '            MainWindow.Frame?.TrySetResult();\n' + code[pos:]
+        code = code[:pos] + '            if (MainWindow.Renderer == null) context.Custom(new UiRendererDiagnostics.RendererProbe.ProbeFrame(new Rect(0, 0, 1, 1), new UiRendererDiagnostics.RendererProbe(v => MainWindow.Renderer = v))); MainWindow.NoteFrame();\n' + code[pos:]
     file.write_text(code)
 
 instrument(root / 'Core.cs', {'Snapshot Take(': 'history', 'public Bitmap Composite(': 'composite',
@@ -32,3 +35,7 @@ instrument(desktop / 'DocumentView.cs', {'override void Render(': 'render', 'voi
     'void CopyToSurfaceWindow(': 'copy', 'void EnsureSurface(': 'surface'})
 instrument(desktop / 'MainWindow.axaml.cs', {'void OnDocumentChanged(': 'changed', 'void FinishStroke(': 'finish',
     'void OnViewPointerMoved(': 'move'})
+
+probe = desktop / 'UiRendererDiagnostics.cs'
+probe.write_text(probe.read_text().replace('private sealed class RendererProbe', 'internal sealed class RendererProbe')
+    .replace('private sealed class ProbeFrame', 'internal sealed class ProbeFrame'))
