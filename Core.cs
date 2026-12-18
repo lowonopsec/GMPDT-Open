@@ -1035,12 +1035,37 @@ namespace PaintClone
             // A failed clone/projection must not advance the cursor, dispose the
             // active document, or expose a partially restored stack to observers.
 #if GMPDT_UNIFIED
-            foreach (var transfer in transfers) transfer.Apply();
+            // A pixel-only history step can use the same damage path as a stroke.
+            // Require matching layer identities (validated by transfer preparation)
+            // and identical rendering metadata. Never infer damage from the tool name.
+            bool regional = W == s.W && H == s.H && Layers.Count == restored.Count &&
+                Cur == s.Cur && CanCompositeRegion();
+            Rectangle damage = Rectangle.Empty;
+            for (int i = 0; i < transfers.Length; ++i)
+            {
+                if (regional)
+                {
+                    var old = Layers[i];
+                    var next = restored[i];
+                    regional = transfers[i].Destination != null && old.Ink == null &&
+                        old.Visible == next.Visible && old.Opacity == next.Opacity && old.Blend == next.Blend &&
+                        ReferenceEquals(old.Settings, next.Settings) && ReferenceEquals(old.RasterMask, next.RasterMask) &&
+                        old.RasterMaskEnabled == next.RasterMaskEnabled;
+                }
+                var area = transfers[i].Apply();
+                if (!area.IsEmpty) damage = damage.IsEmpty ? area : Rectangle.Union(damage, area);
+            }
 #endif
             var previous = Layers;
             W = s.W; H = s.H; Mask = s.Mask; PrintProfile = s.PrintProfile; Layers = restored;
             HI = index;
-            Cur = Math.Max(0, Math.Min(s.Cur, Layers.Count - 1)); InvalidateComposite();
+            Cur = Math.Max(0, Math.Min(s.Cur, Layers.Count - 1));
+#if GMPDT_UNIFIED
+            if (regional && !damage.IsEmpty && (long)damage.Width * damage.Height <= (long)W * H / 2)
+                InvalidateComposite(damage);
+            else
+#endif
+                InvalidateComposite();
             foreach (var layer in previous) layer.Bmp.Dispose();
             Changed?.Invoke();
         }

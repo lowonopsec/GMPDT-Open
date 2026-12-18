@@ -8,6 +8,47 @@ namespace Gmpdt.UiTests;
 public sealed class DocumentRestoreTests
 {
     [Fact]
+    public void HistoryRepairsChangedPixelsAcrossLayersIncludingUncommittedPreviews()
+    {
+        using var doc = new Document(256, 192, true);
+        doc.AddLayer();
+        doc.Active.Bmp.SetPixel(108, 85, Color.Red);
+        doc.Commit("Stroke");
+        doc.Layers[0].Bmp.SetPixel(87, 100, Color.Green);
+        doc.InvalidateComposite();
+        var cache = doc.Composite();
+        long revision = doc.DisplayRevision;
+        doc.AcknowledgeDisplayRevision(revision);
+        doc.Undo();
+        Assert.Equal(Rectangle.FromLTRB(87, 85, 109, 101), doc.DisplayRegionSince(revision));
+        Assert.Same(cache, doc.Composite());
+        Assert.Equal(Color.White.ToArgb(), cache.GetPixel(87, 100).ToArgb());
+        Assert.Equal(Color.White.ToArgb(), cache.GetPixel(108, 85).ToArgb());
+        revision = doc.DisplayRevision;
+        doc.AcknowledgeDisplayRevision(revision);
+        doc.Redo();
+        Assert.Equal(new Rectangle(108, 85, 1, 1), doc.DisplayRegionSince(revision));
+        Assert.Same(cache, doc.Composite());
+        Assert.Equal(Color.Red.ToArgb(), cache.GetPixel(108, 85).ToArgb());
+    }
+
+    [Fact]
+    public void HistoryWithOpacityAndPixelChangeStillRebuildsOutsideTheStroke()
+    {
+        using var doc = new Document(256, 192, true);
+        doc.AddLayer();
+        doc.Active.Bmp.SetPixel(0, 0, Color.Black);
+        doc.Commit("Base");
+        doc.Active.Opacity = .2f;
+        doc.Active.Bmp.SetPixel(100, 80, Color.Red);
+        doc.Commit("Fade");
+        long revision = doc.DisplayRevision;
+        doc.Undo();
+        Assert.Null(doc.DisplayRegionSince(revision));
+        Assert.Equal(Color.Black.ToArgb(), doc.Composite().GetPixel(0, 0).ToArgb());
+    }
+
+    [Fact]
     public void FailedRestoreKeepsTheLiveStackCursorAndUncommittedPixels()
     {
         using var doc = new Document(17, 11, false);
