@@ -87,6 +87,8 @@ public sealed partial class MainWindow
                 for (int i = 0; i < 17; i++)
                     await Sample(mode + "-repair", view.RefreshCursor);
             }
+            await Sample("flip", () => FlipActiveLayer(true));
+            await Sample("invert", () => AutomationApplyEffect(JsonSerializer.SerializeToElement(new { effect = "Invert Colors" })));
             Environment.Exit(0);
         }
         catch (Exception e) { File.WriteAllText("trace-error.txt", e.ToString()); Environment.Exit(2); }

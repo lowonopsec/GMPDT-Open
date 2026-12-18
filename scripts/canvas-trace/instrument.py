@@ -26,7 +26,7 @@ def instrument(file, methods):
     file.write_text(code)
 
 instrument(root / 'Core.cs', {'Snapshot Take(': 'history', 'public Bitmap Composite(': 'composite',
-    'void RebuildComposite(': 'rebuild', 'void Restore(int index)': 'restore'})
+    'void RebuildComposite(': 'rebuild', 'void Restore(int index)': 'restore', 'void InvalidateComposite()': 'fullInvalidation'})
 instrument(root / 'EditTimelapseCore.cs', {'void Capture(Document doc)': 'timelapse'})
 instrument(desktop / 'DocumentView.cs', {'override void Render(': 'render', 'void FilterOverview(': 'filter',
     'void CopyToSurfaceWindow(': 'copy', 'void EnsureSurface(': 'surface'})

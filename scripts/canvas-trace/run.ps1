@@ -12,6 +12,7 @@ dotnet build "$work/src/Gmpdt.Desktop" -c Release -p:NuGetLockFilePath=packages.
 $exe = "$work/src/Gmpdt.Desktop/bin/Release/net10.0/GMPDT.Linux.exe"
 $child = Start-Process $exe -ArgumentList '--no-plugins' -WorkingDirectory (Get-Location).Path -PassThru
 if (!$child.WaitForExit(240000)) { $child.Kill(); throw 'Trace timeout' }
+if (Test-Path frames.jsonl) { Get-Content frames.jsonl | ForEach-Object { Write-Host "FRAME $_" } }
 if ($child.ExitCode) {
     if (Test-Path trace-error.txt) { Get-Content trace-error.txt }
     throw "Trace exited with $($child.ExitCode)"
