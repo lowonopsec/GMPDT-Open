@@ -9,6 +9,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Styling;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -115,6 +117,25 @@ namespace PaintClone
             if (paletteGrid == null) return;
             paletteGrid.Columns = PaletteLibrary.PageColumns;
             paletteGrid.Rows = PaletteLibrary.PageRows;
+
+            // A palette chip encodes artwork data, not the button skin. Use a
+            // direct color face only in authored layouts, avoiding theme-fill
+            // setters on Fluent's presenter in any interactive state.
+            Styles.Add(new Style(s => s.Is<Window>().Class("authoredWorkspace")
+                .Descendant().OfType<Button>().Class("paletteColorChip"))
+            {
+                Setters =
+                {
+                    new Setter(TemplatedControl.TemplateProperty, new FuncControlTemplate((_, _) =>
+                    {
+                        var face = new Border();
+                        face.Bind(Border.BackgroundProperty, new TemplateBinding(TemplatedControl.BackgroundProperty));
+                        face.Bind(Border.BorderBrushProperty, new TemplateBinding(TemplatedControl.BorderBrushProperty));
+                        face.Bind(Border.BorderThicknessProperty, new TemplateBinding(TemplatedControl.BorderThicknessProperty));
+                        return face;
+                    })),
+                },
+            });
 
             paletteColors.Clear();
             paletteColors.AddRange(PaletteLibrary.DefaultPalette.Colors);
@@ -379,6 +400,7 @@ namespace PaintClone
                 Tag = index,
             };
             swatch.Classes.Add("unskinned");
+            swatch.Classes.Add("paletteColorChip");
             string label = PaletteFiles.Hex(color);
             AutomationProperties.SetName(swatch, label);
             ToolTip.SetTip(swatch, label);

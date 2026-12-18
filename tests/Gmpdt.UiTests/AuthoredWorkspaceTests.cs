@@ -114,6 +114,154 @@ public sealed class AuthoredWorkspaceTests
         finally { Close(window); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(1920, 1080)]
+    [InlineData(1920, 1009)] // Observed native client size on the 1080p display.
+    [InlineData(1913, 1030)] // Maximized client area after Windows chrome/taskbar.
+    public void AuthoredDesktopRailsKeepListsAndTheirActionsInSeparateVisibleRegions(int width, int height)
+    {
+        using var scratch = new ThemeFixture(useDesktopRails: true);
+        var window = Start(scratch);
+        try
+        {
+            window.Width = width;
+            window.Height = height;
+            var standard = EditorThemePreferences.LoadStartup();
+            window.ApplyEditorTheme(standard);
+            using (Render(window)) { }
+            var baseline = Snapshot(window);
+            Assert.True(window.InstallStandaloneTheme(scratch.Path, scratch.Installed));
+            using var frame = Render(window);
+            Assert.Equal(width, frame.Width);
+            Assert.Equal(height, frame.Height);
+            var client = new Rect(0, 0, width, height);
+            var left = Named<DockPanel>(window, "ToolsPanel");
+            var right = Named<Grid>(window, "InspectorPanel");
+            var leftBounds = Bounds(window, left);
+            var rightBounds = Bounds(window, right);
+            AssertVisibleIn(window, left, client);
+            AssertVisibleIn(window, right, client);
+
+            var tools = Named<ListBox>(window, "ToolBox");
+            var brushPane = Named<DockPanel>(window, "BrushPane");
+            var brushes = Named<ListBox>(window, "BrushPaneList");
+            var brushDetails = Named<TextBlock>(window, "BrushPaneDetails");
+            var brushActions = Assert.Single(brushPane.GetVisualDescendants().OfType<WrapPanel>(),
+                pane => pane.Classes.Contains("periodBrushCommands"));
+            AssertVisibleIn(window, tools, leftBounds);
+            AssertVisibleIn(window, brushPane, leftBounds);
+            var brushBounds = Bounds(window, brushPane);
+            AssertEndsBefore(Bounds(window, tools), brushBounds, "Tools / Brushes");
+            AssertVisibleIn(window, brushes, brushBounds);
+            AssertVisibleIn(window, brushActions, brushBounds);
+            Assert.False(brushDetails.IsVisible);
+            AssertEndsBefore(Bounds(window, brushes), Bounds(window, brushActions), "Brush list / actions");
+            foreach (var button in brushActions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible))
+                AssertVisibleIn(window, button, Bounds(window, brushActions));
+
+            var layers = Named<ListBox>(window, "LayerList");
+            var history = Named<ListBox>(window, "HistoryList");
+            var layerActions = Named<StackPanel>(window, "LayerControls");
+            var layerPane = Assert.IsType<DockPanel>(layers.Parent);
+            var historyPane = Assert.IsType<DockPanel>(history.Parent);
+            var palette = Named<UniformGrid>(window, "PaletteGrid");
+            var colorsPane = palette.GetVisualAncestors().OfType<DockPanel>()
+                .First(pane => pane.Classes.Contains("colorsBay"));
+            AssertVisibleIn(window, layerPane, rightBounds);
+            AssertVisibleIn(window, historyPane, rightBounds);
+            AssertVisibleIn(window, colorsPane, rightBounds);
+            AssertVisibleIn(window, layerActions, Bounds(window, layerPane));
+            AssertVisibleIn(window, palette, Bounds(window, colorsPane));
+            AssertEndsBefore(Bounds(window, layers), Bounds(window, layerActions), "Layer list / actions");
+            AssertEndsBefore(Bounds(window, layerPane), Bounds(window, historyPane), "Layers / History");
+            AssertEndsBefore(Bounds(window, historyPane), Bounds(window, colorsPane), "History / Colors");
+            foreach (var name in new[] { "LayerVisible", "LayerOpacity", "BlendBox", "LayerPropertiesAction" })
+                AssertVisibleIn(window, Named<Control>(window, name), Bounds(window, layerActions));
+
+            foreach (var list in new[] { tools, brushes, layers, history })
+            {
+                Assert.True(list.ClipToBounds, $"{list.Name} must clip rows to their list.");
+                Assert.True(list.ItemCount > 0);
+                var container = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(0));
+                AssertVisibleIn(window, container, Bounds(window, list));
+            }
+
+            window.SetStudioToolsVisible(false);
+            window.SetStudioInspectorVisible(false);
+            using (Render(window)) { }
+            window.SetStudioToolsVisible(true);
+            window.SetStudioInspectorVisible(true);
+            using (Render(window)) { }
+            window.DeactivateStandaloneTheme();
+            using (Render(window)) { }
+            Assert.DoesNotContain("authoredWorkspace", window.Classes);
+            Assert.Equal(baseline, Snapshot(window));
+        }
+        finally { Close(window); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1920, 1080)]
+    [InlineData(1920, 1009)] // Observed native client size on the 1080p display.
+    [InlineData(1913, 1030)]
+    public void AuthoredDesktopPaletteRendersRealSwatchRgbAndPreservesItWhenClicked(int width, int height)
+    {
+        using var scratch = new ThemeFixture(useDesktopRails: true);
+        var window = Start(scratch);
+        try
+        {
+            window.Width = width;
+            window.Height = height;
+            Assert.True(window.InstallStandaloneTheme(scratch.Path, scratch.Installed));
+            using var before = Render(window);
+            var palette = Named<UniformGrid>(window, "PaletteGrid");
+            var buttons = palette.Children.OfType<Button>().Where(button => button.Tag is int).ToArray();
+            var colors = window.PaletteSwatches;
+            var opaque = buttons.Where(button => (colors[(int)button.Tag].Argb >> 24) == 255).ToArray();
+            Assert.True(opaque.Select(button => colors[(int)button.Tag].Argb).Distinct().Count() >= 8);
+            foreach (var swatch in opaque)
+                AssertRenderedSwatch(window, before, swatch, colors[(int)swatch.Tag]);
+
+            var saturated = opaque.First(button =>
+            {
+                var color = new SKColor(colors[(int)button.Tag].Argb);
+                return color.Red > 175 && color.Green < 100 && color.Blue < 100;
+            });
+            var selected = colors[(int)saturated.Tag];
+            int history = Named<DocumentView>(window, "View").Document.HI;
+            var center = Bounds(window, saturated).Center;
+            window.MouseMove(center);
+            using (var hovered = Render(window)) AssertRenderedSwatch(window, hovered, saturated, selected);
+            window.MouseDown(center, MouseButton.Left);
+            using (var pressed = Render(window)) AssertRenderedSwatch(window, pressed, saturated, selected);
+            window.MouseUp(center, MouseButton.Left);
+            Assert.Equal(selected.Argb, window.PrimaryArgb);
+            using (var after = Render(window)) AssertRenderedSwatch(window, after, saturated, selected);
+            Assert.Equal(history, Named<DocumentView>(window, "View").Document.HI);
+
+            window.DeactivateStandaloneTheme();
+            using (Render(window)) { }
+            Assert.Equal(selected.Argb, window.PrimaryArgb);
+            Assert.Equal(colors.ToArray(), window.PaletteSwatches.ToArray());
+        }
+        finally { Close(window); }
+    }
+
+    private static void AssertEndsBefore(Rect above, Rect below, string controls) =>
+        Assert.True(above.Bottom <= below.Top + 1, $"{controls} overlap: {above}; {below}.");
+
+    private static void AssertRenderedSwatch(Window window, SKBitmap frame, Button swatch, PaletteSwatchInfo info)
+    {
+        var bounds = Bounds(window, swatch);
+        var point = bounds.Center;
+        Assert.InRange(point.X, 0, frame.Width - 1);
+        Assert.InRange(point.Y, 0, frame.Height - 1);
+        var actual = frame.GetPixel((int)point.X, (int)point.Y);
+        var expected = new SKColor(info.Argb);
+        Assert.True(expected == actual,
+            $"Swatch {info.Hex} at {bounds} rendered {actual}; expected {expected}.");
+    }
+
     [AvaloniaFact]
     public void AuthoredWorkspaceDoesNotLeakLayoutIntoDefaultBuiltInOrOldPeriodPackage()
     {
@@ -465,7 +613,7 @@ public sealed class AuthoredWorkspaceTests
         internal string Installed => System.IO.Path.Combine(root.FullName, "installed");
         internal string Surround => System.IO.Path.Combine(root.FullName, "surround.json");
 
-        internal ThemeFixture(bool useBundledTestFont = false)
+        internal ThemeFixture(bool useBundledTestFont = false, bool useDesktopRails = false)
         {
             const string manifest = """
                 {
@@ -494,6 +642,22 @@ public sealed class AuthoredWorkspaceTests
                 }
                 """;
             var data = JsonNode.Parse(manifest)!.AsObject();
+            if (useDesktopRails)
+            {
+                var layout = data["variants"]!["authored"]!["chrome"]!["workspaceLayout"]!;
+                layout["leftWidth"] = 216;
+                layout["rightWidth"] = 264;
+                data["variants"]!["authored"]!["theme"]!["skin"] = JsonNode.Parse("""
+                    {
+                      "radius":0,"border":1,"transitionMs":0,
+                      "controls":{"button":{
+                        "normal":{"top":"#100C0A","bottom":"#100C0A","edge":"#59403A","text":"#F2E8DC","finish":"flat"},
+                        "hover":{"top":"#211815","bottom":"#211815","edge":"#FF715D","text":"#F2E8DC","finish":"flat"},
+                        "pressed":{"top":"#432423","bottom":"#432423","edge":"#FF715D","text":"#F2E8DC","finish":"flat"}
+                      }}
+                    }
+                    """);
+            }
             var sameLayout = data["variants"]!["authored"]!.DeepClone();
             sameLayout["theme"]!["colors"]!["text"] = "#E7B98D";
             data["variants"]!["new-ink"] = sameLayout;

@@ -66,9 +66,10 @@ public sealed partial class MainWindow
             LeavePeriodTextToolRail();
             foreach (var value in periodControlValues) value.Dispose();
             periodControlValues.Clear();
-            // Remove the compact rows before freeing their themed bitmaps.
+            // Rebuild detaches the old preview sources before freeing their
+            // bitmaps; the presenter may render again before removing its old rows.
             RebuildBrushList(this.FindControl<ListBox>("BrushPaneList"));
-            DisposePeriodBrushSwatches();
+            DisposePeriodBrushSwatches(defer: true);
         }
     }
 
@@ -273,11 +274,31 @@ public sealed partial class MainWindow
             }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
-    private void DisposePeriodBrushSwatches()
+    private static void ClearPeriodBrushPreviewSources(ListBox list)
     {
-        foreach (var image in periodBrushSwatches.Values) image.Dispose();
+        if (list == null) return;
+        foreach (var item in list.Items.OfType<ListBoxItem>())
+            if (item.Classes.Contains("periodTextBrushRow") && item.Content is Grid row &&
+                row.Children.OfType<Image>().FirstOrDefault() is { } preview)
+                preview.Source = null;
+    }
+
+    private void DisposePeriodBrushSwatches(bool defer = false)
+    {
+        ClearPeriodBrushPreviewSources(this.FindControl<ListBox>("BrushPaneList"));
+        var old = periodBrushSwatches.Values.ToArray();
         periodBrushSwatches.Clear();
         periodBrushInk = null;
+        if (old.Length == 0) return;
+
+        void Release()
+        {
+            foreach (var image in old) image.Dispose();
+        }
+        if (defer)
+            Avalonia.Threading.Dispatcher.UIThread.Post(Release, Avalonia.Threading.DispatcherPriority.Background);
+        else
+            Release();
     }
 
     private void EnterPeriodBrushCommands()

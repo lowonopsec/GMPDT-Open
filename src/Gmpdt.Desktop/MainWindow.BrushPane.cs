@@ -287,6 +287,9 @@ namespace PaintClone
             syncingBrushList = true;
             try
             {
+                // A detached compact row can still have a presentation pass
+                // pending. Strip its themed source while the cache is alive.
+                if (periodBrushSwatches.Count > 0) ClearPeriodBrushPreviewSources(list);
                 list.Items.Clear();
                 foreach (var preset in presets)
                     list.Items.Add(CreateBrushRow(preset, deferPreview: searching || brushCollectionBox?.SelectedItem is "Favorites"));

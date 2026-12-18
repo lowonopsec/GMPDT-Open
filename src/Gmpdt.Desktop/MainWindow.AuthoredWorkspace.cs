@@ -92,8 +92,8 @@ public sealed partial class MainWindow
         var toolBox = this.FindControl<ListBox>("ToolBox");
         var toolsHeading = this.FindControl<TextBlock>("WorkspaceToolsHeading");
         var strip = this.FindControl<Border>("DocumentStripFrame");
-        var rail = new Grid { Name = "AuthoredWorkspaceToolRail" };
-        var toolSection = new DockPanel();
+        var rail = new Grid { Name = "AuthoredWorkspaceToolRail", ClipToBounds = true };
+        var toolSection = new DockPanel { ClipToBounds = true };
         authoredToolRow = new RowDefinition();
         authoredBrushRow = new RowDefinition();
         bool toolsFirst = layout.Left[0] == "tools";
@@ -111,6 +111,7 @@ public sealed partial class MainWindow
         authoredWorkspaceRepairs.Add(() => brush.PropertyChanged -= OnAuthoredBrushPanePropertyChanged);
         RefreshAuthoredBrushRows();
         AuthoredValue(brush, WidthProperty, double.NaN);
+        ConstrainAuthoredRailContent(tools, brush, toolBox);
 
         if (this.FindControl<ToggleButton>("BrushDrawerToggle") is { } toggle &&
             this.FindControl<WrapPanel>("RasterToolStrip") is { } stripControls)
@@ -167,12 +168,7 @@ public sealed partial class MainWindow
             });
         }
 
-        foreach (var panel in workspacePanels)
-        {
-            double prior = panel.Row.MinHeight;
-            panel.Row.MinHeight = panel.Key switch { 'H' => 58, 'L' => 108, _ => 100 };
-            authoredWorkspaceRepairs.Add(() => panel.Row.MinHeight = prior);
-        }
+        ConstrainAuthoredInspectorRows(layout);
 
         AuthoredValue(this, MinWidthProperty, 800.0);
         AuthoredValue(this, MinHeightProperty, 600.0);
@@ -252,8 +248,14 @@ public sealed partial class MainWindow
     {
         if (authoredBrushRow == null) return;
         bool shown = authoredBrushPane?.IsVisible == true;
+        // The list must not steal the collection, search or command controls
+        // when the app is maximized into the desktop work area instead of into
+        // the nominal display size. Hidden shelves consume no space at all.
+        authoredToolRow.MinHeight = shown ? 76 : 0;
+        authoredBrushRow.MinHeight = shown ? 204 : 0;
         authoredToolRow.Height = new GridLength(shown ? 0.35 : 1, GridUnitType.Star);
         authoredBrushRow.Height = shown ? new GridLength(0.65, GridUnitType.Star) : new GridLength(0);
+        if (authoredBrushPane?.Parent is Grid rail) rail.RowSpacing = shown ? 6 : 0;
     }
 
     private void RefreshAuthoredWorkspacePlate()
@@ -299,6 +301,41 @@ public sealed partial class MainWindow
             }
     }
 
+    private void ConstrainAuthoredRailContent(DockPanel tools, DockPanel brush, ListBox toolBox)
+    {
+        AuthoredValue(tools, ClipToBoundsProperty, true);
+        AuthoredValue(brush, ClipToBoundsProperty, true);
+        AuthoredValue(toolBox, ClipToBoundsProperty, true);
+        AuthoredValue(toolBox, ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Auto);
+        if (this.FindControl<ListBox>("BrushPaneList") is { } presets)
+            AuthoredValue(presets, ClipToBoundsProperty, true);
+        if (this.FindControl<TextBlock>("BrushPaneDetails") is { } details)
+            AuthoredValue(details, IsVisibleProperty, false);
+    }
+
+    private void ConstrainAuthoredInspectorRows(EditorThemeWorkspaceLayout layout)
+    {
+        foreach (var panel in workspacePanels)
+        {
+            double prior = panel.Row.MinHeight;
+            panel.Row.MinHeight = panel.Key switch
+            {
+                'H' => 58,
+                'L' => 136,
+                _ when layout.ColorPicker == "hue-strip" => 236,
+                _ => 160,
+            };
+            authoredWorkspaceRepairs.Add(() => panel.Row.MinHeight = prior);
+            AuthoredValue(panel.Control, ClipToBoundsProperty, true);
+        }
+
+        // Keep controls in their own viewport when a neighboring section has
+        // many items. Preserve ordinary floating-panel geometry on reset.
+        foreach (var name in new[] { "LayerList", "HistoryList" })
+            if (this.FindControl<ListBox>(name) is { } list)
+                AuthoredValue(list, ClipToBoundsProperty, true);
+    }
+
     private void CompactAuthoredLayerControls(StackPanel controls)
     {
         AuthoredValue(controls, Panel.BackgroundProperty, Brushes.Transparent);
@@ -314,6 +351,32 @@ public sealed partial class MainWindow
             AuthoredValue(button, MinWidthProperty, 0d);
         }
         AuthoredValue(row, IsVisibleProperty, false);
+
+        if (controls.Children.OfType<Grid>().FirstOrDefault() is { } originalFields &&
+            this.FindControl<CheckBox>("LayerVisible") is { } visible &&
+            this.FindControl<Slider>("LayerOpacity") is { } opacity &&
+            this.FindControl<ComboBox>("BlendBox") is { } blend)
+        {
+            // A layer mode is a name, not only an arrow. Give it a full line
+            // so opacity and visibility never squeeze the text out.
+            var fields = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                RowDefinitions = new RowDefinitions("Auto,Auto"),
+                Margin = originalFields.Margin,
+                ColumnSpacing = 6,
+                RowSpacing = 2,
+            };
+            controls.Children.Insert(controls.Children.IndexOf(originalFields), fields);
+            authoredWorkspaceRepairs.Add(() => controls.Children.Remove(fields));
+            AuthoredValue(originalFields, IsVisibleProperty, false);
+            MoveAuthoredControl(visible, fields, 0, row: 0, column: 0);
+            MoveAuthoredControl(opacity, fields, 1, row: 0, column: 1);
+            MoveAuthoredControl(blend, fields, 2, row: 1, column: 0);
+            int span = Grid.GetColumnSpan(blend);
+            Grid.SetColumnSpan(blend, 2);
+            authoredWorkspaceRepairs.Add(() => Grid.SetColumnSpan(blend, span));
+        }
     }
 
     private void CompactAuthoredColors(HsvColorPicker picker)

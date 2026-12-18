@@ -131,7 +131,7 @@ public sealed class StandaloneThemeLifecycleTests
         blend.IsDropDownOpen = true;
         Render(window);
         var popup = PopupBorder(blend);
-        var popupBefore = (popup.Background, popup.BorderBrush, popup.CornerRadius);
+        var popupBefore = PopupAppearance(popup);
 
         var package = scratch.WritePackage("qa-orchid");
         Assert.True(window.InstallStandaloneTheme(package, scratch.Storage));
@@ -174,7 +174,8 @@ public sealed class StandaloneThemeLifecycleTests
             Assert.Equal(baselineBackground, Background(dialog));
             blend.IsDropDownOpen = true;
             Render(window);
-            Assert.Equal(popupBefore, (popup.Background, popup.BorderBrush, popup.CornerRadius));
+            Assert.Same(popup, PopupBorder(blend));
+            Assert.Equal(popupBefore, PopupAppearance(popup));
             Assert.Equal(selectedBlend, blend.SelectedIndex);
             Assert.Equal(canvasPixel, CanvasPixel(window, view));
         }
@@ -185,6 +186,17 @@ public sealed class StandaloneThemeLifecycleTests
         }
     }
 
+    // Dynamic theme resources can recreate brushes with the same visual values.
+    private static ((Color Color, double Opacity) Background, (Color Color, double Opacity) Border, CornerRadius Radius)
+        PopupAppearance(Border popup)
+    {
+        static (Color, double) Solid(IBrush brush)
+        {
+            var solid = Assert.IsAssignableFrom<ISolidColorBrush>(brush);
+            return (solid.Color, solid.Opacity);
+        }
+        return (Solid(popup.Background), Solid(popup.BorderBrush), popup.CornerRadius);
+    }
     private static Border PopupBorder(ComboBox combo) =>
         Assert.IsType<Border>(combo.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == "PART_Popup").Child);
 
