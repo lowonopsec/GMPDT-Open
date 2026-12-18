@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.6.0
+
+- Install standalone theme packs with opt-in workspace layouts, custom menus, fonts, images, and interface sounds. The default layout and existing themes are unchanged. Botanical Nocturne is not bundled.
+- Reduce stalls when undoing, redoing, and finishing brush strokes on large documents. Layer lists and Gaussian Blur also do less work.
+- Save layer visibility presets for expression or lighting variants and export selected looks as PNGs in a ZIP. Copy and reuse editable effect stacks.
+- Keep individual frame durations when editing effect animations, use less temporary memory when exporting APNG and animated GIF, and drag comic panel borders directly in the preview.
+- Find tools and commands from the keyboard, share workspace layouts and shortcuts, and reuse custom palettes. Optional interface clicks are off by default.
+- Protect original files when saving layered edits and honor JPEG orientation metadata.
+
 ## 2.5.0
 
 - Start an illustration on an eight-layer canvas, with comic finishes, shading swatches, and offline brush sharing.
