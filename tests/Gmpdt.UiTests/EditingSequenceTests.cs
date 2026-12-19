@@ -95,4 +95,31 @@ public sealed class EditingSequenceTests
         Assert.All(doc.Layers, l => Assert.True(l.Visible));
         Assert.Equal(history, doc.HI);
     }
+
+    [Fact]
+    public async Task RampChangesOnlyLinkedParametersAndRejectsMismatchedStacks()
+    {
+        using var doc = new Document(2, 2, true);
+        doc.AddLayer();
+        var template = new EffectRecipe(1, "Texture", [new("Surface Blur", [7, 20], true, 123)]);
+        var step = new EditStep(EditAction.RampStack, 0, 100, template,
+            [new("Finish", 50, [new(0, "Surface Blur", 0, 3, 9, false)])]);
+        var sequence = new EditingSequence(1, "Ramp", EditScope.Selected, [step]);
+        doc.Layers[0].Settings = new LayerSettings { EffectStack = template };
+        var target = doc.Layers.ToArray();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            LayerSequence.ApplyAsync(doc, target, sequence, () => true, Token));
+        Assert.Same(template, target[0].Settings.EffectStack);
+        target[1].Settings = new LayerSettings
+        {
+            EffectStack = new(1, "Keep", [new("Surface Blur", [6, 35], false, 99)])
+        };
+        Assert.True(await LayerSequence.ApplyAsync(doc, target, sequence, () => true, Token));
+        Assert.Equal(3, target[0].Settings.EffectStack.Steps[0].Values[0]);
+        var result = target[1].Settings.EffectStack.Steps[0];
+        Assert.Equal(new double[] { 9, 35 }, result.Values.ToArray());
+        Assert.False(result.Enabled);
+        Assert.Equal(99, result.Seed);
+        Assert.False(await LayerSequence.ApplyAsync(doc, target, sequence, () => true, Token));
+    }
 }

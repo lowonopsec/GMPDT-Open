@@ -75,16 +75,20 @@ Set **Manage → Frame step…** to 2 to jump by twos with **Alt+Up** and
    Keep APNG if you need transparency. Confirm the final filename before
    replacing an existing export.
 
-### Animate an effect between two keyframes
+### Animate an effect with keyframes
 
 1. Open **Animation Timeline**. With an empty timeline, **Animate effect…** uses a snapshot of the ordinary active canvas. With a populated timeline, select an ordinary frame to use as the source.
-2. Choose a built-in effect or an enabled effect plug-in. Under **Animate**, pick a numeric parameter or **Effect strength (%)** to fade between the original and fully effected frames. Set the start and end values, frame count, and duration. Choose straight **Linear** interpolation or **Ease in and out**. Scrub the preview to check exactly what intermediate frames look like.
+2. Choose a built-in effect or an enabled effect plug-in. Under **Animate**, pick a numeric parameter or **Effect strength (%)** to fade between the original and fully effected frames. Set the start and end values, frame count, and duration. Choose **Linear**, **Ease in and out** or **Stepped** to hold each value until the next key. Expand **Interior keyframes**, enter a frame number and value, and choose **Set key**. Repeat for each turning point. Use **Remove key** to clear one. Scrub the preview to check exactly what intermediate frames look like.
 3. Click **Add frames** to append the clip. The source artwork remains unchanged. Play or export the timeline as GIF or APNG as usual.
-4. Save a **.gmpanim** project to keep the source snapshot and both keyframes. Select any frame in an intact effect clip and click **Animate effect…** again to change the endpoints or timing and **Update frames**. Updates replace only the generated clip; unrelated frames are left in place.
+4. Save a **.gmpanim** project to keep the source snapshot and keyframes. Select any frame in an intact effect clip and click **Animate effect…** again to change the endpoints or timing and **Update frames**. Updates replace only the generated clip; unrelated frames are left in place.
    If you've set different holds on individual frames, those durations are kept
    by default when the frame count stays the same. Clear **Keep individual frame
    durations** to apply one duration, or change the frame count to use the
-   displayed duration for the new frames.
+   displayed duration for the new frames. With different holds, enable
+   **Interpolate by elapsed time** to weight the changes by time between
+   frame starts. The default gives each frame equal weight. Old versions
+   can display the rendered clip but may discard interior keys or easing
+   metadata when editing or saving it.
 
 Moving, removing, painting into, replacing, or inserting a duplicate between individual effect frames turns that clip into ordinary frames. To preserve the editable keyframes, change them in the effect dialog instead. One parameter is animated at a time; other settings stay at their defaults. Plug-in clips keep their rendered frames when the plug-in is unavailable, but require the enabled plug-in to regenerate. Animation projects with editable effect clips require a build that supports the newer project version. GIF and APNG files contain rendered frames only.
 

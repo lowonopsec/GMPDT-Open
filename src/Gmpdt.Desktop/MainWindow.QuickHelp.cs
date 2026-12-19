@@ -94,6 +94,9 @@ public sealed partial class MainWindow
                 " or previous panel" + Shortcut("focus-previous") + ". Return to the canvas" + Shortcut("focus-canvas") +
                 ". Edit the current parameter" + Shortcut("edit-parameter") + " or a focused slider" + Shortcut("slider-value") +
                 ". In Find Command" + Shortcut("find-command") + ", try size 12, layer opacity -=10, layer 2 or frame 3.");
+            Section("Repeated edits", "Open Advanced Edit" + Shortcut("advanced-edit") +
+                " for layer sequences. Use Repeat Last Edit" + Shortcut("repeat-edit") +
+                " to apply the last eligible edit to a new target. Focus the timeline frame list for timing commands.");
             Section("Keep a working copy", "File → Save As" + Shortcut("save-as") +
                 " → .gmpdt keeps layers, history and recorded timelapse. Use File → Export for a finished picture.");
         }

@@ -7,6 +7,11 @@ This document covers the source and Windows/Linux packages built from it.
 
 ## Original code and assets
 
+The [Advanced Edit capture](user-guide/images/advanced-edit.png) shows the
+GMPDT dialog with a synthetic two-step sequence and no third-party artwork.
+It is distributed under GPL-3.0-or-later. Set `GMPDT_SEQUENCE_CAPTURE` to a
+PNG output path and run `SequenceDialogTests` to reproduce it.
+
 The [illustration starter screenshot](user-guide/images/illustration-start.png)
 is a headless Avalonia capture of GMPDT's New Image dialog. Choose the
 Illustration 3:4 preset and the eight-layer illustration stack to reproduce

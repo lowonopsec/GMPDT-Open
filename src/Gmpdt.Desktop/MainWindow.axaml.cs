@@ -2121,8 +2121,8 @@ namespace PaintClone
                 await ShowLayerProperties();
                 return;
             }
-            if (e.Source is TextBox) return;
-            if (e.Key is Key.F2 or Key.Q or Key.X && e.KeyModifiers == KeyModifiers.None && !ShortcutFocusIsTextInput(e.Source))
+            if (ShortcutFocusIsTextInput(e.Source)) return;
+            if (e.Key is Key.F2 or Key.Q or Key.X && e.KeyModifiers == KeyModifiers.None)
             {
                 e.Handled = true;
                 if (e.Key == Key.F2) await ShowToolWheelAsync();

@@ -76,9 +76,25 @@ public sealed partial class MainWindow
         return EditingSequence.Read(stream);
     }
 
+    // Read once when a picker opens, never on the hot key or search-as-you-type path.
+    private static Dictionary<string, string> SequenceNames()
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (int i = 1; i <= 8; i++)
+        {
+            try
+            {
+                string path = SequencePath(i);
+                if (File.Exists(path)) names["sequence." + i] = ReadSequence(path).Name;
+            }
+            catch (Exception ex) when (PortableWorkspace.IsFileError(ex)) { }
+        }
+        return names;
+    }
+
     private async Task RunWorkflowEditAsync(string id, EditingSequence initial = null)
     {
-        if (workflowBusy || windowClosed || doc == null || ActivePrecisionPane != null ||
+        if (workflowBusy || windowClosed || doc == null || ActivePrecisionPane != null || periodEffectOverlay != null ||
             CanvasGestureActive || HasCanvasDraft) return;
         workflowBusy = true;
         try
@@ -150,6 +166,8 @@ public sealed partial class MainWindow
         EditAction.ToggleVisibility => "Toggle visibility",
         EditAction.ReplaceStack => "Replace live stack",
         EditAction.AppendStack => "Append live stack",
+        EditAction.AdjustStack => "Adjust linked parameters",
+        EditAction.RampStack => "Interpolate linked controls (%)",
         EditAction.FilterSelection => "Filter selected pixels",
         _ => throw new ArgumentOutOfRangeException(nameof(action))
     };
@@ -240,18 +258,24 @@ public sealed partial class MainWindow
         {
             var action = (EditAction)operation.SelectedIndex;
             firstField.IsVisible = action is EditAction.SetOpacity or EditAction.OffsetOpacity or
-                EditAction.ScaleOpacity or EditAction.InterpolateOpacity;
-            endField.IsVisible = action == EditAction.InterpolateOpacity;
+                EditAction.ScaleOpacity or EditAction.InterpolateOpacity or EditAction.RampStack;
+            endField.IsVisible = action is EditAction.InterpolateOpacity or EditAction.RampStack;
             effects.IsVisible = action >= EditAction.ReplaceStack;
             stackLabel.Text = (recipe?.Name ?? "Choose a recipe") + $" · {controls.Length} linked controls" +
-                (action == EditAction.FilterSelection ? " · Changes raster pixels inside the selection" : "");
+                (action switch
+                {
+                    EditAction.FilterSelection => " · Changes raster pixels inside the selection",
+                    EditAction.AdjustStack => " · Updates only mapped parameters in matching layer stacks",
+                    EditAction.RampStack => " · Drives every linked control from Value to End across matching layer stacks",
+                    _ => ""
+                });
             update.IsEnabled = list.SelectedIndex >= 0;
         }
         EditStep EditorStep()
         {
             var action = (EditAction)operation.SelectedIndex;
             var step = action >= EditAction.ReplaceStack
-                ? new EditStep(action, Recipe: recipe, Controls: controls)
+                ? new EditStep(action, (double)(value.Value ?? 0), (double)(end.Value ?? 100), recipe, controls)
                 : new EditStep(action, (double)(value.Value ?? 0), (double)(end.Value ?? 100));
             step.Resolve();
             return step;
@@ -301,7 +325,15 @@ public sealed partial class MainWindow
             }
             UpdateFields();
         };
-        operation.SelectionChanged += (_, _) => UpdateFields();
+        operation.SelectionChanged += (_, _) =>
+        {
+            if ((EditAction)operation.SelectedIndex is EditAction.RampStack or EditAction.InterpolateOpacity)
+            {
+                value.Value = 0;
+                end.Value = 100;
+            }
+            UpdateFields();
+        };
         effects.Children.Add(stackLabel);
         effects.Children.Add(WorkflowRow(
             ActionButton("Use active stack", () => { recipe = active; controls = []; UpdateFields(); }),

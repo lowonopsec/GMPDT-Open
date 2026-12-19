@@ -27,7 +27,7 @@ public sealed partial class MainWindow
         internal string Keywords => DirectTool?.Aliases ?? Workflow?.Id ?? (Menu == null ? "" : AutomationProperties.GetName(Menu) ?? "");
     }
 
-    private IEnumerable<SearchCommand> SearchableCommands(Menu menu)
+    private IEnumerable<SearchCommand> SearchableCommands(Menu menu, Dictionary<string, string> sequences = null)
     {
         foreach (var command in CommandSearchItems(menu.Items.OfType<MenuItem>(), ""))
             yield return command;
@@ -37,6 +37,11 @@ public sealed partial class MainWindow
             if (!IsWorkflowCommand(binding) || binding.Id is "advanced-edit" or "repeat-edit" ||
                 !CanRunWorkflow(binding)) continue;
             var caption = binding.Label.Split(": ", 2);
+            if (binding.Id.StartsWith("sequence.", StringComparison.Ordinal))
+            {
+                if (sequences == null || !sequences.TryGetValue(binding.Id, out var name)) continue;
+                caption[1] += " · " + name;
+            }
             yield return new SearchCommand(null, caption[1], caption[0],
                 EditorShortcuts.Effective(binding, shortcutOverrides)?.ToString() ?? "", Workflow: binding);
         }
@@ -168,6 +173,7 @@ public sealed partial class MainWindow
 
     private async Task<SearchCommand> ChooseCommandAsync(Menu editorMenu, bool fromTimeline)
     {
+        var sequences = SequenceNames();
         var picker = new Window
         {
             Title = "Find Command", Width = 520, Height = 480, MinWidth = 350, MinHeight = 300,
@@ -210,7 +216,7 @@ public sealed partial class MainWindow
             var query = (search.Text ?? "").Trim();
             var terms = query.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             static bool Contains(string value, string term) => value.Contains(term, StringComparison.OrdinalIgnoreCase);
-            var matches = SearchableCommands(editorMenu)
+            var matches = SearchableCommands(editorMenu, sequences)
                 .Where(entry => terms.All(term => Contains(entry.Title, term) || Contains(entry.Category, term) ||
                     Contains(entry.Keywords, term) || entry.Shortcut.Equals(term, StringComparison.OrdinalIgnoreCase) ||
                     (entry.DirectTool != null && Contains(entry.DirectTool.Id, term))))

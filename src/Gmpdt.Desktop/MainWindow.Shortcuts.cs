@@ -184,6 +184,7 @@ public sealed partial class MainWindow
     internal Window BuildEditorShortcutsDialog(Action<Dictionary<string, EditorChord?>> saveOverride = null)
     {
         var staged = new Dictionary<string, EditorChord?>(shortcutOverrides, StringComparer.Ordinal);
+        var sequences = SequenceNames();
         var currentKeys = EditorShortcuts.Commands.ToDictionary(c => c.Id, c => EditorShortcuts.Effective(c, staged));
         bool reviewingImport = false;
         EditorShortcut capture = null;
@@ -256,21 +257,23 @@ public sealed partial class MainWindow
                 anyChanges |= different;
                 if (changed.IsChecked == true && !different) continue;
                 var binding = effective?.ToString() ?? "Unassigned";
+                string caption = sequences.TryGetValue(command.Id, out var sequence)
+                    ? command.Label + " · " + sequence : command.Label;
                 string previous = reviewingImport && different ? baseline?.ToString() ?? "Unassigned" : null;
                 if (exactKey ? !binding.Equals(query, StringComparison.OrdinalIgnoreCase) &&
                                !string.Equals(previous, query, StringComparison.OrdinalIgnoreCase)
-                    : !command.Label.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                    : !caption.Contains(query, StringComparison.OrdinalIgnoreCase) &&
                       !command.Id.Contains(query, StringComparison.OrdinalIgnoreCase) &&
                       !binding.Contains(query, StringComparison.OrdinalIgnoreCase) &&
                       previous?.Contains(query, StringComparison.OrdinalIgnoreCase) != true) continue;
                 string display = previous == null ? binding : $"{previous} → {binding}";
                 var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12,
-                    Children = { new TextBlock { Text = command.Label, TextTrimming = TextTrimming.CharacterEllipsis } } };
+                    Children = { new TextBlock { Text = caption, TextTrimming = TextTrimming.CharacterEllipsis } } };
                 var keyLabel = new TextBlock { Text = display };
                 Grid.SetColumn(keyLabel, 1);
                 row.Children.Add(keyLabel);
                 var item = new ListBoxItem { Content = row, Tag = command.Id };
-                AutomationProperties.SetName(item, command.Label + ", " + display);
+                AutomationProperties.SetName(item, caption + ", " + display);
                 bindings.Items.Add(item);
                 if (keepId == command.Id) bindings.SelectedItem = item;
             }

@@ -36,6 +36,9 @@ See [launch and update troubleshooting](../LAUNCH-AND-UPDATES.md) for common fir
 
 ## Find your way around
 
+[Complete shortcut reference, exact values, editing sequences and mapped controls](keyboard-workflows.md)
+
+
 Press **F1** or choose **Help → Quick Help…** for offline instructions for the
 current tool. If a selection is restricting your edits, the dialog points to
 **Deselect All**. Its shortcut hints follow your custom bindings. **Esc**

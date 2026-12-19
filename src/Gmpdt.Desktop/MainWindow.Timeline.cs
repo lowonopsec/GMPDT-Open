@@ -146,6 +146,8 @@ namespace PaintClone
         {
             foreach (var frame in frames) frame.Image.Dispose();
             frames.Clear();
+            timingHistory.Clear();
+            timingCursor = 0;
         }
 
         /// <summary>

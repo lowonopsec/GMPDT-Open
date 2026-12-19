@@ -15,7 +15,7 @@ internal enum EditScope { Active, Selected, Visible }
 internal enum EditAction
 {
     SetOpacity, OffsetOpacity, ScaleOpacity, ReverseOpacity, InterpolateOpacity,
-    Show, Hide, ToggleVisibility, ReplaceStack, AppendStack, FilterSelection
+    Show, Hide, ToggleVisibility, ReplaceStack, AppendStack, FilterSelection, AdjustStack, RampStack
 }
 
 // A binding addresses a specific occurrence, including when a recipe uses one effect twice.
@@ -55,6 +55,10 @@ internal sealed record EditStep(EditAction Action, double Value = 0, double End 
         }
         if (Recipe?.IsValid() != true || (!Controls.IsDefault && Controls.Length > 8))
             throw new InvalidDataException("Choose a supported effect stack and up to eight controls.");
+        if (Action is EditAction.AdjustStack or EditAction.RampStack && Controls.IsDefaultOrEmpty)
+            throw new InvalidDataException("Link at least one parameter in Map controls.");
+        if (Action == EditAction.RampStack && (Value is < 0 or > 100 || End is < 0 or > 100))
+            throw new InvalidDataException("Enter start and end percentages from 0 to 100.");
         var recipe = Recipe;
         var used = new HashSet<(int, int)>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -177,6 +181,20 @@ internal static class LayerSequence
                     case EditAction.Show: visibility[i] = true; continue;
                     case EditAction.Hide: visibility[i] = false; continue;
                     case EditAction.ToggleVisibility: visibility[i] = !visibility[i]; continue;
+                    case EditAction.AdjustStack:
+                    case EditAction.RampStack:
+                        var live = settings[i].EffectStack;
+                        if (live?.IsValid() != true)
+                            throw new InvalidOperationException("Each layer needs a compatible live effect stack.");
+                        foreach (var control in step.Controls)
+                        {
+                            double amount = step.Action == EditAction.AdjustStack ? control.Percent :
+                                value + (step.End - value) * i / Math.Max(1, layers.Length - 1);
+                            foreach (var target in control.Targets)
+                                live = target.Apply(live, amount);
+                        }
+                        settings[i] = settings[i] with { EffectStack = live };
+                        continue;
                     case EditAction.AppendStack:
                     case EditAction.ReplaceStack:
                         if (settings[i].Adjustment != null || layers[i].HasClippedCoverage)
@@ -247,7 +265,17 @@ internal static class LayerSequence
             for (int i = 0; i < layers.Length; i++)
             {
                 var layer = layers[i];
+                // ImmutableArray equality uses storage identity. Do not add undo entries for a
+                // repeated mapped edit that resolves to the same concrete parameters.
+                if (layer.Settings.EffectStack is { } previous && settings[i].EffectStack is { } updated &&
+                    previous.Name == updated.Name && previous.Steps.Length == updated.Steps.Length &&
+                    previous.Steps.Zip(updated.Steps).All(pair => pair.First.SameSettings(pair.Second)))
+                    settings[i] = layer.Settings;
                 changed |= layer.Visible != visibility[i] || layer.Opacity != opacity[i] || layer.Settings != settings[i];
+            }
+            for (int i = 0; i < layers.Length; i++)
+            {
+                var layer = layers[i];
                 layer.Visible = visibility[i];
                 layer.Opacity = opacity[i];
                 layer.Settings = settings[i];
