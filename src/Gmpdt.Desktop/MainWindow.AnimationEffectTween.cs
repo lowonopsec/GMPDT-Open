@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -40,7 +41,9 @@ internal sealed partial class AnimationTimelineWindow
         {
             StopPlayback();
             owner.SyncEditedAnimationCel();
-            var selection = timeline.EditableTweenAt(list.SelectedIndex);
+            long generation = timeline.ProjectGeneration;
+            int originalIndex = list.SelectedIndex;
+            var selection = timeline.EditableTweenAt(originalIndex);
             var segment = selection?.Segment;
             var existingFrames = selection is { } clip
                 ? Enumerable.Range(clip.Start, clip.Segment.Settings.Count).Select(i => timeline[i]).ToArray()
@@ -72,9 +75,13 @@ internal sealed partial class AnimationTimelineWindow
             using var staged = await dialog.ShowDialog<AnimationTimeline>(this);
             if (staged != null && IsVisible && !owner.AnimationOwnerClosed)
             {
+                if (generation != timeline.ProjectGeneration || list.SelectedIndex != originalIndex ||
+                    selection is { } original && (original.Start + existingFrames.Length > timeline.Count ||
+                    !existingFrames.SequenceEqual(Enumerable.Range(original.Start, existingFrames.Length).Select(i => timeline[i]))))
+                    throw new InvalidOperationException("The selected frames changed. Reopen Animate effect to try again.");
                 int first = timeline.CommitTween(staged, segment, dialog.KeepFrameDurations);
                 if (existingFrames != null)
-                    foreach (var frame in existingFrames) owner.DetachDeletedAnimationCel(frame.Id);
+                    foreach (var frame in existingFrames) owner.DetachDeletedAnimationCel(frame.ArtworkId);
                 RefreshList(first);
             }
         }
@@ -105,6 +112,13 @@ internal sealed partial class AnimationTimelineWindow
         private readonly NumericUpDown count;
         private readonly NumericUpDown delay;
         private readonly CheckBox keepDurations;
+        private readonly CheckBox elapsed;
+        private readonly int[] savedHolds;
+        private readonly SortedDictionary<int, double> keys = new();
+        private readonly NumericUpDown keyFrame = Number("Interior frame");
+        private readonly NumericUpDown keyValue = Number("Interior value");
+        private readonly TextBlock keySummary = new() { TextWrapping = TextWrapping.Wrap };
+        private readonly Expander keyEditor = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
         private readonly int originalCount;
         internal bool KeepFrameDurations => keepDurations.IsChecked == true && CountValue == originalCount;
         private int CountValue => (int)(count.Value ?? count.Minimum);
@@ -127,6 +141,7 @@ internal sealed partial class AnimationTimelineWindow
         {
             this.source = source;
             originalCount = existing?.Count ?? 0;
+            savedHolds = existingDelays;
             Title = existing == null ? "Animate effect" : "Edit effect keyframes";
             Width = 660;
             Height = 625;
@@ -143,7 +158,7 @@ internal sealed partial class AnimationTimelineWindow
             AutomationProperties.SetName(effects, "Animated effect");
             parameters = new ComboBox { MinWidth = 190, MaxDropDownHeight = 240 };
             AutomationProperties.SetName(parameters, "Animated parameter");
-            easing = new ComboBox { ItemsSource = new[] { "Linear", "Ease in and out" }, SelectedIndex = (int)(existing?.Easing ?? EffectTweenEasing.Linear) };
+            easing = new ComboBox { ItemsSource = new[] { "Linear", "Ease in and out", "Stepped" }, SelectedIndex = existing?.Stepped == true ? 2 : (int)(existing?.Easing ?? EffectTweenEasing.Linear) };
             AutomationProperties.SetName(easing, "Keyframe interpolation");
             start = Number("First keyframe");
             end = Number("Last keyframe");
@@ -164,12 +179,20 @@ internal sealed partial class AnimationTimelineWindow
                 IsChecked = mixedDurations,
             };
             ToolTip.SetTip(keepDurations, "Keep each hold when the frame count stays the same. Clear this to set one duration for the clip.");
+            elapsed = new CheckBox
+            {
+                Content = "Interpolate by elapsed time", IsChecked = existing?.Elapsed == true,
+                IsVisible = mixedDurations
+            };
             void UpdateTimingControls()
             {
                 keepDurations.IsEnabled = mixedDurations && CountValue == originalCount;
                 delay.IsEnabled = !KeepFrameDurations;
+                elapsed.IsEnabled = KeepFrameDurations;
+                QueuePreview();
             }
             keepDurations.IsCheckedChanged += (_, _) => UpdateTimingControls();
+            elapsed.IsCheckedChanged += (_, _) => QueuePreview();
             UpdateTimingControls();
 
             parameter = new TextBlock { TextWrapping = TextWrapping.Wrap };
@@ -182,6 +205,7 @@ internal sealed partial class AnimationTimelineWindow
             add = MakeButton(existing == null ? "Add frames" : "Update frames", () => _ = GenerateAsync());
             var cancel = MakeButton("Cancel", () => Close());
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { add, cancel } };
+            BuildKeyEditor();
             options = new StackPanel
             {
                 Spacing = 8,
@@ -195,16 +219,18 @@ internal sealed partial class AnimationTimelineWindow
                         Children = { Field("Start", start), Field("End", end), Field("Frames", count),
                             Field("Duration (ms)", delay), Field("Easing", easing) }
                     },
-                    keepDurations,
+                    new WrapPanel { Children = { keepDurations, elapsed } },
+                    keyEditor,
                     new TextBlock { Text = "Scrub between the keyframes. The original artwork is not changed.", TextWrapping = TextWrapping.Wrap },
                     scrub, position,
                 },
             };
             var panel = new DockPanel { Margin = new Thickness(16) };
-            DockPanel.SetDock(options, Dock.Top);
+            var scroll = new ScrollViewer { Content = options, MaxHeight = 400 };
+            DockPanel.SetDock(scroll, Dock.Top);
             DockPanel.SetDock(buttons, Dock.Bottom);
             DockPanel.SetDock(status, Dock.Bottom);
-            panel.Children.Add(options);
+            panel.Children.Add(scroll);
             panel.Children.Add(buttons);
             panel.Children.Add(status);
             panel.Children.Add(new Border { Child = preview, Margin = new Thickness(0, 8), Background = Brushes.Black });
@@ -217,7 +243,7 @@ internal sealed partial class AnimationTimelineWindow
             parameters.SelectionChanged += (_, _) => { if (!changing) SetParameter(null); };
             start.ValueChanged += (_, _) => QueuePreview();
             end.ValueChanged += (_, _) => QueuePreview();
-            count.ValueChanged += (_, _) => { UpdateTimingControls(); QueuePreview(); };
+            count.ValueChanged += (_, _) => { UpdateTimingControls(); UpdateKeySummary(); };
             easing.SelectionChanged += (_, _) => QueuePreview();
             scrub.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) QueuePreview(); };
             Opened += (_, _) => QueuePreview();
@@ -231,6 +257,55 @@ internal sealed partial class AnimationTimelineWindow
                 (preview.Source as AvaloniaBitmap)?.Dispose();
                 preview.Source = null;
             };
+        }
+
+        private void BuildKeyEditor()
+        {
+            keyFrame.Minimum = 2;
+            keyFrame.Maximum = AnimationTimeline.MaxFrames - 1;
+            keyFrame.Value = Math.Max(2, (CountValue + 1) / 2);
+            keyFrame.ValueChanged += (_, _) =>
+            {
+                int index = (int)(keyFrame.Value ?? 2) - 1;
+                if (keys.TryGetValue(index, out double value)) keyValue.Value = (decimal)value;
+                if (index < CountValue - 1) scrub.Value = 100d * index / (CountValue - 1);
+            };
+            var save = MakeButton("Set key", () =>
+            {
+                int index = (int)(keyFrame.Value ?? 2) - 1;
+                if (index < 1 || index >= CountValue - 1 || keyValue.Value == null)
+                {
+                    status.Text = "Enter a frame between the first and last frames and a value.";
+                    return;
+                }
+                keys[index] = (double)keyValue.Value;
+                scrub.Value = 100d * index / (CountValue - 1);
+                UpdateKeySummary();
+                QueuePreview();
+            });
+            var remove = MakeButton("Remove key", () =>
+            {
+                keys.Remove((int)(keyFrame.Value ?? 2) - 1);
+                UpdateKeySummary();
+                QueuePreview();
+            });
+            keyEditor.Content = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    new WrapPanel { Children = { Field("Frame", keyFrame), Field("Value", keyValue), save, remove } },
+                    keySummary
+                }
+            };
+        }
+
+        private void UpdateKeySummary()
+        {
+            keyEditor.Header = $"Interior keyframes ({keys.Count})";
+            keyEditor.IsEnabled = CountValue > 2 || keys.Count > 0;
+            keySummary.Text = keys.Count == 0 ? "Set a value on any frame between the endpoints." :
+                string.Join("  ·  ", keys.Select(pair => $"Frame {pair.Key + 1} = {pair.Value:0.#####}"));
         }
 
         private static NumericUpDown Number(string name)
@@ -274,7 +349,7 @@ internal sealed partial class AnimationTimelineWindow
                 double min = p?.Min ?? 0, max = p?.Max ?? 100, def = p?.Def ?? 100;
                 parameter.Text = fade ? "Blend from the original artwork to the full effect."
                     : "Other effect parameters stay at their defaults.";
-                foreach (var number in new[] { start, end })
+                foreach (var number in new[] { start, end, keyValue })
                 {
                     number.Minimum = (decimal)min;
                     number.Maximum = (decimal)max;
@@ -284,6 +359,11 @@ internal sealed partial class AnimationTimelineWindow
                 double first = Math.Clamp(0, min, max);
                 start.Value = (decimal)(existing?.Start ?? first);
                 end.Value = (decimal)(existing?.End ?? (first == def ? max : def));
+                keys.Clear();
+                foreach (var key in existing?.Keys ?? Array.Empty<EffectTweenKey>()) keys.Add(key.Frame, key.Value);
+                if (keys.Count > 0) keyFrame.Value = keys.First().Key + 1;
+                keyValue.Value = (decimal)(keys.Count > 0 ? keys.First().Value : def);
+                UpdateKeySummary();
             }
             finally { changing = false; }
             QueuePreview();
@@ -291,8 +371,11 @@ internal sealed partial class AnimationTimelineWindow
 
         private EffectTweenSettings Read() => new(SelectedEffect.Key,
             (double)(start.Value ?? EndpointFallback(start)), (double)(end.Value ?? EndpointFallback(end)),
-            (EffectTweenEasing)easing.SelectedIndex, CountValue, (int)(delay.Value ?? delay.Minimum),
-            ((ParameterChoice)parameters.SelectedItem).Index, SelectedEffect.PluginEffectId != null);
+            easing.SelectedIndex == 1 ? EffectTweenEasing.SmoothStep : EffectTweenEasing.Linear,
+            CountValue, (int)(delay.Value ?? delay.Minimum),
+            ((ParameterChoice)parameters.SelectedItem).Index, SelectedEffect.PluginEffectId != null,
+            keys.Count == 0 ? null : keys.Select(pair => new EffectTweenKey(pair.Key, pair.Value)).ToArray(),
+            Stepped: easing.SelectedIndex == 2, Elapsed: elapsed.IsChecked == true);
 
         private static decimal EndpointFallback(NumericUpDown n) => Math.Max(n.Minimum, 0);
 
@@ -318,8 +401,9 @@ internal sealed partial class AnimationTimelineWindow
                 var fx = settings.Validate();
                 int index = (int)Math.Round(scrub.Value / 100 * (settings.Count - 1));
                 double at = index / (double)(settings.Count - 1);
-                position.Text = $"Frame {index + 1}/{settings.Count}: {settings.ValueAt(at, settings.Parameter(fx).Int):0.##}";
-                using var image = await Task.Run(() => RenderSmall(settings, fx, at, cancellation.Token), cancellation.Token);
+                var holds = KeepFrameDurations ? savedHolds : null;
+                position.Text = $"Frame {index + 1}/{settings.Count}: {settings.ValueAt(at, settings.Parameter(fx).Int, holds):0.##}";
+                using var image = await Task.Run(() => RenderSmall(settings, fx, at, cancellation.Token, holds), cancellation.Token);
                 if (closed || cancellation.IsCancellationRequested) return;
                 var old = preview.Source as AvaloniaBitmap;
                 preview.Source = ToAvalonia(image);
@@ -336,9 +420,9 @@ internal sealed partial class AnimationTimelineWindow
             }
         }
 
-        private SD.Bitmap RenderSmall(EffectTweenSettings settings, Effect fx, double at, CancellationToken token)
+        private SD.Bitmap RenderSmall(EffectTweenSettings settings, Effect fx, double at, CancellationToken token, int[] holds)
         {
-            using var full = source.Render(settings, fx, at, token);
+            using var full = source.Render(settings, fx, at, token, holds);
             double scale = Math.Min(1, 640d / Math.Max(full.Width, full.Height));
             var size = new SD.Size(Math.Max(1, (int)(full.Width * scale)), Math.Max(1, (int)(full.Height * scale)));
             return CanvasViewport.Sample(full, new SD.Rectangle(0, 0, full.Width, full.Height), size);
@@ -359,7 +443,8 @@ internal sealed partial class AnimationTimelineWindow
                 // Do not run a plug-in preview and its frame batch concurrently.
                 await previewJob;
                 token.ThrowIfCancellationRequested();
-                var staging = await Task.Run(() => AnimationTimeline.RenderTween(source, settings, token), token);
+                var holds = KeepFrameDurations ? savedHolds : null;
+                var staging = await Task.Run(() => AnimationTimeline.RenderTween(source, settings, token, holds), token);
                 if (token.IsCancellationRequested || closed) staging.Dispose();
                 else Close(staging);
             }

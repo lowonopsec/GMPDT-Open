@@ -47,6 +47,7 @@ namespace PaintClone
         public readonly record struct Frame(SD.Bitmap Image, int Delay)
         {
             internal Guid Id { get; init; }
+            internal Guid ArtworkId { get; init; }
             internal byte[] Cel { get; init; }
             internal EffectTweenSegment Tween { get; init; }
             internal int TweenIndex { get; init; }
@@ -56,7 +57,7 @@ namespace PaintClone
         internal void MarkSaved() => IsModified = false;
         internal int FindFrame(Guid id) => frames.FindIndex(frame => frame.Id == id);
         private static Frame NewFrame(SD.Bitmap image, int delay, byte[] cel = null) =>
-            new Frame(image, ClampDelay(delay)) { Id = Guid.NewGuid(), Cel = cel };
+            new Frame(image, ClampDelay(delay)) { Id = Guid.NewGuid(), ArtworkId = Guid.NewGuid(), Cel = cel };
 
         private readonly List<Frame> frames = new();
 
@@ -87,7 +88,7 @@ namespace PaintClone
             var previous = frames[index];
             var replacement = Px.Clone(image);
             DetachTween(previous.Tween);
-            frames[index] = previous with { Image = replacement, Cel = null, Tween = null, TweenIndex = 0 };
+            frames[index] = previous with { Image = replacement, ArtworkId = ReplacementArtwork(index), Cel = null, Tween = null, TweenIndex = 0 };
             IsModified = true;
             previous.Image.Dispose();
         }
@@ -138,9 +139,7 @@ namespace PaintClone
             if (index < 0 || index >= frames.Count) return false;
             int clamped = ClampDelay(delayMilliseconds);
             if (frames[index].Delay == clamped) return false;
-            frames[index] = frames[index] with { Delay = clamped };
-            IsModified = true;
-            return true;
+            return EditTiming([index], TimingAction.Set, clamped);
         }
 
         public void Clear()
@@ -328,6 +327,8 @@ namespace PaintClone
         private WriteableBitmap previewSurface;
         private SD.Bitmap previewedFrame;
         private int[] frameEnds;
+        private int[] playbackFrames;
+        private int playbackCount;
         private int playbackOffset;
         private int current;
         private bool syncing;
@@ -370,7 +371,16 @@ namespace PaintClone
                 MakeButton("Line boil…", () => _ = OpenLineBoilAsync()),
                 MakeMenu("Manage ▾",
                     ("Replace frame", ReplaceFrame), ("Remove frame", RemoveFrame), ("Duplicate frame", DuplicateFrame),
-                    ("Move earlier", () => MoveFrame(-1)), ("Move later", () => MoveFrame(1)))));
+                    ("Move earlier", () => MoveFrame(-1)), ("Move later", () => MoveFrame(1)),
+                    ("Duplicate linked", () => InvokeCommand("timeline.link")),
+                    ("Make independent", () => InvokeCommand("timeline.unlink")),
+                    ("Repeat range…", () => InvokeCommand("timeline.repeat")),
+                    ("Advanced Edit…", () => InvokeCommand("timeline.advanced")),
+                    ("Undo timing edit", () => InvokeCommand("timeline.undo")),
+                    ("Redo timing edit", () => InvokeCommand("timeline.redo")),
+                    ("Frame step…", () => InvokeCommand("timeline.step")),
+                    ("Step back", () => InvokeCommand("timeline.previous")),
+                    ("Step forward", () => InvokeCommand("timeline.next")))));
             frameTools.Children.Add(ToolbarGroup("Duration (ms)", delay));
 
             play = TransportButton("Play", "M 2,0 L 13,7 L 2,14 Z", StartPlayback);
@@ -393,11 +403,13 @@ namespace PaintClone
             list = new ListBox
             {
                 Width = 178,
+                SelectionMode = SelectionMode.Multiple,
                 DisplayMemberBinding = new Avalonia.Data.ReflectionBinding(nameof(FrameCaption.Text)),
                 BorderThickness = new Thickness(0),
             };
             ThemeSurfaces.Mark(list, ThemeSurfaces.TimelineFrames);
             AutomationProperties.SetName(list, "Timeline frames");
+            ToolTip.SetTip(list, "Shift selects a range. Ctrl toggles frames. Play loops the selection. Manage offers timing edits and linked copies.");
             list.SelectionChanged += (_, _) => ShowSelected();
 
             preview = new Image { Stretch = Stretch.Uniform, Margin = new Thickness(8) };
@@ -532,8 +544,9 @@ namespace PaintClone
             int index = list.SelectedIndex;
             if (index < 0 || index >= timeline.Count) return;
             StopPlayback();
-            owner.DetachDeletedAnimationCel(timeline[index].Id);
+            Guid artwork = timeline[index].ArtworkId;
             timeline.Remove(index);
+            owner.DetachDeletedAnimationCel(artwork);
             RefreshList(Math.Min(index, timeline.Count - 1));
         }
 
@@ -595,11 +608,16 @@ namespace PaintClone
             catch (Exception error) { ShowError("Play animation", error.Message); return; }
 
             current = Math.Clamp(current, 0, timeline.Count - 1);
-            frameEnds = new int[timeline.Count];
+            playbackCount = timeline.Count;
+            var selected = SelectedFrames();
+            playbackFrames = selected.Length > 1 ? selected : Enumerable.Range(0, timeline.Count).ToArray();
+            int first = Math.Max(0, Array.IndexOf(playbackFrames, current));
+            current = playbackFrames[first];
+            frameEnds = new int[playbackFrames.Length];
             int total = 0;
-            for (int index = 0; index < timeline.Count; index++)
-                frameEnds[index] = total += timeline[index].Delay;
-            playbackOffset = current == 0 ? 0 : frameEnds[current - 1];
+            for (int index = 0; index < playbackFrames.Length; index++)
+                frameEnds[index] = total += timeline[playbackFrames[index]].Delay;
+            playbackOffset = first == 0 ? 0 : frameEnds[first - 1];
             SetPreview(timeline[current].Image);
             bool moveFocus = play.IsFocused;
             timer.Interval = TimeSpan.FromMilliseconds(timeline[current].Delay);
@@ -615,7 +633,7 @@ namespace PaintClone
             bool moveFocus = pause.IsFocused;
             StopPlayback();
             // Keep the frame the artist paused on selected for further edits.
-            if (current >= 0 && current < timeline.Count)
+            if (current >= 0 && current < timeline.Count && list.SelectedItems.Count <= 1)
             {
                 syncing = true;
                 try
@@ -632,7 +650,7 @@ namespace PaintClone
         internal int AdvancePlayback(long elapsedMilliseconds)
         {
             if (!timer.IsEnabled) return 0;
-            if (timeline.Count != frameEnds.Length)
+            if (timeline.Count != playbackCount)
             {
                 RefreshList(list.SelectedIndex);
                 return 0;
@@ -641,9 +659,9 @@ namespace PaintClone
             int position = (int)((elapsedMilliseconds % total + playbackOffset) % total);
             int next = Array.BinarySearch(frameEnds, position + 1);
             if (next < 0) next = ~next;
-            if (next != current)
+            if (playbackFrames[next] != current)
             {
-                current = next;
+                current = playbackFrames[next];
                 SetPreview(timeline[current].Image);
                 UpdateTransport();
             }
@@ -681,7 +699,8 @@ namespace PaintClone
             owner.RefreshOnionNeighbours();
         }
 
-        private string Caption(int index) => $"Frame {index + 1} · {timeline[index].Delay} ms";
+        private string Caption(int index) => $"Frame {index + 1} · {timeline[index].Delay} ms" +
+            (timeline.IsLinked(index) ? $" · ↔{timeline.FindArtwork(timeline[index].ArtworkId) + 1}" : "");
 
         private FrameCaption[] Captions() =>
             Enumerable.Range(0, timeline.Count).Select(i => new FrameCaption(Caption(i))).ToArray();
@@ -853,6 +872,7 @@ namespace PaintClone
                 if (ReferenceEquals(animationTimelineWindow, window)) animationTimelineWindow = null;
             };
             animationTimelineWindow = window;
+            AttachTimelineShortcuts(window, window.FrameList);
             try
             {
                 window.Show(this);

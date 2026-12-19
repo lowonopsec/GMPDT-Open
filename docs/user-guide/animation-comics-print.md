@@ -28,6 +28,37 @@ The timeline is for frames you deliberately create and time. A *cel* is the artw
 
 **Export → APNG…** keeps full per-pixel transparency, so it is the better choice for an antialiased ball over a transparent background when the viewer supports it. An APNG can have a `.png` extension; check the loop in an animation-capable viewer. **Export → GIF…** is useful when a destination requires GIF, but its indexed palette and limited transparency can change gradients or soft edges. **Import → GIF…** and **Import → APNG…** bring in rendered frames, not their original layers. They must match the existing timeline dimensions, or you can start a fresh timeline. To bring in all frames of an existing GIF or animated PNG, use the timeline’s **Import** menu rather than opening it as a still. Export under a new filename to keep the original.
 
+### Reuse drawings and edit timing
+
+In the frame list, **Shift** extends a range and **Ctrl** toggles individual
+frames. **Space** starts or pauses playback. With two or more rows selected,
+playback loops just those rows in timeline order. A single selection plays
+the whole timeline. Exports always use the full timeline. **Enter** opens
+the selected drawing. **Home** and **End** jump to the first and last rows.
+Set **Manage → Frame step…** to 2 to jump by twos with **Alt+Up** and
+**Alt+Down**. The step resets when you close the timeline.
+
+- **Ctrl+D** duplicates the current frame as an independent drawing.
+- **Ctrl+Shift+D** duplicates the selected drawings with linked artwork.
+  **Manage → Repeat range…** inserts one or more copies after the last
+  selected row. Clear **Link artwork to original cels** for independent
+  copies. Use ordinary frames for these commands.
+- A **↔** and the first linked frame number mark shared artwork. Editing
+  any occurrence opens the same canvas tab. Each occurrence retains its own
+  duration. **Manage → Make independent** detaches the current occurrence
+  with its artwork intact. Replacing a linked frame also detaches it.
+  Older builds can open each drawing independently and discard link metadata
+  when they save the project.
+- **F10** opens **Manage → Advanced Edit…**. Set, offset, scale, reverse
+  or interpolate the selected durations. For example, select five rows,
+  choose **Interpolate durations**, set **Every Nth selected** to **2**,
+  and enter **60** and **180**. Rows 1, 3 and 5 of the selection become
+  60, 120 and 180 ms. The other two keep their original holds.
+- In the frame list **Ctrl+Z** and **Ctrl+Y** undo and redo timing edits.
+  These commands track the last 60 changes in memory. They leave canvas
+  history alone. Moving or deleting a target frame can invalidate a timing
+  edit. Canvas edits and structural changes have separate behavior.
+
 ### Export MP4 or WebM with optional audio
 
 1. Install [FFmpeg](https://ffmpeg.org/download.html) separately. GMPDT

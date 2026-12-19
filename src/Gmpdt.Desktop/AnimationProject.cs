@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Xml.Linq;
 using SD = System.Drawing;
@@ -29,7 +30,8 @@ public sealed partial class AnimationTimeline
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         ProjectTween[] Tweens = null);
     private sealed record ProjectTween(int FirstFrame, EffectTweenSettings Settings);
-    private sealed record ProjectFrame(int Delay, bool Layered);
+    private sealed record ProjectFrame(int Delay, bool Layered,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? LinkedTo = null);
 
     private void CheckCelBytes(long addition, int replacing = -1)
     {
@@ -39,7 +41,7 @@ public sealed partial class AnimationTimeline
             throw new InvalidOperationException("The layered animation exceeds the animation project storage limit.");
     }
 
-    internal int CaptureCel(Document document, int delay = DefaultDelay, int index = -1)
+    internal int CaptureCel(Document document, int delay = DefaultDelay, int index = -1, bool linkedEdit = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         if (index != -1) CheckIndex(index);
@@ -50,11 +52,21 @@ public sealed partial class AnimationTimeline
             throw new InvalidOperationException("All frames must have the same canvas size.");
         ValidateLayerBudget(document.W, document.H, document.Layers.Count);
 
+        int[] targets = index < 0 ? [] : linkedEdit
+            ? Enumerable.Range(0, Count).Where(i => frames[i].ArtworkId == frames[index].ArtworkId).ToArray()
+            : [index];
         byte[] cel = WithScratch(path =>
         {
             Ora.Save(document, path, includeTimelapse: false);
             long size = new FileInfo(path).Length;
-            CheckCelBytes(size, index);
+            if (targets.Length > 1)
+            {
+                long retained = frames.Where(frame => frame.ArtworkId != frames[index].ArtworkId)
+                    .Sum(frame => frame.Cel?.LongLength ?? 0);
+                if (size > MaximumCelBytes || retained + size * targets.Length > MaximumProjectBytes)
+                    throw new InvalidOperationException("The linked cels exceed the project storage limit.");
+            }
+            else CheckCelBytes(size, index);
             return File.ReadAllBytes(path);
         });
         SD.Bitmap image = document.CopyExportComposite();
@@ -65,10 +77,29 @@ public sealed partial class AnimationTimeline
         }
         else
         {
-            var previous = frames[index];
-            DetachTween(previous.Tween);
-            frames[index] = previous with { Image = image, Cel = cel, Tween = null, TweenIndex = 0 };
-            previous.Image.Dispose();
+            // Complete every allocation before publishing an edit to linked exposures.
+            var images = new SD.Bitmap[targets.Length];
+            images[0] = image;
+            try
+            {
+                for (int i = 1; i < targets.Length; i++) images[i] = Px.Clone(image);
+            }
+            catch
+            {
+                foreach (var copy in images) copy?.Dispose();
+                throw;
+            }
+            Guid artwork = linkedEdit ? frames[index].ArtworkId : ReplacementArtwork(index);
+            DetachTween(frames[index].Tween);
+            for (int i = 0; i < targets.Length; i++)
+            {
+                var previous = frames[targets[i]];
+                frames[targets[i]] = previous with
+                {
+                    Image = images[i], Cel = cel, ArtworkId = artwork, Tween = null, TweenIndex = 0
+                };
+                previous.Image.Dispose();
+            }
         }
         IsModified = true;
         return index;
@@ -96,14 +127,20 @@ public sealed partial class AnimationTimeline
                 .Select(i => timeline.EditableTweenAt(i))
                 .Where((entry, i) => entry.HasValue && entry.Value.Start == i)
                 .Select(entry => entry.Value).ToArray();
+            // Always write complete frames. Older readers ignore the optional
+            // artwork links and can still edit or export every occurrence.
+            var first = new Dictionary<Guid, int>();
             var manifest = new ProjectManifest(tweens.Length == 0 ? 1 : 2,
                 timeline[0].Image.Width, timeline[0].Image.Height,
-                timeline.frames.Select(frame => new ProjectFrame(frame.Delay, frame.Cel != null)).ToArray(),
+                timeline.frames.Select((frame, index) => new ProjectFrame(frame.Delay, frame.Cel != null,
+                    first.TryAdd(frame.ArtworkId, index) ? null : first[frame.ArtworkId])).ToArray(),
                 tweens.Length == 0 ? null : tweens.Select(tween => new ProjectTween(tween.Start, tween.Segment.Settings)).ToArray());
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
             {
-                using (var header = archive.CreateEntry("manifest.json").Open()) JsonSerializer.Serialize(header, manifest);
+                byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(manifest);
+                if (metadata.Length > 64 * 1024) throw new InvalidOperationException("Animation metadata exceeds 64 KiB.");
+                using (var header = archive.CreateEntry("manifest.json").Open()) header.Write(metadata);
                 for (int index = 0; index < timeline.Count; index++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -156,7 +193,19 @@ public sealed partial class AnimationTimeline
                     !entries.TryGetValue(FrameName(index, frame.Layered), out var entry))
                     throw new InvalidDataException($"Invalid animation frame {index + 1}.");
                 byte[] data = ReadEntry(entry, MaximumCelBytes);
-                if (frame.Layered)
+                if (frame.LinkedTo is int sourceIndex)
+                {
+                    if (sourceIndex < 0 || sourceIndex >= index || manifest.Frames[sourceIndex].LinkedTo != null ||
+                        frame.Layered != manifest.Frames[sourceIndex].Layered)
+                        throw new InvalidDataException("Invalid linked cel reference.");
+                    var source = timeline[sourceIndex];
+                    byte[] original = source.Cel ?? ReadEntry(entries[FrameName(sourceIndex, false)], MaximumCelBytes);
+                    if (!data.AsSpan().SequenceEqual(original))
+                        throw new InvalidDataException("The linked artwork does not match its source.");
+                    timeline.frames.Add(NewFrame(Px.Clone(source.Image), frame.Delay, source.Cel)
+                        with { ArtworkId = source.ArtworkId });
+                }
+                else if (frame.Layered)
                 {
                     using var document = DecodeCel(data, manifest.Width, manifest.Height);
                     timeline.frames.Add(NewFrame(document.CopyExportComposite(), frame.Delay, data));
@@ -187,7 +236,7 @@ public sealed partial class AnimationTimeline
                 for (int i = 0; i < tween.Settings.Count; i++)
                 {
                     int at = tween.FirstFrame + i;
-                    if (reserved[at] || timeline.frames[at].Cel != null)
+                    if (reserved[at] || timeline.frames[at].Cel != null || timeline.IsLinked(at))
                         throw new InvalidDataException("Effect keyframe ranges overlap or contain an edited cel.");
                     reserved[at] = true;
                     timeline.frames[at] = timeline.frames[at] with { Tween = segment, TweenIndex = i };
