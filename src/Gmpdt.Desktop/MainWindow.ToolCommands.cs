@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.Linq;
+using System.Collections.Generic;
 
 namespace PaintClone;
 
@@ -13,7 +14,7 @@ public sealed partial class MainWindow
     {
         internal string Id { get; } = "tool." + Key;
         internal string Name => ToolNames[(int)Tool];
-        internal EditorShortcut Shortcut { get; } = EditorShortcuts.Commands.FirstOrDefault(c => !c.Menu && c.Id == Key);
+        internal EditorShortcut Shortcut => EditorShortcuts.Commands.First(c => c.Id == Key);
     }
 
     private static readonly ToolCommand[] ToolCommands =
@@ -77,6 +78,10 @@ public sealed partial class MainWindow
         new(PaintTool.Recolor, "recolor"),
         new(PaintTool.RulerAnchor, "ruler-anchor"),
     };
+
+    internal static IEnumerable<EditorShortcut> UnboundToolShortcuts(EditorShortcut[] defaults) =>
+        ToolCommands.Where(tool => !defaults.Any(command => command.Id == tool.Key))
+            .Select(tool => new EditorShortcut(tool.Key, "Tool: " + tool.Name, null, false));
 
     private static ToolCommand ResolveToolCommand(string query) =>
         ToolCommands.FirstOrDefault(command => command.Id.Equals(query, StringComparison.OrdinalIgnoreCase) ||

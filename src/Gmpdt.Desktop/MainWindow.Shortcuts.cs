@@ -21,7 +21,8 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, MenuItem> shortcutMenus = new(StringComparer.Ordinal);
     private readonly List<(ListBoxItem Item, EditorShortcut Command, string DefaultTip)> shortcutToolTips = new();
     private Dictionary<string, EditorChord?> shortcutOverrides = new(StringComparer.Ordinal);
-    private Dictionary<EditorChord, string> remappedChords = new();
+    private readonly Dictionary<EditorChord, EditorShortcut> editorKeys = new();
+    private readonly Dictionary<EditorChord, EditorShortcut> timelineKeys = new();
     private string shortcutPath;
     private bool shortcutDialogOpen;
 
@@ -29,7 +30,7 @@ public sealed partial class MainWindow
     {
         var mainMenu = this.GetLogicalDescendants().OfType<Menu>().FirstOrDefault();
         if (mainMenu == null) return;
-        var commands = EditorShortcuts.Commands.Where(c => c.Menu).ToDictionary(c => c.Default);
+        var commands = EditorShortcuts.Commands.Where(c => c.Menu).ToDictionary(c => c.Default.Value);
         foreach (var menu in EnumerateShortcutItems(mainMenu.Items.OfType<MenuItem>()))
             if (menu.InputGesture is KeyGesture gesture &&
                 commands.TryGetValue(new EditorChord(gesture.Key, gesture.KeyModifiers), out var command))
@@ -37,15 +38,15 @@ public sealed partial class MainWindow
 
         if (this.FindControl<ListBox>("ToolBox") is ListBox tools)
             foreach (var item in tools.Items.OfType<ListBoxItem>())
-                if (ToolTip.GetTip(item) is string tip && tip.Length > 3 && tip[^1] == ')' &&
-                    tip[^3] == '(' && Enum.TryParse<Key>(tip[^2..^1], out var key) &&
-                    EditorShortcuts.Commands.FirstOrDefault(c => !c.Menu && c.Default.Key == key) is EditorShortcut toolCommand)
-                    shortcutToolTips.Add((item, toolCommand, tip));
+                if (item.Tag is int index && ToolTip.GetTip(item) is string tip &&
+                    ToolCommands.FirstOrDefault(tool => (int)tool.Tool == index)?.Shortcut is { } command)
+                    shortcutToolTips.Add((item, command, tip));
 
         string configDirectory = StudioProfileStore.ResolveDirectory();
         shortcutPath = configDirectory == null ? null : Path.Combine(configDirectory, "keyboard-shortcuts.json");
         ApplyEditorShortcuts(EditorShortcutStore.Read(shortcutPath));
-        AddHandler(KeyDownEvent, OnRemappedEditorKeyDown, RoutingStrategies.Tunnel);
+        InstallPanelKeys(this);
+        InstallExactSliderEditing();
     }
 
     private static IEnumerable<MenuItem> EnumerateShortcutItems(IEnumerable<MenuItem> items)
@@ -61,15 +62,22 @@ public sealed partial class MainWindow
     {
         if (!EditorShortcuts.Validate(overrides, out string error)) throw new ArgumentException(error, nameof(overrides));
         shortcutOverrides = new(overrides, StringComparer.Ordinal);
-        remappedChords = shortcutOverrides.Where(row => row.Value.HasValue)
-            .ToDictionary(row => row.Value.GetValueOrDefault(), row => row.Key);
+        editorKeys.Clear();
+        timelineKeys.Clear();
         foreach (var command in EditorShortcuts.Commands)
+        {
+            if (EditorShortcuts.Effective(command, shortcutOverrides) is { } key)
+            {
+                if ((command.Scope & ShortcutScope.Editor) != 0) editorKeys.Add(key, command);
+                if ((command.Scope & ShortcutScope.Timeline) != 0) timelineKeys.Add(key, command);
+            }
             if (shortcutMenus.TryGetValue(command.Id, out var item))
             {
                 var effective = EditorShortcuts.Effective(command, shortcutOverrides);
                 var current = item.InputGesture is KeyGesture gesture ? new EditorChord(gesture.Key, gesture.KeyModifiers) : (EditorChord?)null;
                 if (current != effective) item.InputGesture = effective?.Gesture;
             }
+        }
         foreach (var (item, command, defaultTip) in shortcutToolTips)
         {
             if (!shortcutOverrides.TryGetValue(command.Id, out var chord))
@@ -83,20 +91,36 @@ public sealed partial class MainWindow
         if (periodTextControlsActive) RefreshPeriodToolShortcuts();
     }
 
+    partial void InstallPanelKeys(Window window)
+    {
+        window.AddHandler(KeyDownEvent, OnRemappedEditorKeyDown, RoutingStrategies.Tunnel);
+    }
+
     private void OnRemappedEditorKeyDown(object sender, KeyEventArgs e)
     {
-        // With no overrides the editor's legacy routing is wholly unchanged.
-        if (shortcutOverrides.Count == 0 || e.Handled || IsFontPickerLetterKey(e) || ShortcutFocusIsTextInput(e.Source)) return;
-        if (e.Source is HsvColorPicker && (e.KeyModifiers & ~KeyModifiers.Shift) == 0 &&
-            e.Key is (Key.Left or Key.Right or Key.Up or Key.Down or Key.PageUp or Key.PageDown)) return;
+        if (e.Handled || periodEffectOverlay != null || IsFontPickerLetterKey(e) ||
+            ShortcutFocusIsTextInput(e.Source) || e.Source is MenuItem or Menu) return;
         var chord = new EditorChord(e.Key, e.KeyModifiers);
-        if (remappedChords.TryGetValue(chord, out string id))
+        bool timeline = sender is AnimationTimelineWindow;
+        if (!timeline && ActivePrecisionPane == null && NavigateList(e)) { e.Handled = true; return; }
+        var keys = timeline ? timelineKeys : editorKeys;
+        if (keys.TryGetValue(chord, out var command))
         {
+            if (command.Id == "slider-value") return; // The slider owns exact entry, including on modal dialogs.
+            if (timeline && command.Scope == ShortcutScope.Timeline && timelineFrameList?.IsKeyboardFocusWithin != true)
+                return;
+            // Leave existing defaults to their original handlers, preserving control-specific behavior.
+            if (sender == this && !shortcutOverrides.ContainsKey(command.Id) && !IsWorkflowCommand(command)) return;
+            if (ActivePrecisionPane != null && !IsPrecisionSharedCommand(command.Id)) return;
             e.Handled = true;
-            RunRemappedEditorShortcut(id);
+            if (IsWorkflowCommand(command))
+            {
+                if (CanRunWorkflow(command)) RunWorkflowCommand(command);
+            }
+            else RunRemappedEditorShortcut(command.Id);
         }
-        else if (EditorShortcuts.LegacyCommand(chord) is string legacy && shortcutOverrides.ContainsKey(legacy))
-            e.Handled = true; // A reassigned (or removed) command must not also run on its former keys.
+        else if (!timeline && EditorShortcuts.LegacyCommand(chord) is string legacy && shortcutOverrides.ContainsKey(legacy))
+            e.Handled = true;
     }
 
     private static bool ShortcutFocusIsTextInput(object source) =>
@@ -106,7 +130,7 @@ public sealed partial class MainWindow
     private void RunRemappedEditorShortcut(string id)
     {
         if (ActivePrecisionPane != null && !IsPrecisionSharedCommand(id)) return;
-        if (ToolCommands.FirstOrDefault(command => command.Shortcut?.Id == id) is { } direct)
+        if (ToolCommands.FirstOrDefault(command => command.Key == id) is { } direct)
         {
             SelectTool((int)direct.Tool);
             return;
@@ -226,7 +250,9 @@ public sealed partial class MainWindow
             {
                 var effective = EditorShortcuts.Effective(command, staged);
                 var baseline = reviewingImport ? currentKeys[command.Id] : command.Default;
-                bool different = effective != baseline;
+                // Defaults displaced by older profiles have no override to export.
+                bool different = effective != baseline &&
+                    (staged.ContainsKey(command.Id) || (reviewingImport && shortcutOverrides.ContainsKey(command.Id)));
                 anyChanges |= different;
                 if (changed.IsChecked == true && !different) continue;
                 var binding = effective?.ToString() ?? "Unassigned";

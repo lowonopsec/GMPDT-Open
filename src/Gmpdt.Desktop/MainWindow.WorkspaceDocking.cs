@@ -265,6 +265,7 @@ public sealed partial class MainWindow
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ShowInTaskbar = false,
         };
+        InstallPanelKeys(host);
         ConfigureStudioPanelHostStyles(host);
         SetThemeResources(host, CurrentEditorTheme);
         bool released = false;

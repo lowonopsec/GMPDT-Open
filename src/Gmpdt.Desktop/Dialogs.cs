@@ -459,6 +459,7 @@ namespace PaintClone
                     Maximum = parameter.Max,
                     Value = Math.Clamp(initial, parameter.Min, parameter.Max),
                 };
+                Avalonia.Automation.AutomationProperties.SetName(slider, parameter.Name);
                 slider.ValueChanged += (_, e) =>
                 {
                     valueLabel.Text = Format(parameter, e.NewValue);
