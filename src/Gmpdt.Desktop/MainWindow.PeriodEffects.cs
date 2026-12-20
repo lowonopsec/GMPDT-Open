@@ -13,6 +13,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -23,10 +24,10 @@ namespace PaintClone;
 
 public sealed partial class MainWindow
 {
-    private static readonly IBrush PeriodEffectInk = new SolidColorBrush(Color.Parse("#F2E3DB"));
-    private static readonly IBrush PeriodEffectQuiet = new SolidColorBrush(Color.Parse("#C8B8AD"));
-    private static readonly IBrush PeriodEffectAccent = new SolidColorBrush(Color.Parse("#FF5947"));
-    private static readonly IBrush PeriodEffectRule = new SolidColorBrush(Color.Parse("#804B3C"));
+    private static readonly IImmutableBrush PeriodEffectInk = new ImmutableSolidColorBrush(Color.Parse("#F2E3DB"));
+    private static readonly IImmutableBrush PeriodEffectQuiet = new ImmutableSolidColorBrush(Color.Parse("#C8B8AD"));
+    private static readonly IImmutableBrush PeriodEffectAccent = new ImmutableSolidColorBrush(Color.Parse("#FF5947"));
+    private static readonly IImmutableBrush PeriodEffectRule = new ImmutableSolidColorBrush(Color.Parse("#804B3C"));
     private static readonly string[] PeriodBlurTiles =
         ["Gaussian Blur", "Box Blur", "Surface Blur", "Zoom Blur", "Motion Blur", "Radial Blur"];
 

@@ -44,8 +44,9 @@ public sealed class LayerColorLabelTests
             Dispatcher.UIThread.RunJobs();
             using (window.CaptureRenderedFrame()) { }
             var layerList = window.FindControl<ListBox>("LayerList")!;
-            Assert.Contains(layerList.GetVisualDescendants().OfType<Border>(), swatch =>
-                swatch.IsVisible && AutomationProperties.GetName(swatch) == "Red layer label");
+            var swatch = layerList.GetVisualDescendants().OfType<Border>().First(border =>
+                border.IsVisible && AutomationProperties.GetName(border) == "Red layer label");
+            Assert.IsAssignableFrom<Avalonia.Media.IImmutableBrush>(swatch.Background);
 
             Click(window, "Layer color label: Red");
             Assert.Equal(history + 1, doc.HI);

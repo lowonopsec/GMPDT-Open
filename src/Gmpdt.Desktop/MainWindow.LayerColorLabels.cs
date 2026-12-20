@@ -6,23 +6,24 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace PaintClone
 {
     public sealed partial class MainWindow
     {
-        private static readonly IReadOnlyDictionary<LayerColorLabel, IBrush> LayerColorLabelPalette =
-            new Dictionary<LayerColorLabel, IBrush>
+        private static readonly IReadOnlyDictionary<LayerColorLabel, IImmutableBrush> LayerColorLabelPalette =
+            new Dictionary<LayerColorLabel, IImmutableBrush>
             {
-                [LayerColorLabel.Red] = new SolidColorBrush(Color.Parse("#EF6565")),
-                [LayerColorLabel.Orange] = new SolidColorBrush(Color.Parse("#F4A653")),
-                [LayerColorLabel.Yellow] = new SolidColorBrush(Color.Parse("#F5D66E")),
-                [LayerColorLabel.Green] = new SolidColorBrush(Color.Parse("#87CF78")),
-                [LayerColorLabel.Cyan] = new SolidColorBrush(Color.Parse("#66D5CB")),
-                [LayerColorLabel.Blue] = new SolidColorBrush(Color.Parse("#78A8F4")),
-                [LayerColorLabel.Purple] = new SolidColorBrush(Color.Parse("#B99BF2")),
-                [LayerColorLabel.Pink] = new SolidColorBrush(Color.Parse("#F293C5")),
-                [LayerColorLabel.Gray] = new SolidColorBrush(Color.Parse("#AEB6C1"))
+                [LayerColorLabel.Red] = new ImmutableSolidColorBrush(Color.Parse("#EF6565")),
+                [LayerColorLabel.Orange] = new ImmutableSolidColorBrush(Color.Parse("#F4A653")),
+                [LayerColorLabel.Yellow] = new ImmutableSolidColorBrush(Color.Parse("#F5D66E")),
+                [LayerColorLabel.Green] = new ImmutableSolidColorBrush(Color.Parse("#87CF78")),
+                [LayerColorLabel.Cyan] = new ImmutableSolidColorBrush(Color.Parse("#66D5CB")),
+                [LayerColorLabel.Blue] = new ImmutableSolidColorBrush(Color.Parse("#78A8F4")),
+                [LayerColorLabel.Purple] = new ImmutableSolidColorBrush(Color.Parse("#B99BF2")),
+                [LayerColorLabel.Pink] = new ImmutableSolidColorBrush(Color.Parse("#F293C5")),
+                [LayerColorLabel.Gray] = new ImmutableSolidColorBrush(Color.Parse("#AEB6C1"))
             };
 
         private static IBrush LayerColorLabelBrush(LayerColorLabel label) =>
