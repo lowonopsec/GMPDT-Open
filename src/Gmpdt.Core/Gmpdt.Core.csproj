@@ -80,4 +80,8 @@
          in codec packages under plugins/, not in the base application. -->
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" Condition="'$(EnableMagickCodecs)' != 'false'" />
   </ItemGroup>
+
+  <ItemGroup Condition="'$(FieldLab)' != 'true'">
+    <Compile Remove="FieldLab/**/*.cs" />
+  </ItemGroup>
 </Project>
