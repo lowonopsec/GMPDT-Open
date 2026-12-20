@@ -23,9 +23,14 @@ internal readonly record struct EditorChord(Key Key, KeyModifiers Modifiers)
     }
 }
 
-internal sealed record EditorShortcut(string Id, string Label, EditorChord Default, bool Menu = true)
+[Flags]
+internal enum ShortcutScope { Editor = 1, Timeline = 2, Shared = Editor | Timeline }
+
+internal sealed record EditorShortcut(string Id, string Label, EditorChord? Default, bool Menu = true,
+    ShortcutScope Scope = ShortcutScope.Editor, bool YieldToOverride = false)
 {
     public override string ToString() => Label;
+    internal bool Overlaps(EditorShortcut other) => (Scope & other.Scope) != 0;
 }
 
 internal static class EditorShortcuts
@@ -33,9 +38,9 @@ internal static class EditorShortcuts
     private const KeyModifiers Ctrl = KeyModifiers.Control;
     private const KeyModifiers CtrlShift = Ctrl | KeyModifiers.Shift;
 
-    internal static IReadOnlyList<EditorShortcut> Commands { get; } = new[]
+    private static readonly EditorShortcut[] BuiltIn =
     {
-        S("find-command", "Help: Find Command", Key.P, CtrlShift),
+        S("find-command", "Help: Find Command", Key.P, CtrlShift) with { Scope = ShortcutScope.Shared },
         S("new", "File: New image", Key.N, Ctrl),
         S("open", "File: Open", Key.O, Ctrl),
         S("save", "File: Save", Key.S, Ctrl),
@@ -80,13 +85,48 @@ internal static class EditorShortcuts
         S("clone", "Tool: Clone stamp", Key.K, menu: false),
         S("text", "Tool: Text", Key.T, menu: false),
         S("cycle-shapes", "Tool: Cycle shapes", Key.O, menu: false),
+        new("focus-next", "Focus: Next panel", new(Key.F7, KeyModifiers.None), false, ShortcutScope.Shared, true),
+        new("focus-previous", "Focus: Previous panel", new(Key.F7, KeyModifiers.Shift), false, ShortcutScope.Shared, true),
+        new("focus-canvas", "Focus: Canvas", new(Key.F8, KeyModifiers.None), false, ShortcutScope.Shared, true),
+        new("focus-tools", "Focus: Tools", null, false, ShortcutScope.Shared),
+        new("focus-brushes", "Focus: Brushes", null, false, ShortcutScope.Shared),
+        new("focus-layers", "Focus: Layers", null, false, ShortcutScope.Shared),
+        new("focus-history", "Focus: History", null, false, ShortcutScope.Shared),
+        new("focus-colors", "Focus: Colors", null, false, ShortcutScope.Shared),
+        new("focus-timeline", "Focus: Timeline", null, false, ShortcutScope.Shared),
+        new("edit-parameter", "Edit: Exact parameter value", new(Key.F9, KeyModifiers.None), false, YieldToOverride: true),
+        new("slider-value", "Slider: Enter exact value", new(Key.Enter, KeyModifiers.Shift), false),
+        new("advanced-edit", "Edit: Advanced Edit", new(Key.F10, KeyModifiers.None), false, YieldToOverride: true),
+        new("repeat-edit", "Edit: Repeat edit", new(Key.Enter, CtrlShift), false),
+        Timeline("play", "Play or pause", Key.Space),
+        Timeline("edit", "Edit selected frame", Key.Enter),
+        Timeline("advanced", "Advanced Edit", Key.F10),
+        Timeline("duplicate", "Duplicate frame", Key.D, Ctrl),
+        Timeline("link", "Duplicate linked", Key.D, CtrlShift),
+        Timeline("undo", "Undo timing edit", Key.Z, Ctrl),
+        Timeline("redo", "Redo timing edit", Key.Y, Ctrl),
+        Timeline("previous", "Step back", Key.Up, KeyModifiers.Alt),
+        Timeline("next", "Step forward", Key.Down, KeyModifiers.Alt),
+        Timeline("repeat", "Repeat range"),
+        Timeline("unlink", "Make independent"),
+        Timeline("step", "Frame step"),
     };
+
+    internal static IReadOnlyList<EditorShortcut> Commands { get; } = BuiltIn
+        .Concat(Enumerable.Range(1, 8).Select(i => new EditorShortcut($"sequence.{i}", $"Edit: Run sequence {i}", null, false)))
+        .Concat(MainWindow.UnboundToolShortcuts(BuiltIn)).ToArray();
+
+    private static EditorShortcut Timeline(string id, string label, Key key = Key.None, KeyModifiers modifiers = KeyModifiers.None)
+        => new("timeline." + id, "Timeline: " + label, key == Key.None ? null : new EditorChord(key, modifiers),
+            false, ShortcutScope.Timeline, YieldToOverride: true);
 
     private static EditorShortcut S(string id, string name, Key key, KeyModifiers modifiers = KeyModifiers.None, bool menu = true)
         => new(id, name, new EditorChord(key, modifiers), menu);
 
     private static readonly Dictionary<string, EditorShortcut> ById = Commands.ToDictionary(command => command.Id, StringComparer.Ordinal);
-    private static readonly Dictionary<EditorChord, EditorShortcut> ByDefault = Commands.ToDictionary(command => command.Default);
+    private static readonly Dictionary<EditorChord, EditorShortcut> ByDefault = BuiltIn
+        .Where(c => c.Default.HasValue && c.Scope != ShortcutScope.Timeline)
+        .ToDictionary(c => c.Default.Value);
     private static readonly HashSet<EditorChord> Fixed = new()
     {
         new(Key.F1, KeyModifiers.None), new(Key.F4, KeyModifiers.None), new(Key.F6, KeyModifiers.None),
@@ -99,8 +139,9 @@ internal static class EditorShortcuts
         if (overrides.TryGetValue(command.Id, out var chord)) return chord;
         // These keys were free in earlier versions. Existing preferences take
         // precedence, including profiles opened in the shortcut editor.
-        if (command.Id is "quick-eraser" or "transparent-ink" or "tool-wheel" &&
-            overrides.Values.Contains(command.Default)) return null;
+        if ((command.YieldToOverride || command.Id is "quick-eraser" or "transparent-ink" or "tool-wheel") &&
+            command.Default != null && overrides.Any(row => row.Value == command.Default &&
+                ById.TryGetValue(row.Key, out var owner) && command.Overlaps(owner))) return null;
         return command.Default;
     }
 
@@ -111,7 +152,7 @@ internal static class EditorShortcuts
         else trial[command.Id] = chord;
         // A conflict must name the *other* command even if it appears later in the list.
         if (chord is EditorChord key &&
-            Commands.FirstOrDefault(c => c.Id != command.Id && Effective(c, trial) == key) is EditorShortcut owner)
+            Commands.FirstOrDefault(c => c.Id != command.Id && command.Overlaps(c) && Effective(c, trial) == key) is EditorShortcut owner)
         {
             error = $"{key} is already assigned to {owner.Label}. Unassign it there first.";
             return false;
@@ -138,16 +179,20 @@ internal static class EditorShortcuts
             }
         }
 
-        var used = new Dictionary<EditorChord, string>();
+        var used = new Dictionary<(ShortcutScope, EditorChord), string>();
         foreach (var command in Commands)
         {
             if (Effective(command, bindings) is not EditorChord chord) continue;
-            if (used.TryGetValue(chord, out string other))
+            foreach (var scope in new[] { ShortcutScope.Editor, ShortcutScope.Timeline })
             {
-                error = $"{chord} is already assigned to {other}.";
-                return false;
+                if ((command.Scope & scope) == 0) continue;
+                if (used.TryGetValue((scope, chord), out string other))
+                {
+                    error = $"{chord} is already assigned to {other}.";
+                    return false;
+                }
+                used[(scope, chord)] = command.Label;
             }
-            used[chord] = command.Label;
         }
         error = null;
         return true;
@@ -161,6 +206,7 @@ internal static class EditorShortcuts
         bool function = chord.Key is >= Key.F2 and <= Key.F12;
         // Do not intercept mnemonic/AltGr/OS accelerators, typing modifiers, or draft navigation.
         if (chord.Modifiers == KeyModifiers.None) return letter || function;
+        if (chord.Modifiers == KeyModifiers.Shift) return function;
         if (chord.Modifiers is not (Ctrl or CtrlShift)) return false;
         // Ctrl+Shift aliases supported by the legacy app are left alone unless their base
         // command is reassigned; they are not offered as separate editable accelerators.
@@ -193,7 +239,7 @@ internal static class EditorShortcuts
                 case Key.OemMinus: return "zoom-out";
             }
         }
-        else if (ByDefault.TryGetValue(new EditorChord(chord.Key, KeyModifiers.None), out var bare))
+        else if (ByDefault.TryGetValue(new EditorChord(chord.Key, KeyModifiers.None), out var bare) && !bare.YieldToOverride)
             return bare.Id;
         return null;
     }

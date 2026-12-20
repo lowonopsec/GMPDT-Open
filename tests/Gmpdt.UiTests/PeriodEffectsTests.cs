@@ -34,6 +34,9 @@ public sealed class PeriodEffectsTests
         Press(window, effects);
         var shell = Pump(window, () => Find<Grid>(window, "PeriodQuickEffects"));
         Assert.NotNull(shell);
+        // The first use of a static editor command can precede the UI dispatcher.
+        var heading = shell.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "EFFECTS");
+        Assert.IsAssignableFrom<IImmutableBrush>(heading.Foreground);
         Assert.True(shell.Bounds.Width >= 750, $"Overlay width was {shell.Bounds.Width}");
         Assert.False(effects.IsSubMenuOpen);
         var categories = Find<ListBox>(window, "PeriodEffectCategories")!;

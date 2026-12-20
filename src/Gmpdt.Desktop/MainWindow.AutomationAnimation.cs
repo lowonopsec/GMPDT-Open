@@ -100,7 +100,7 @@ public sealed partial class MainWindow
             return AnimationReport(0, path);
         }
         if (action is "delete" or "replace" &&
-            animationCels.TryGetValue(timeline[selected].Id, out var target) && IsOpenAnimationCel(target) &&
+            animationCels.TryGetValue(timeline[selected].ArtworkId, out var target) && IsOpenAnimationCel(target) &&
             (CelChanged(target) || target.Document.Dirty))
             throw new InvalidOperationException("Save the animation project before deleting or replacing an edited cel.");
 
@@ -118,7 +118,7 @@ public sealed partial class MainWindow
                 break;
             case "duration": timeline.SetDelay(selected, delay); break;
             case "delete":
-                Guid id = timeline[selected].Id;
+                Guid id = timeline[selected].ArtworkId;
                 timeline.Remove(selected);
                 DetachDeletedAnimationCel(id);
                 selected = Math.Min(selected, timeline.Count - 1);
@@ -242,7 +242,7 @@ public sealed partial class MainWindow
             frames = Enumerable.Range(0, timeline.Count).Select(i =>
             {
                 var frame = timeline[i];
-                bool open = animationCels.TryGetValue(frame.Id, out var cel) && IsOpenAnimationCel(cel);
+                bool open = animationCels.TryGetValue(frame.ArtworkId, out var cel) && IsOpenAnimationCel(cel);
                 return new
                 {
                     index = i, delayMs = frame.Delay, width = frame.Image.Width, height = frame.Image.Height,

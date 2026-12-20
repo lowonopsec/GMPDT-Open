@@ -10,6 +10,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -96,6 +97,10 @@ public sealed partial class MainWindow
         var appendMenu = new MenuFlyout();
         var append = new Button { Content = "Append ▾", Flyout = appendMenu };
         ToolTip.SetTip(append, "Keep the staged effects and add a recipe or another layer’s effects after them.");
+        var swap = new Button { Content = "A/B" };
+        ToolTip.SetTip(swap, "Swap the staged stack with a second version initialized from the original.");
+        var macros = new Button { Content = "Map controls…" };
+        ToolTip.SetTip(macros, "Link effect parameters and export mappings as an editing sequence.");
         var save = new Button { Content = "Save Recipe…" };
         var apply = new Button { Content = "Apply", IsDefault = true };
         var cancel = new Button { Content = "Cancel", IsCancel = true };
@@ -106,6 +111,9 @@ public sealed partial class MainWindow
         EffectRecipe parameterPreview = null;
         var originalEntries = entries.ToArray();
         string originalName = name.Text;
+        var alternate = originalEntries.ToList();
+        string alternateName = originalName;
+        EditStep mapped = null;
 
         EffectRecipe CurrentRecipe() => new(EffectRecipe.CurrentVersion, (name.Text ?? "").Trim(), entries.ToImmutableArray());
 
@@ -121,6 +129,8 @@ public sealed partial class MainWindow
             up.IsEnabled = !busy && selected > 0;
             down.IsEnabled = !busy && selected >= 0 && selected + 1 < entries.Count;
             vhs.IsEnabled = open.IsEnabled = !busy;
+            swap.IsEnabled = !busy;
+            macros.IsEnabled = !busy && entries.Count > 0;
             save.IsEnabled = !busy && entries.Count > 0;
             apply.IsEnabled = !busy;
         }
@@ -383,6 +393,57 @@ public sealed partial class MainWindow
         };
         up.Click += (_, _) => Move(-1);
         down.Click += (_, _) => Move(1);
+        list.KeyDown += (_, e) =>
+        {
+            if (busy || list.SelectedIndex < 0) return;
+            if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.Up or Key.Down)
+                Move(e.Key == Key.Up ? -1 : 1);
+            else if (e.KeyModifiers == KeyModifiers.None && e.Key == Key.Space)
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else if (e.KeyModifiers == KeyModifiers.None && e.Key == Key.Enter && edit.IsEnabled)
+                _ = Configure(true);
+            else return;
+            e.Handled = true;
+        };
+        swap.Click += (_, _) =>
+        {
+            (entries, alternate) = (alternate, entries);
+            (name.Text, alternateName) = (alternateName, name.Text);
+            Refresh(0);
+        };
+        bool MatchesMapping()
+        {
+            if (mapped == null) return false;
+            var resolved = mapped.Resolve();
+            return resolved.Steps.Length == entries.Count &&
+                entries.Zip(resolved.Steps).All(p => p.First.SameSettings(p.Second));
+        }
+        macros.Click += async (_, _) =>
+        {
+            if (busy || !CurrentRecipe().IsValid()) { status.Text = "Name the stack first."; return; }
+            busy = true;
+            UpdateButtons();
+            try
+            {
+                var prior = MatchesMapping() ? mapped : new EditStep(EditAction.ReplaceStack, Recipe: CurrentRecipe(), Controls: []);
+                var controls = await EditMacroControls(window, prior.Recipe, prior.Controls, recipe =>
+                {
+                    parameterPreview = recipe;
+                    QueuePreview();
+                });
+                if (controls.HasValue && PreviewTargetIsCurrent())
+                {
+                    mapped = prior with { Controls = controls.Value };
+                    entries = mapped.Resolve().Steps.ToList();
+                }
+            }
+            finally
+            {
+                parameterPreview = null;
+                busy = false;
+                Refresh(list.SelectedIndex);
+            }
+        };
         vhs.Click += (_, _) => LoadRecipe(EffectRecipe.VhsCover);
         open.Click += async (_, _) => await UseRecipeFile(RecipeFileAction.Open);
         save.Click += async (_, _) => await UseRecipeFile(RecipeFileAction.Save);
@@ -452,7 +513,7 @@ public sealed partial class MainWindow
         Place(new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "Recipe name" }, name } }, 1);
         Place(list, 2);
         Place(Buttons(add, edit, duplicate, toggle, remove, up, down), 3);
-        Place(Buttons(vhs, open, append, save), 4);
+        Place(Buttons(vhs, open, append, save, macros, swap), 4);
         var comparisonLabel = new TextBlock { Text = comparisonName, VerticalAlignment = VerticalAlignment.Center };
         var previewControls = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 9 };
         Grid.SetColumn(comparisonLabel, 1);
@@ -492,6 +553,8 @@ public sealed partial class MainWindow
             EffectStack = entries.Count == 0 ? null : CurrentRecipe(),
         };
         document.Commit(entries.Count == 0 ? "Remove Layer Effect Stack" : "Edit Layer Effect Stack", pixels: false);
+        if (entries.Count > 0)
+            RememberLayerEdit(MatchesMapping() ? mapped : new EditStep(EditAction.ReplaceStack, Recipe: CurrentRecipe()));
         view.Refresh();
     }
 }

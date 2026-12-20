@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Text.Json.Serialization;
 using SD = System.Drawing;
 using SDI = System.Drawing.Imaging;
 
@@ -11,9 +12,14 @@ namespace PaintClone;
 
 internal enum EffectTweenEasing { Linear, SmoothStep }
 
+internal sealed record EffectTweenKey(int Frame, double Value);
+
 internal sealed record EffectTweenSettings(
     string Effect, double Start, double End, EffectTweenEasing Easing, int Count, int Delay,
-    int ParameterIndex = 0, bool Plugin = false)
+    int ParameterIndex = 0, bool Plugin = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EffectTweenKey[] Keys = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Stepped = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Elapsed = false)
 {
     internal const int Strength = -1;
     internal static Effect[] Catalog() => Fx.AllEffects.Where(effect => effect.Run != null)
@@ -37,6 +43,7 @@ internal sealed record EffectTweenSettings(
             !Enum.IsDefined(Easing) || Count is < 2 or > AnimationTimeline.MaxFrames ||
             Delay is < AnimationTimeline.MinimumDelay or > AnimationTimeline.MaximumDelay)
             throw new InvalidDataException("Invalid effect keyframes, frame count, or duration.");
+        ValidateKeys(null);
         if (allowUnavailablePlugin && Plugin)
         {
             // Projects retain rendered frames and a recipe even on computers without the
@@ -60,14 +67,59 @@ internal sealed record EffectTweenSettings(
             !Enum.IsDefined(Easing) || Count is < 2 or > AnimationTimeline.MaxFrames ||
             Delay is < AnimationTimeline.MinimumDelay or > AnimationTimeline.MaximumDelay)
             throw new InvalidDataException("Invalid effect keyframes, frame count, or duration.");
+        ValidateKeys(parameter);
         return effect;
     }
 
-    internal double ValueAt(double t, bool integer)
+    private void ValidateKeys(Param parameter)
+    {
+        if (Keys == null) return;
+        int previous = 0;
+        foreach (var key in Keys)
+        {
+            if (key == null || key.Frame <= previous || key.Frame >= Count - 1 ||
+                !double.IsFinite(key.Value) || Math.Abs(key.Value) > 1e15 ||
+                ParameterIndex == Strength && (key.Value < 0 || key.Value > 100) ||
+                parameter != null && !Fx.IsValidParameter(parameter, key.Value))
+                throw new InvalidDataException("Keyframes must be distinct, ordered, inside the clip and within the parameter range.");
+            previous = key.Frame;
+        }
+    }
+
+    internal double ValueAt(double t, bool integer, int[] holds = null)
     {
         t = Math.Clamp(t, 0, 1);
+        int first = 0, last = Count - 1;
+        double from = Start, to = End;
+        if (Keys != null || Stepped || (Elapsed && holds != null))
+        {
+            double position = t * last;
+            // Frame coordinates reconstructed from normalized scrub positions must
+            // land exactly on their keys, especially for discontinuous holds.
+            if (Math.Abs(position - Math.Round(position)) < 1e-9) position = Math.Round(position);
+            foreach (var key in Keys ?? Array.Empty<EffectTweenKey>())
+            {
+                if (position < key.Frame) { last = key.Frame; to = key.Value; break; }
+                first = key.Frame;
+                from = key.Value;
+            }
+            if (Stepped) t = position == last ? 1 : 0;
+            else if (Elapsed && holds != null)
+            {
+                // An exposure starts at the sum of the preceding holds. Exclude
+                // the last hold so the destination key always reaches its value.
+                double duration = 0, elapsed = 0;
+                for (int i = first; i < last; i++)
+                {
+                    duration += holds[i];
+                    elapsed += holds[i] * Math.Clamp(position - i, 0, 1);
+                }
+                t = elapsed / duration;
+            }
+            else t = (position - first) / (last - first);
+        }
         if (Easing == EffectTweenEasing.SmoothStep) t = t * t * (3 - 2 * t);
-        double value = (1 - t) * Start + t * End;
+        double value = (1 - t) * from + t * to;
         return integer ? Math.Round(value, MidpointRounding.AwayFromZero) : value;
     }
 }
@@ -94,11 +146,11 @@ internal sealed record EffectTweenSource(int[] Pixels, int Width, int Height, by
         return stream.ToArray();
     }
 
-    internal SD.Bitmap Render(EffectTweenSettings settings, Effect effect, double position, CancellationToken token)
+    internal SD.Bitmap Render(EffectTweenSettings settings, Effect effect, double position, CancellationToken token, int[] holds = null)
     {
         var parameters = effect.Ps.Select(p => p.Def).ToArray();
         bool fade = settings.ParameterIndex == EffectTweenSettings.Strength;
-        double value = settings.ValueAt(position, !fade && effect.Ps[settings.ParameterIndex].Int);
+        double value = settings.ValueAt(position, !fade && effect.Ps[settings.ParameterIndex].Int, holds);
         if (!fade) parameters[settings.ParameterIndex] = value;
         int mix = fade ? (int)Math.Round(value * 255 / 100) : 255;
         // Never pass the retained source to an effect that might use it as scratch.
@@ -131,9 +183,11 @@ public sealed partial class AnimationTimeline
     }
 
     internal static AnimationTimeline RenderTween(
-        EffectTweenSource source, EffectTweenSettings settings, CancellationToken token)
+        EffectTweenSource source, EffectTweenSettings settings, CancellationToken token, int[] holds = null)
     {
         var effect = settings.Validate();
+        if (holds != null && (holds.Length != settings.Count || holds.Any(d => d is < MinimumDelay or > MaximumDelay)))
+            throw new InvalidDataException("The frame durations do not match the keyframes.");
         ValidateCanvas(source.Width, source.Height, settings.Count);
         token.ThrowIfCancellationRequested();
         byte[] png = source.Encode();
@@ -146,8 +200,8 @@ public sealed partial class AnimationTimeline
             {
                 token.ThrowIfCancellationRequested();
                 double position = index / (double)(settings.Count - 1);
-                var frame = source.Render(settings, effect, position, token);
-                staged.frames.Add(NewFrame(frame, settings.Delay) with { Tween = tween, TweenIndex = index });
+                var frame = source.Render(settings, effect, position, token, holds);
+                staged.frames.Add(NewFrame(frame, holds?[index] ?? settings.Delay) with { Tween = tween, TweenIndex = index });
             }
             return staged;
         }

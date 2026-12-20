@@ -374,6 +374,10 @@
         <MenuItem Header="_Undo" InputGesture="Ctrl+Z" Click="OnUndo" />
         <MenuItem Header="_Redo" InputGesture="Ctrl+Y" Click="OnRedo" />
         <Separator />
+        <MenuItem x:Name="AdvancedEditMenu" Header="Advanced Edit…" Click="OnAdvancedEdit" />
+        <MenuItem x:Name="RepeatEditMenu" Header="Repeat Last Edit" Click="OnRepeatWorkflowEdit" />
+        <MenuItem x:Name="RecordSequenceMenu" Header="Record Editing Sequence" Click="OnRecordSequence" />
+        <Separator />
         <MenuItem Header="Cu_t" InputGesture="Ctrl+X" Click="OnCut" />
         <MenuItem Header="_Copy" InputGesture="Ctrl+C" Click="OnCopy" />
         <MenuItem Header="_Paste" InputGesture="Ctrl+V" Click="OnPaste" />

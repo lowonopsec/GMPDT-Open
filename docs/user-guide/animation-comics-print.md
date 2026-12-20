@@ -28,6 +28,37 @@ The timeline is for frames you deliberately create and time. A *cel* is the artw
 
 **Export → APNG…** keeps full per-pixel transparency, so it is the better choice for an antialiased ball over a transparent background when the viewer supports it. An APNG can have a `.png` extension; check the loop in an animation-capable viewer. **Export → GIF…** is useful when a destination requires GIF, but its indexed palette and limited transparency can change gradients or soft edges. **Import → GIF…** and **Import → APNG…** bring in rendered frames, not their original layers. They must match the existing timeline dimensions, or you can start a fresh timeline. To bring in all frames of an existing GIF or animated PNG, use the timeline’s **Import** menu rather than opening it as a still. Export under a new filename to keep the original.
 
+### Reuse drawings and edit timing
+
+In the frame list, **Shift** extends a range and **Ctrl** toggles individual
+frames. **Space** starts or pauses playback. With two or more rows selected,
+playback loops just those rows in timeline order. A single selection plays
+the whole timeline. Exports always use the full timeline. **Enter** opens
+the selected drawing. **Home** and **End** jump to the first and last rows.
+Set **Manage → Frame step…** to 2 to jump by twos with **Alt+Up** and
+**Alt+Down**. The step resets when you close the timeline.
+
+- **Ctrl+D** duplicates the current frame as an independent drawing.
+- **Ctrl+Shift+D** duplicates the selected drawings with linked artwork.
+  **Manage → Repeat range…** inserts one or more copies after the last
+  selected row. Clear **Link artwork to original cels** for independent
+  copies. Use ordinary frames for these commands.
+- A **↔** and the first linked frame number mark shared artwork. Editing
+  any occurrence opens the same canvas tab. Each occurrence retains its own
+  duration. **Manage → Make independent** detaches the current occurrence
+  with its artwork intact. Replacing a linked frame also detaches it.
+  Older builds can open each drawing independently and discard link metadata
+  when they save the project.
+- **F10** opens **Manage → Advanced Edit…**. Set, offset, scale, reverse
+  or interpolate the selected durations. For example, select five rows,
+  choose **Interpolate durations**, set **Every Nth selected** to **2**,
+  and enter **60** and **180**. Rows 1, 3 and 5 of the selection become
+  60, 120 and 180 ms. The other two keep their original holds.
+- In the frame list **Ctrl+Z** and **Ctrl+Y** undo and redo timing edits.
+  These commands track the last 60 changes in memory. They leave canvas
+  history alone. Moving or deleting a target frame can invalidate a timing
+  edit. Canvas edits and structural changes have separate behavior.
+
 ### Export MP4 or WebM with optional audio
 
 1. Install [FFmpeg](https://ffmpeg.org/download.html) separately. GMPDT
@@ -44,16 +75,20 @@ The timeline is for frames you deliberately create and time. A *cel* is the artw
    Keep APNG if you need transparency. Confirm the final filename before
    replacing an existing export.
 
-### Animate an effect between two keyframes
+### Animate an effect with keyframes
 
 1. Open **Animation Timeline**. With an empty timeline, **Animate effect…** uses a snapshot of the ordinary active canvas. With a populated timeline, select an ordinary frame to use as the source.
-2. Choose a built-in effect or an enabled effect plug-in. Under **Animate**, pick a numeric parameter or **Effect strength (%)** to fade between the original and fully effected frames. Set the start and end values, frame count, and duration. Choose straight **Linear** interpolation or **Ease in and out**. Scrub the preview to check exactly what intermediate frames look like.
+2. Choose a built-in effect or an enabled effect plug-in. Under **Animate**, pick a numeric parameter or **Effect strength (%)** to fade between the original and fully effected frames. Set the start and end values, frame count, and duration. Choose **Linear**, **Ease in and out** or **Stepped** to hold each value until the next key. Expand **Interior keyframes**, enter a frame number and value, and choose **Set key**. Repeat for each turning point. Use **Remove key** to clear one. Scrub the preview to check exactly what intermediate frames look like.
 3. Click **Add frames** to append the clip. The source artwork remains unchanged. Play or export the timeline as GIF or APNG as usual.
-4. Save a **.gmpanim** project to keep the source snapshot and both keyframes. Select any frame in an intact effect clip and click **Animate effect…** again to change the endpoints or timing and **Update frames**. Updates replace only the generated clip; unrelated frames are left in place.
+4. Save a **.gmpanim** project to keep the source snapshot and keyframes. Select any frame in an intact effect clip and click **Animate effect…** again to change the endpoints or timing and **Update frames**. Updates replace only the generated clip; unrelated frames are left in place.
    If you've set different holds on individual frames, those durations are kept
    by default when the frame count stays the same. Clear **Keep individual frame
    durations** to apply one duration, or change the frame count to use the
-   displayed duration for the new frames.
+   displayed duration for the new frames. With different holds, enable
+   **Interpolate by elapsed time** to weight the changes by time between
+   frame starts. The default gives each frame equal weight. Old versions
+   can display the rendered clip but may discard interior keys or easing
+   metadata when editing or saving it.
 
 Moving, removing, painting into, replacing, or inserting a duplicate between individual effect frames turns that clip into ordinary frames. To preserve the editable keyframes, change them in the effect dialog instead. One parameter is animated at a time; other settings stay at their defaults. Plug-in clips keep their rendered frames when the plug-in is unavailable, but require the enabled plug-in to regenerate. Animation projects with editable effect clips require a build that supports the newer project version. GIF and APNG files contain rendered frames only.
 

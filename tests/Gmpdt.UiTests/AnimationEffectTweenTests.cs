@@ -34,6 +34,35 @@ public sealed class AnimationEffectTweenTests : IDisposable
         return bitmap;
     }
 
+    [Fact]
+    public void InteriorKeysRespectHoldsAndSurviveProjectRoundTrip()
+    {
+        int[] holds = [50, 150, 100, 100, 200];
+        var settings = new EffectTweenSettings("Chromatic Aberration", 0, 4, EffectTweenEasing.Linear, 5, 100,
+            Keys: [new(2, 12)], Elapsed: true);
+        Assert.Equal(3, settings.ValueAt(.25, true, holds));
+        Assert.Equal(12, settings.ValueAt(.5, true, holds));
+        Assert.Equal(8, settings.ValueAt(.75, true, holds));
+        var stepped = settings with { Stepped = true };
+        Assert.Equal(0, stepped.ValueAt(.25, true));
+        Assert.Equal(12, stepped.ValueAt(.5, true));
+        Assert.Equal(12, stepped.ValueAt(.75, true));
+        Assert.Equal(4, stepped.ValueAt(1, true));
+        Assert.Throws<InvalidDataException>(() => (settings with { Keys = [new(1, 5), new(1, 7)] }).Validate());
+        using var artwork = Artwork();
+        var source = EffectTweenSource.Capture(artwork);
+        using var timeline = AnimationTimeline.RenderTween(source, settings, default, holds);
+        var path = FilePath("interior.gmpanim");
+        AnimationTimeline.SaveProject(path, timeline);
+        using var loaded = AnimationTimeline.LoadProject(path);
+        var restored = loaded.EditableTweenAt(2).Value.Segment.Settings;
+        Assert.Equal(settings.Keys, restored.Keys);
+        Assert.True(restored.Elapsed);
+        Assert.Equal(holds, Enumerable.Range(0, 5).Select(i => loaded[i].Delay));
+        using var expected = source.Render(settings, settings.Validate(), .25, default, holds);
+        Assert.Equal(Px.Get(expected), Px.Get(loaded[1].Image));
+    }
+
     [AvaloniaFact]
     public void ProjectRetainsTwoKeyframesAndTheOriginalSourceForFurtherEdits()
     {

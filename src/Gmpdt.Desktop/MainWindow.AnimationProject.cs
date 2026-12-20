@@ -127,7 +127,7 @@ internal sealed partial class AnimationTimelineWindow
 
 public sealed partial class MainWindow
 {
-    private sealed record OpenAnimationCel(Document Document, long Revision);
+    private sealed record OpenAnimationCel(Document Document, long Revision, Guid Exposure);
     private readonly Dictionary<Guid, OpenAnimationCel> animationCels = new();
     private bool animationOnionVisible;
     private bool animationProjectActivated;
@@ -155,8 +155,8 @@ public sealed partial class MainWindow
         EndInteractions();
         CommitLayerOpacity();
         int result = AnimationFrames.CaptureCel(doc, delay, index);
-        if (index >= 0 && animationCels.TryGetValue(AnimationFrames[index].Id, out var cel) &&
-            !ReferenceEquals(cel.Document, doc)) DetachDeletedAnimationCel(AnimationFrames[index].Id);
+        if (index >= 0 && animationCels.TryGetValue(AnimationFrames[index].ArtworkId, out var cel) &&
+            !ReferenceEquals(cel.Document, doc)) animationCels.Remove(AnimationFrames[index].ArtworkId);
         return result;
     }
 
@@ -176,15 +176,17 @@ public sealed partial class MainWindow
     internal void EditAnimationCel(int index)
     {
         animationProjectActivated = true;
-        Guid id = AnimationFrames[index].Id;
+        Guid id = AnimationFrames[index].ArtworkId;
         if (animationCels.TryGetValue(id, out var existing) && IsOpenAnimationCel(existing))
         {
+            animationCels[id] = existing with { Exposure = AnimationFrames[index].Id };
             ActivateDocument(documents.First(tab => tab.Document == existing.Document));
+            RefreshOnionNeighbours();
             return;
         }
         SyncEditedAnimationCel();
         var cel = AnimationFrames.OpenCel(index);
-        animationCels[id] = new OpenAnimationCel(cel, cel.Hist[cel.HI].Revision);
+        animationCels[id] = new OpenAnimationCel(cel, cel.Hist[cel.HI].Revision, AnimationFrames[index].Id);
         AddDocument(cel);
     }
 
@@ -207,9 +209,9 @@ public sealed partial class MainWindow
     private void SyncCel(Guid id, OpenAnimationCel cel)
     {
         if (!CelChanged(cel)) return;
-        int index = AnimationFrames.FindFrame(id);
+        int index = AnimationFrames.FindArtwork(id);
         if (index < 0) return;
-        AnimationFrames.CaptureCel(cel.Document, AnimationFrames[index].Delay, index);
+        AnimationFrames.CaptureCel(cel.Document, AnimationFrames[index].Delay, index, linkedEdit: true);
         animationCels[id] = cel with { Revision = cel.Document.Hist[cel.Document.HI].Revision };
     }
 
@@ -227,7 +229,7 @@ public sealed partial class MainWindow
 
     internal void DetachDeletedAnimationCel(Guid id)
     {
-        if (animationCels.Remove(id)) RefreshOnionNeighbours();
+        if (AnimationFrames.FindArtwork(id) < 0 && animationCels.Remove(id)) RefreshOnionNeighbours();
     }
 
     internal void ResetAnimationCelLink()
@@ -251,7 +253,13 @@ public sealed partial class MainWindow
         var id = animationOnionVisible && doc != null
             ? animationCels.FirstOrDefault(item => ReferenceEquals(doc, item.Value.Document)).Key
             : Guid.Empty;
-        int index = id != Guid.Empty ? animationTimeline?.FindFrame(id) ?? -1 : -1;
+        int index = -1;
+        if (id != Guid.Empty && animationTimeline != null)
+        {
+            index = animationTimeline.FindFrame(animationCels[id].Exposure);
+            if (index < 0 || animationTimeline[index].ArtworkId != id)
+                index = animationTimeline.FindArtwork(id);
+        }
         if (index >= 0)
         {
             if (index > 0 && onionViewOptions.Previous)

@@ -187,6 +187,8 @@ namespace PaintClone
             }, RoutingStrategies.Bubble, handledEventsToo: true);
 
             InitializeCustomShortcuts();
+            RegisterArtistShortcut("advanced-edit", this.FindControl<MenuItem>("AdvancedEditMenu"));
+            RegisterArtistShortcut("repeat-edit", this.FindControl<MenuItem>("RepeatEditMenu"));
             InstallArtistWorkspace();
             AddHandler(KeyDownEvent, OnDocumentCycleKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
             KeyDown += OnWindowKeyDown;
@@ -1510,7 +1512,11 @@ namespace PaintClone
             CommitLayerBlendWheel();
             if (layerOpacityBeforeEdit is not float before || doc == null) return;
             layerOpacityBeforeEdit = null;
-            if (doc.Active.Opacity != before) doc.Commit("Layer Opacity", pixels: false);
+            if (doc.Active.Opacity != before)
+            {
+                doc.Commit("Layer Opacity", pixels: false);
+                RememberLayerEdit(new EditStep(EditAction.SetOpacity, doc.Active.Opacity * 100));
+            }
         }
 
         private void OnBlendChanged(object sender, SelectionChangedEventArgs e)
@@ -1548,6 +1554,7 @@ namespace PaintClone
             // Commit invalidates the composite and refreshes both visibility controls
             // without dirtying a layer bitmap or changing the active layer.
             doc.Commit("Layer Visibility", pixels: false);
+            RememberLayerEdit(new EditStep(visible ? EditAction.Show : EditAction.Hide));
         }
 
         // ------------------------------------------------------------ layer commands
@@ -2114,8 +2121,8 @@ namespace PaintClone
                 await ShowLayerProperties();
                 return;
             }
-            if (e.Source is TextBox) return;
-            if (e.Key is Key.F2 or Key.Q or Key.X && e.KeyModifiers == KeyModifiers.None && !ShortcutFocusIsTextInput(e.Source))
+            if (ShortcutFocusIsTextInput(e.Source)) return;
+            if (e.Key is Key.F2 or Key.Q or Key.X && e.KeyModifiers == KeyModifiers.None)
             {
                 e.Handled = true;
                 if (e.Key == Key.F2) await ShowToolWheelAsync();
