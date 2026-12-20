@@ -83,6 +83,9 @@ public sealed partial class MainWindow
             {
                 instructions, source, functions, SliderRow("p", p), SliderRow("q", q), SliderRow("t", t),
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { example, open, save } },
+#if GMPDT_FIELD_LAB
+                FieldLabButton(window, tab, SetPreset),
+#endif
                 status,
                 new StackPanel
                 {

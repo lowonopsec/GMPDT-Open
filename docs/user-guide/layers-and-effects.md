@@ -347,6 +347,8 @@ Opening the stack editor lets you convert compatible built-in single effects.
 For your own color effects, choose **Effects → Custom Pixel Filter…**.
 A [short formula recipe](../CUSTOM-PIXEL-FILTER.md) shows how to offset color
 channels, adjust sliders, and save a local preset without writing a plugin.
+Experimental builds with [Field Lab](field-lab.md) enabled can generate these
+formulas from examples painted across several variations.
 
 Individual effects and parameter ranges are listed in the
 [effect reference](../REFERENCE.md). To use another app, see

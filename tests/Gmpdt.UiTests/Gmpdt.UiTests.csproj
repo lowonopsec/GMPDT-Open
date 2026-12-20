@@ -42,4 +42,8 @@
           DestinationFolder="$(OutDir)PluginFixtures" />
   </Target>
 
+
+  <ItemGroup Condition="'$(FieldLab)' != 'true'">
+    <Compile Remove="FieldLab/**/*.cs" />
+  </ItemGroup>
 </Project>

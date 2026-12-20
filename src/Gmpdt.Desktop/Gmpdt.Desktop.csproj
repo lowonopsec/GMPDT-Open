@@ -79,4 +79,12 @@
           DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
           Condition="Exists('$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.runtimeconfig.json')" />
   </Target>
+
+  <ItemGroup Condition="'$(FieldLab)' != 'true'">
+    <Compile Remove="FieldLab/**/*.cs" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(FieldLab)' == 'true'">
+    <DefineConstants>$(DefineConstants);GMPDT_FIELD_LAB</DefineConstants>
+  </PropertyGroup>
 </Project>

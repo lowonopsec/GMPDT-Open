@@ -62,7 +62,7 @@ internal sealed class CustomPixelFilter
     internal const int MaxCharacters = 2048;
     internal const int MaxPixels = 16_777_216;
     private const int MaxOpsPerOutput = 64, MaxDepth = 16, MaxSampleOffset = 16;
-    private const long MaxWeightedWork = 192_000_000;
+    internal const long MaxWeightedWork = 192_000_000;
     private const float MaxIntermediate = 1_000_000;
 
     private enum Op : byte
